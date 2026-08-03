@@ -1,0 +1,78 @@
+package com.example.attendance.entity;
+
+import jakarta.persistence.*;
+import java.time.Instant;
+
+@Entity
+@Table(name = "class_sessions")
+public class ClassSession {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    private String id;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "class_group_id", nullable = false)
+    private ClassGroup classGroup;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "lecturer_id", nullable = false)
+    private User lecturer;
+
+    @Column(nullable = false)
+    private Instant startedAt;
+
+    private Instant endedAt;
+
+    @Column(nullable = false, unique = true)
+    private String qrToken;
+
+    @Column(nullable = false)
+    private Instant qrExpiresAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private SessionStatus status;
+
+    public ClassSession() {}
+
+    public ClassSession(ClassGroup classGroup, User lecturer, Instant startedAt,
+                        String qrToken, Instant qrExpiresAt) {
+        this.classGroup = classGroup;
+        this.lecturer = lecturer;
+        this.startedAt = startedAt;
+        this.qrToken = qrToken;
+        this.qrExpiresAt = qrExpiresAt;
+        this.status = SessionStatus.ACTIVE;
+    }
+
+    public String getId() { return id; }
+    public void setId(String id) { this.id = id; }
+
+    public ClassGroup getClassGroup() { return classGroup; }
+    public void setClassGroup(ClassGroup classGroup) { this.classGroup = classGroup; }
+
+    public User getLecturer() { return lecturer; }
+    public void setLecturer(User lecturer) { this.lecturer = lecturer; }
+
+    public Instant getStartedAt() { return startedAt; }
+    public void setStartedAt(Instant startedAt) { this.startedAt = startedAt; }
+
+    public Instant getEndedAt() { return endedAt; }
+    public void setEndedAt(Instant endedAt) { this.endedAt = endedAt; }
+
+    public String getQrToken() { return qrToken; }
+    public void setQrToken(String qrToken) { this.qrToken = qrToken; }
+
+    public Instant getQrExpiresAt() { return qrExpiresAt; }
+    public void setQrExpiresAt(Instant qrExpiresAt) { this.qrExpiresAt = qrExpiresAt; }
+
+    public SessionStatus getStatus() { return status; }
+    public void setStatus(SessionStatus status) { this.status = status; }
+
+    /** Returns true if the session is active and the QR code has not expired. */
+    public boolean isActiveAndValid() {
+        return this.status == SessionStatus.ACTIVE
+                && this.qrExpiresAt.isAfter(Instant.now());
+    }
+}
