@@ -42,6 +42,8 @@ Trước khi chạy dự án, hãy đảm bảo máy tính của bạn đã cài
 
 ## 🚀 Hướng Dẫn Cài Đặt và Chạy Dự Án
 
+> 💡 **Cách nhanh nhất:** dùng **Docker** — chạy toàn bộ hệ thống chỉ bằng 1 lệnh, không cần cài JDK/Node/PostgreSQL. Xem mục **🐳 Chạy Bằng Docker** bên dưới. Phần ngay dưới đây là cách chạy **thủ công** (cài đặt & chạy từng thành phần).
+
 ### 1. Thiết lập Cơ Sở Dữ Liệu (Database)
 - Mở PostgreSQL (có thể dùng pgAdmin hoặc psql) và tạo một database mới có tên là `attendancedb`.
 - Chạy file script SQL `script/script.sql` (bạn có thể copy nội dung chạy trực tiếp trong pgAdmin) vào database `attendancedb` vừa tạo để khởi tạo các bảng và thêm dữ liệu mẫu (các tài khoản Demo sẽ được tạo sẵn).
@@ -71,6 +73,80 @@ npm install
 npm run dev
 ```
 Frontend sẽ khởi chạy ở địa chỉ `http://localhost:5173`. Bạn có thể mở link này trên trình duyệt để sử dụng ứng dụng.
+
+---
+
+## 🐳 Chạy Bằng Docker (Khuyến nghị)
+
+Cách này chạy **toàn bộ hệ thống** (PostgreSQL + Backend + Frontend) chỉ bằng **một lệnh**, **không cần** cài JDK, Node.js hay PostgreSQL thủ công — chỉ cần cài **Docker**.
+
+Frontend được phục vụ qua **Nginx reverse proxy**: trình duyệt và API dùng **chung một origin** (gọi API qua đường dẫn tương đối `/api`). Nhờ vậy **không dính CORS** và **quét QR từ điện thoại trong mạng LAN** chạy được ngay mà không phải sửa IP trong mã nguồn.
+
+### Yêu cầu
+- **Docker Desktop** (Windows / macOS) hoặc **Docker Engine + Compose plugin** (Linux).
+
+### Các bước chạy
+
+1. **Tạo file `.env`** từ file mẫu, rồi đổi `JWT_SECRET`:
+   ```bash
+   cp .env.example .env      # Windows PowerShell dùng được luôn; CMD thì: copy .env.example .env
+   ```
+   > ⚠️ **Bắt buộc** đổi `JWT_SECRET` thành chuỗi ngẫu nhiên **dài ≥ 32 ký tự** (thuật toán HS256 yêu cầu), nếu không backend sẽ crash khi khởi động.
+   > Gợi ý sinh nhanh: `openssl rand -base64 48` (hoặc dán bất kỳ chuỗi ngẫu nhiên đủ dài).
+
+2. **Khởi chạy** (lần đầu sẽ build image, hơi lâu):
+   ```bash
+   docker compose up -d --build
+   ```
+
+3. **Mở ứng dụng**: truy cập **http://localhost** → đăng nhập bằng [tài khoản demo](#-tài-khoản-demo) bên dưới.
+   - **Từ điện thoại cùng WiFi:** mở `http://<IP-LAN-của-máy>` (ví dụ `http://192.168.1.10`) để quét QR.
+
+### Kiến trúc các service
+
+| Service | Container | Cổng (host:container) | Vai trò |
+| :--- | :--- | :--- | :--- |
+| `frontend` | attendance-frontend | `80:80` | Nginx phục vụ React build + proxy `/api` sang backend |
+| `backend` | attendance-backend | `8080:8080` | Spring Boot API (mở cổng để debug trực tiếp nếu cần) |
+| `db` | attendance-db | `5433:5432` | PostgreSQL 16, tự seed từ `script/script.sql` ở lần đầu |
+
+### Biến môi trường (`.env`)
+
+| Biến | Mặc định | Ý nghĩa |
+| :--- | :--- | :--- |
+| `DB_NAME` | attendancedb | Tên database |
+| `DB_USERNAME` | postgres | User PostgreSQL |
+| `DB_PASSWORD` | postgres | Mật khẩu PostgreSQL |
+| `JWT_SECRET` | *(bắt buộc đổi)* | Khoá ký JWT, **≥ 32 ký tự** |
+| `JWT_EXPIRATION_MS` | 86400000 | Thời hạn token (ms), mặc định 24 giờ |
+| `QR_DEFAULT_DURATION_MINUTES` | 10 | Thời hạn mặc định của mã QR (phút) |
+| `CORS_ALLOWED_ORIGINS` | http://localhost | Origin được phép (sau proxy thường không cần đổi) |
+
+### Lệnh thường dùng
+
+```bash
+docker compose ps                 # Xem trạng thái các container
+docker compose logs -f backend    # Xem log backend (Ctrl+C để thoát)
+docker compose down               # Dừng & xoá container (GIỮ lại dữ liệu DB)
+docker compose down -v            # Dừng + XOÁ luôn dữ liệu DB (để seed lại từ đầu)
+docker compose up -d --build      # Build lại image sau khi sửa code
+```
+
+### Lưu ý & Xử lý sự cố
+
+- **Dữ liệu mẫu chỉ seed 1 lần:** `script/script.sql` chỉ chạy khi volume DB còn trống. Muốn nạp lại dữ liệu demo → `docker compose down -v` rồi `up` lại.
+- **Đổi `DB_PASSWORD` sau khi đã chạy:** volume cũ vẫn giữ mật khẩu cũ nên sẽ lỗi xác thực DB. Cần `docker compose down -v` để tạo lại volume với mật khẩu mới.
+- **Cổng bị chiếm** (80 / 8080 / 5433): sửa phần `ports` trong `docker-compose.yml` (ví dụ đổi `"80:80"` thành `"8081:80"` rồi mở `http://localhost:8081`).
+- **Container kẹt ở trạng thái `Created` / không start được** (hay gặp trên Docker Desktop Windows): **Quit Docker Desktop** → chạy `wsl --shutdown` trong PowerShell → mở lại Docker Desktop → `docker compose up -d`.
+
+### Các file Docker trong dự án
+| File | Vai trò |
+| :--- | :--- |
+| `docker-compose.yml` | Định nghĩa & liên kết 3 service |
+| `backend/Dockerfile` | Build Spring Boot (multi-stage Maven → JRE) |
+| `frontend/Dockerfile` | Build React rồi phục vụ bằng Nginx |
+| `frontend/nginx.conf` | Cấu hình Nginx + proxy `/api` |
+| `.env.example` | Mẫu biến môi trường |
 
 ---
 
