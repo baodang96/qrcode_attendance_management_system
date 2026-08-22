@@ -1,0 +1,4 @@
+# Biến môi trường chứa secret — KHÔNG commit, và để git clean -fd KHÔNG xoá
+.env
+.env.local
+.env.*.local

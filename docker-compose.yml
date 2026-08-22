@@ -1,0 +1,47 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: attendance-db
+    environment:
+      POSTGRES_DB: ${DB_NAME:-attendancedb}
+      POSTGRES_USER: ${DB_USERNAME:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+    ports:
+      - "5433:5432"            # host 5433 để không đụng Postgres cài sẵn (5432)
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./script/script.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-postgres} -d ${DB_NAME:-attendancedb}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: ./backend
+    container_name: attendance-backend
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8080
+      DB_URL: jdbc:postgresql://db:5432/${DB_NAME:-attendancedb}
+      DB_USERNAME: ${DB_USERNAME:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_EXPIRATION_MS: ${JWT_EXPIRATION_MS:-86400000}
+      QR_DEFAULT_DURATION_MINUTES: ${QR_DEFAULT_DURATION_MINUTES:-10}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost}
+    ports:
+      - "8080:8080"            # optional: để test API trực tiếp / debug
+
+  frontend:
+    build: ./frontend
+    container_name: attendance-frontend
+    depends_on:
+      - backend
+    ports:
+      - "80:80"                # mở app tại http://localhost
+
+volumes:
+  pgdata:
