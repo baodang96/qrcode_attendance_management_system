@@ -9,6 +9,7 @@ public class ReportResponse {
     private String courseCode;
     private long totalSessions;
     private long totalEnrolled;
+    private long warningStudentCount;
     private double averageAttendancePercent;
     private List<SessionSummary> sessions;
 
@@ -31,6 +32,9 @@ public class ReportResponse {
 
     public long getTotalEnrolled() { return totalEnrolled; }
     public void setTotalEnrolled(long totalEnrolled) { this.totalEnrolled = totalEnrolled; }
+
+    public long getWarningStudentCount() { return warningStudentCount; }
+    public void setWarningStudentCount(long warningStudentCount) { this.warningStudentCount = warningStudentCount; }
 
     public double getAverageAttendancePercent() { return averageAttendancePercent; }
     public void setAverageAttendancePercent(double averageAttendancePercent) { this.averageAttendancePercent = averageAttendancePercent; }

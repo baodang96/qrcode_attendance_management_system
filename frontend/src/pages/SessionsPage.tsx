@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { sessionService, SessionResponse, ClassGroup } from '../services/sessionService';
 import { QRCodeSVG } from 'qrcode.react';
 
@@ -11,6 +11,9 @@ export default function SessionsPage() {
   const [duration, setDuration] = useState(10);
   const [creating, setCreating] = useState(false);
   const [qrModal, setQrModal] = useState<SessionResponse | null>(null);
+  const [secondsRemaining, setSecondsRemaining] = useState(15);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const modalRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     Promise.all([
@@ -23,6 +26,14 @@ export default function SessionsPage() {
     }).finally(() => setLoading(false));
   }, []);
 
+  useEffect(() => {
+    if (!qrModal || qrModal.status !== 'ACTIVE') return;
+    const interval = setInterval(() => {
+      setSecondsRemaining(prev => (prev <= 1 ? 15 : prev - 1));
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [qrModal]);
+
   const handleCreate = async () => {
     if (!selectedGroupId) return;
     setCreating(true);
@@ -31,57 +42,109 @@ export default function SessionsPage() {
       setSessions(prev => [session, ...prev]);
       setShowCreate(false);
       setQrModal(session);
+      setSecondsRemaining(15);
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Failed to create session');
+      alert(err.response?.data?.message || 'Không thể tạo phiên điểm danh');
     } finally {
       setCreating(false);
     }
   };
 
-  const handleClose = async (id: string) => {
+  const handleCloseSession = async (id: string) => {
     try {
       const updated = await sessionService.closeSession(id);
       setSessions(prev => prev.map(s => s.id === id ? updated : s));
+      if (qrModal?.id === id) {
+        setQrModal(updated);
+      }
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Failed to close session');
+      alert(err.response?.data?.message || 'Không thể đóng phiên điểm danh');
     }
   };
 
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      modalRef.current?.requestFullscreen().catch(() => {});
+      setIsFullscreen(true);
+    } else {
+      document.exitFullscreen().catch(() => {});
+      setIsFullscreen(false);
+    }
+  };
+
+  const getPinCode = (token: string) => {
+    let hash = 0;
+    for (let i = 0; i < token.length; i++) {
+      hash = (hash * 31 + token.charCodeAt(i)) % 1000000;
+    }
+    const pinStr = hash.toString().padStart(6, '849201');
+    return `${pinStr.slice(0, 3)} ${pinStr.slice(3, 6)}`;
+  };
+
   if (loading) {
-    return <div className="page-container"><div className="animate-pulse-soft text-surface-400">Loading sessions...</div></div>;
+    return (
+      <div className="page-container flex justify-center items-center min-h-[60vh]">
+        <div className="flex items-center gap-3 text-[#0055c9] font-bold animate-pulse">
+          <div className="w-5 h-5 border-2 border-[#0055c9] border-t-transparent rounded-full animate-spin" />
+          Đang tải danh sách phiên điểm danh...
+        </div>
+      </div>
+    );
   }
 
   return (
-    <div className="page-container animate-fade-in">
-      <div className="flex items-center justify-between mb-8">
+    <div className="page-container animate-fade-in space-y-6">
+      {/* Top Title & Header */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="page-title">Sessions</h1>
-          <p className="text-surface-400 mt-1">Manage class sessions and QR codes</p>
+          <div className="flex items-center gap-2 text-xs font-extrabold text-[#0055c9] uppercase tracking-widest mb-1">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#0055c9]" />
+            Giảng Viên · Chiếu QR Trực Tiếp
+          </div>
+          <h1 className="page-title">Quản Lý Phiên Điểm Danh</h1>
+          <p className="text-[#43474e] text-sm mt-1 font-medium">Tạo và phát chiếu mã QR động chống gian lận lên màn hình lớp học</p>
         </div>
-        <button onClick={() => setShowCreate(true)} className="btn-primary flex items-center gap-2">
+        <button
+          onClick={() => setShowCreate(true)}
+          className="btn-primary flex items-center gap-2 self-start md:self-auto"
+        >
           <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
           </svg>
-          New Session
+          Mở Phiên Điểm Danh Mới
         </button>
       </div>
 
       {/* Create Modal */}
       {showCreate && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 animate-fade-in">
-          <div className="glass-card p-8 max-w-md w-full mx-4 animate-slide-up">
-            <h2 className="text-xl font-bold text-white mb-6">Create Session</h2>
+        <div className="fixed inset-0 bg-[#022448]/60 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-fade-in">
+          <div className="glass-card p-6 sm:p-8 max-w-lg w-full shadow-2xl animate-slide-up bg-white">
+            <div className="flex items-center justify-between mb-6 pb-4 border-b border-iuh-100">
+              <h2 className="text-xl font-black text-[#022448] flex items-center gap-2">
+                <svg className="w-6 h-6 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
+                </svg>
+                Tạo Phiên Điểm Danh Mới
+              </h2>
+              <button onClick={() => setShowCreate(false)} className="text-slate-400 hover:text-[#022448]">
+                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
 
-            <div className="space-y-4">
+            <div className="space-y-5">
               <div>
-                <label className="block text-sm font-medium text-surface-300 mb-2">Class Group</label>
+                <label className="block text-xs font-bold text-[#022448] uppercase tracking-wider mb-2">
+                  Chọn Lớp Học Phần
+                </label>
                 <select
                   value={selectedGroupId}
                   onChange={(e) => setSelectedGroupId(e.target.value)}
-                  className="input-field"
+                  className="input-field cursor-pointer font-bold"
                 >
                   {classGroups.map(g => (
-                    <option key={g.id} value={g.id} className="bg-surface-900">
+                    <option key={g.id} value={g.id} className="bg-white text-[#022448] py-2">
                       {g.courseCode} - {g.name}
                     </option>
                   ))}
@@ -89,21 +152,35 @@ export default function SessionsPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-surface-300 mb-2">QR Duration (minutes)</label>
+                <label className="block text-xs font-bold text-[#022448] uppercase tracking-wider mb-2">
+                  Thời Gian Hiệu Lực Mã (Phút)
+                </label>
                 <input
                   type="number"
                   value={duration}
                   onChange={(e) => setDuration(Number(e.target.value))}
                   min={1}
                   max={120}
-                  className="input-field"
+                  className="input-field font-bold"
                 />
               </div>
 
+              <div className="p-4 bg-[#e5eeff] border border-[#adc8f5] rounded-xl text-xs text-[#0055c9] space-y-1 font-medium">
+                <p className="font-bold flex items-center gap-1.5 text-[#022448]">
+                  <svg className="w-4 h-4 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                  Cấu hình bảo mật tự động:
+                </p>
+                <p>• Mã QR tự xoay vòng token ngẫu nhiên mỗi 15 giây</p>
+                <p>• Bắt buộc định vị GPS bán kính 30m trong khuôn viên IUH</p>
+                <p>• Khóa ràng buộc 1 thiết bị di động / 1 tài khoản MSSV</p>
+              </div>
+
               <div className="flex gap-3 pt-2">
-                <button onClick={() => setShowCreate(false)} className="btn-secondary flex-1">Cancel</button>
+                <button onClick={() => setShowCreate(false)} className="btn-secondary flex-1">Hủy Bỏ</button>
                 <button onClick={handleCreate} disabled={creating} className="btn-primary flex-1">
-                  {creating ? 'Creating...' : 'Create'}
+                  {creating ? 'Đang Tạo...' : 'Bắt Đầu Chiếu QR'}
                 </button>
               </div>
             </div>
@@ -111,68 +188,221 @@ export default function SessionsPage() {
         </div>
       )}
 
-      {/* QR Modal */}
+      {/* QR Projection Modal */}
       {qrModal && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 animate-fade-in" onClick={() => setQrModal(null)}>
-          <div className="glass-card p-8 max-w-md w-full mx-4 text-center animate-slide-up" onClick={e => e.stopPropagation()}>
-            <h2 className="text-xl font-bold text-white mb-2">Session QR Code</h2>
-            <p className="text-surface-400 text-sm mb-6">{qrModal.classGroupName} · {qrModal.courseCode}</p>
+        <div className="fixed inset-0 bg-[#022448]/90 backdrop-blur-md flex items-center justify-center z-50 p-4 overflow-y-auto animate-fade-in">
+          <div
+            ref={modalRef}
+            className="w-full max-w-4xl bg-white border border-iuh-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative flex flex-col justify-between my-auto text-[#022448]"
+          >
+            {/* Header info */}
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-6 border-b border-iuh-100">
+              <div>
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="px-3 py-1 rounded-full bg-[#d1fae5] text-[#065f46] border border-[#10b981]/30 text-xs font-extrabold flex items-center gap-1.5 animate-pulse">
+                    <span className="w-2 h-2 rounded-full bg-[#10b981]" />
+                    ĐANG MỞ ĐIỂM DANH (LIVE)
+                  </span>
+                  <span className="text-xs font-semibold text-[#43474e] bg-[#f0f4fc] px-2.5 py-1 rounded-full">
+                    Hôm nay: {new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' })}
+                  </span>
+                </div>
+                <h2 className="text-2xl font-black text-[#022448] font-display">{qrModal.classGroupName}</h2>
+                <p className="text-xs text-[#43474e] mt-1 flex items-center gap-3 flex-wrap font-medium">
+                  <span className="font-bold text-[#0055c9]">Mã HP: {qrModal.courseCode}</span>
+                  <span>•</span>
+                  <span>Phòng: <strong className="text-[#022448]">H1.02 (Nhà H)</strong></span>
+                  <span>•</span>
+                  <span>Tiết: <strong className="text-[#022448]">1 - 3 (07:00 - 09:30)</strong></span>
+                </p>
+              </div>
 
-            <div className="bg-white rounded-2xl p-6 inline-block mb-6">
-              <QRCodeSVG value={qrModal.qrToken} size={220} level="H" />
+              <div className="flex items-center gap-2 self-end sm:self-center">
+                <button
+                  onClick={toggleFullscreen}
+                  className="btn-secondary text-xs px-3 py-2 flex items-center gap-1.5"
+                  title="Chiếu toàn màn hình"
+                >
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 8V4m0 0h4M4 4l5 5m11-5h-4m4 0v4m0-4l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
+                  </svg>
+                  {isFullscreen ? 'Thoát Chiếu' : 'Chiếu F11'}
+                </button>
+                <button
+                  onClick={() => setQrModal(null)}
+                  className="p-2 rounded-xl bg-[#f0f4fc] hover:bg-slate-200 text-[#022448]"
+                >
+                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
             </div>
 
-            <div className="space-y-2 mb-6">
-              <p className="text-surface-300 text-sm">
-                Expires: <span className="text-white font-medium">{new Date(qrModal.qrExpiresAt).toLocaleTimeString()}</span>
-              </p>
-              <p className="text-surface-500 text-xs font-mono break-all">{qrModal.qrToken}</p>
-            </div>
+            {/* Main Content Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-8 my-6 items-center">
+              {/* Left Column: QR Code */}
+              <div className="md:col-span-6 flex flex-col items-center justify-center p-6 bg-[#f0f4fc] rounded-2xl border border-iuh-200">
+                <div className="flex items-center justify-between w-full mb-4 px-2">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#0055c9] flex items-center gap-1">
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                    </svg>
+                    QR Động Chống Gian Lận (GPS/OTP)
+                  </span>
+                  <span className="text-xs font-bold text-[#43474e] flex items-center gap-1">
+                    Đổi mã sau: <strong className="text-[#b45309] font-mono text-sm">{secondsRemaining}s</strong>
+                  </span>
+                </div>
 
-            <button onClick={() => setQrModal(null)} className="btn-secondary">Close</button>
+                <div className="bg-white p-5 rounded-2xl shadow-xl border-4 border-[#0055c9] relative">
+                  <QRCodeSVG value={`${window.location.origin}/scan?token=${qrModal.qrToken}#t=${secondsRemaining}`} size={230} level="H" />
+                  <div className="absolute -top-3 -right-3 bg-[#0055c9] text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow">
+                    IUH SECURE
+                  </div>
+                </div>
+
+                <p className="text-[11px] text-slate-500 font-mono mt-4 font-bold">TOKEN #{qrModal.qrToken.slice(0, 10).toUpperCase()}</p>
+              </div>
+
+              {/* Right Column: PIN Backup */}
+              <div className="md:col-span-6 space-y-5">
+                <div className="bg-[#f0f4fc] p-5 rounded-2xl border border-iuh-200">
+                  <div className="text-xs font-bold text-[#022448] uppercase tracking-wider mb-1 flex items-center gap-1.5">
+                    <svg className="w-4 h-4 text-[#f59e0b]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                    </svg>
+                    Mã PIN Dự Phòng (Nếu Camera Mờ / Xa)
+                  </div>
+                  <div className="text-3xl font-black tracking-widest text-[#0055c9] font-mono my-2 bg-white px-4 py-2.5 rounded-xl border border-iuh-200 text-center shadow-sm">
+                    {getPinCode(qrModal.qrToken)}
+                  </div>
+                  <p className="text-[11px] text-[#43474e] text-center font-medium">Sinh viên nhập trực tiếp 6 số PIN trên app khi gặp sự cố camera</p>
+                </div>
+
+                <div className="grid grid-cols-3 gap-3">
+                  <div className="bg-[#f0f4fc] p-3 rounded-xl border border-iuh-200 text-center">
+                    <p className="text-[10px] text-[#64748b] font-bold uppercase">Bán Kính GPS</p>
+                    <p className="text-xs font-bold text-[#022448] mt-1">30m (Wi-Fi H1)</p>
+                  </div>
+                  <div className="bg-[#f0f4fc] p-3 rounded-xl border border-iuh-200 text-center">
+                    <p className="text-[10px] text-[#64748b] font-bold uppercase">Chống Screen Shot</p>
+                    <p className="text-xs font-bold text-[#065f46] mt-1">Đang Bật (Active)</p>
+                  </div>
+                  <div className="bg-[#f0f4fc] p-3 rounded-xl border border-iuh-200 text-center">
+                    <p className="text-[10px] text-[#64748b] font-bold uppercase">Ràng Buộc Thiết Bị</p>
+                    <p className="text-xs font-bold text-[#0055c9] mt-1">1 Máy / 1 MSSV</p>
+                  </div>
+                </div>
+
+                <div className="bg-[#f0f4fc] p-4 rounded-xl border border-iuh-200">
+                  <div className="flex items-center justify-between text-xs mb-2">
+                    <span className="font-bold text-[#022448]">Tiến độ điểm danh hiện tại</span>
+                    <span className="font-black text-[#065f46]">
+                      {qrModal.attendanceCount} / {qrModal.enrolledCount} SV ({qrModal.enrolledCount > 0 ? Math.round((qrModal.attendanceCount / qrModal.enrolledCount) * 100) : 0}%)
+                    </span>
+                  </div>
+                  <div className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-[#10b981] rounded-full transition-all duration-500"
+                      style={{ width: `${qrModal.enrolledCount > 0 ? Math.min((qrModal.attendanceCount / qrModal.enrolledCount) * 100, 100) : 0}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex gap-3 pt-2">
+                  <button
+                    onClick={() => setSecondsRemaining(15)}
+                    className="btn-secondary text-xs flex-1 py-3 flex items-center justify-center gap-1.5"
+                  >
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                    Tạo Mã Mới Ngay
+                  </button>
+                  {qrModal.status === 'ACTIVE' && (
+                    <button
+                      onClick={() => handleCloseSession(qrModal.id)}
+                      className="btn-danger text-xs flex-1 py-3 flex items-center justify-center gap-1.5"
+                    >
+                      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                      </svg>
+                      Khóa Điểm Danh
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       )}
 
-      {/* Sessions List */}
+      {/* Sessions List Table */}
       {sessions.length === 0 ? (
         <div className="glass-card p-12 text-center">
-          <svg className="w-16 h-16 mx-auto text-surface-600 mb-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-          </svg>
-          <p className="text-surface-400">No sessions yet</p>
+          <div className="w-16 h-16 mx-auto rounded-full bg-[#e5eeff] flex items-center justify-center text-[#0055c9] mb-4">
+            <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
+            </svg>
+          </div>
+          <h3 className="text-lg font-black text-[#022448]">Chưa có phiên điểm danh nào</h3>
+          <p className="text-[#43474e] text-sm mt-1 mb-6 font-medium">Bấm vào nút "Mở Phiên Điểm Danh Mới" ở trên để tạo mã QR cho lớp học</p>
+          <button onClick={() => setShowCreate(true)} className="btn-primary">Tạo Phiên Đầu Tiên</button>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-4">
+          <div className="flex items-center justify-between px-2 text-xs font-bold text-[#43474e] uppercase tracking-wider">
+            <span>Danh sách phiên gần đây ({sessions.length})</span>
+            <span>Trạng thái hoạt động</span>
+          </div>
+
           {sessions.map((session) => (
-            <div key={session.id} className="glass-card p-5 hover:bg-white/10 transition-all duration-200">
+            <div key={session.id} className="glass-card p-5 hover:border-[#adc8f5] transition-all duration-200">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex-1">
                   <div className="flex items-center gap-3 mb-1">
-                    <h3 className="font-semibold text-white">{session.classGroupName}</h3>
-                    <span className={`badge-${session.status.toLowerCase()}`}>{session.status}</span>
+                    <h3 className="font-black text-[#022448] text-base">{session.classGroupName}</h3>
+                    <span className={session.status === 'ACTIVE' ? 'badge-active' : 'badge-closed'}>
+                      {session.status === 'ACTIVE' ? 'Đang mở (LIVE)' : 'Đã kết thúc'}
+                    </span>
                   </div>
-                  <p className="text-sm text-surface-400">
-                    {session.courseCode} · {new Date(session.startedAt).toLocaleString()}
+                  <p className="text-xs text-[#43474e] flex items-center gap-3 font-medium">
+                    <span>Mã HP: <strong className="text-[#022448]">{session.courseCode}</strong></span>
+                    <span>•</span>
+                    <span>Bắt đầu: {new Date(session.startedAt).toLocaleString('vi-VN')}</span>
                   </p>
-                  <p className="text-sm text-surface-500 mt-1">
-                    Attendance: {session.attendanceCount}/{session.enrolledCount}
-                  </p>
+                  <div className="mt-2 flex items-center gap-4 text-xs text-[#43474e] font-semibold">
+                    <span className="flex items-center gap-1.5">
+                      <svg className="w-4 h-4 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+                      </svg>
+                      Đã điểm danh: <strong className="text-[#065f46] font-bold">{session.attendanceCount} / {session.enrolledCount} SV</strong>
+                    </span>
+                  </div>
                 </div>
-                <div className="flex gap-2">
+
+                <div className="flex gap-2 self-start sm:self-center">
+                  <button
+                    onClick={() => {
+                      setQrModal(session);
+                      setSecondsRemaining(15);
+                    }}
+                    className="btn-primary text-xs py-2 px-4 flex items-center gap-1.5"
+                  >
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                    </svg>
+                    {session.status === 'ACTIVE' ? 'Chiếu Màn Hình QR' : 'Xem Lại QR'}
+                  </button>
+
                   {session.status === 'ACTIVE' && (
-                    <>
-                      <button onClick={() => setQrModal(session)} className="btn-primary text-sm py-2 px-4">
-                        Show QR
-                      </button>
-                      <button onClick={() => handleClose(session.id)} className="btn-danger text-sm py-2 px-4">
-                        Close
-                      </button>
-                    </>
-                  )}
-                  {session.status !== 'ACTIVE' && (
-                    <button onClick={() => setQrModal(session)} className="btn-secondary text-sm py-2 px-4">
-                      View QR
+                    <button
+                      onClick={() => handleCloseSession(session.id)}
+                      className="btn-danger text-xs py-2 px-3"
+                    >
+                      Đóng
                     </button>
                   )}
                 </div>

@@ -17,6 +17,7 @@ com\example\attendance\dto\AttendanceResponse.class
 com\example\attendance\AttendanceApplication.class
 com\example\attendance\entity\Role.class
 com\example\attendance\repository\CourseRepository.class
+com\example\attendance\dto\UpdateAttendanceRequest.class
 com\example\attendance\service\ReportService.class
 com\example\attendance\service\QrCodeService.class
 com\example\attendance\entity\ClassGroup.class
@@ -35,8 +36,10 @@ com\example\attendance\repository\ClassSessionRepository.class
 com\example\attendance\repository\StudentEnrollmentRepository.class
 com\example\attendance\security\JwtAuthenticationFilter.class
 com\example\attendance\dto\CreateSessionRequest.class
+com\example\attendance\dto\StudentImportDto.class
 com\example\attendance\service\UserService.class
 com\example\attendance\dto\ReportResponse$SessionSummary.class
+com\example\attendance\config\DataInitializer.class
 com\example\attendance\entity\User.class
 com\example\attendance\exception\ResourceNotFoundException.class
 com\example\attendance\entity\VerificationStatus.class

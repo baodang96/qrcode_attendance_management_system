@@ -18,4 +18,7 @@ public interface AttendanceRecordRepository extends JpaRepository<AttendanceReco
 
     @Query("SELECT COUNT(a) FROM AttendanceRecord a WHERE a.session.id = :sessionId AND a.verificationStatus = 'VERIFIED'")
     long countVerifiedBySessionId(@Param("sessionId") String sessionId);
+
+    @Query("SELECT COUNT(a) FROM AttendanceRecord a WHERE a.student.id = :studentId AND a.session.classGroup.id = :classGroupId AND a.verificationStatus = 'VERIFIED'")
+    long countVerifiedByStudentIdAndClassGroupId(@Param("studentId") String studentId, @Param("classGroupId") String classGroupId);
 }

@@ -30,6 +30,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       name: response.name,
       email: response.email,
       role: response.role,
+      gender: response.gender || 'Nam',
     });
   };
 

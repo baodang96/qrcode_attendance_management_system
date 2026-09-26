@@ -23,17 +23,24 @@ public class StudentEnrollment {
     @Column(nullable = false, updatable = false)
     private Instant enrolledAt;
 
+    @Column(name = "exam_banned", columnDefinition = "boolean default false")
+    private Boolean examBanned = false;
+
     public StudentEnrollment() {}
 
     public StudentEnrollment(ClassGroup classGroup, User student) {
         this.classGroup = classGroup;
         this.student = student;
+        this.examBanned = false;
     }
 
     @PrePersist
     protected void onCreate() {
         if (this.enrolledAt == null) {
             this.enrolledAt = Instant.now();
+        }
+        if (this.examBanned == null) {
+            this.examBanned = false;
         }
     }
 
@@ -48,4 +55,8 @@ public class StudentEnrollment {
 
     public Instant getEnrolledAt() { return enrolledAt; }
     public void setEnrolledAt(Instant enrolledAt) { this.enrolledAt = enrolledAt; }
+
+    public Boolean getExamBanned() { return examBanned != null && examBanned; }
+    public void setExamBanned(Boolean examBanned) { this.examBanned = examBanned; }
 }
+

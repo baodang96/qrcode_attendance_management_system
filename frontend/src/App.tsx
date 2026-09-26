@@ -8,15 +8,20 @@ import SessionsPage from './pages/SessionsPage';
 import ScanPage from './pages/ScanPage';
 import AttendancePage from './pages/AttendancePage';
 import ReportsPage from './pages/ReportsPage';
+import SessionDetailPage from './pages/SessionDetailPage';
 import UsersPage from './pages/UsersPage';
+import ProfilePage from './pages/ProfilePage';
+import ImportReviewPage from './pages/ImportReviewPage';
+import ClassStudentsPage from './pages/ClassStudentsPage';
+import ClassManagementPage from './pages/ClassManagementPage';
 
 function AppRoutes() {
   const { isAuthenticated, isLoading } = useAuth();
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-surface-950">
-        <div className="animate-pulse-soft text-primary-400 text-lg">Loading...</div>
+      <div className="min-h-screen flex items-center justify-center bg-[#f0f4fc]">
+        <div className="animate-pulse-soft text-[#0055c9] text-lg font-bold">Đang tải...</div>
       </div>
     );
   }
@@ -31,9 +36,34 @@ function AppRoutes() {
           <Layout><Dashboard /></Layout>
         </ProtectedRoute>
       } />
+      <Route path="/classes" element={
+        <ProtectedRoute allowedRoles={['LECTURER', 'ADMIN']}>
+          <Layout><ClassManagementPage /></Layout>
+        </ProtectedRoute>
+      } />
+      <Route path="/import-review" element={
+        <ProtectedRoute allowedRoles={['LECTURER', 'ADMIN']}>
+          <Layout><ImportReviewPage /></Layout>
+        </ProtectedRoute>
+      } />
+      <Route path="/classes/:classGroupId/students" element={
+        <ProtectedRoute allowedRoles={['LECTURER', 'ADMIN']}>
+          <Layout><ClassStudentsPage /></Layout>
+        </ProtectedRoute>
+      } />
+      <Route path="/profile" element={
+        <ProtectedRoute>
+          <Layout><ProfilePage /></Layout>
+        </ProtectedRoute>
+      } />
       <Route path="/sessions" element={
         <ProtectedRoute allowedRoles={['LECTURER', 'ADMIN']}>
           <Layout><SessionsPage /></Layout>
+        </ProtectedRoute>
+      } />
+      <Route path="/sessions/:sessionId/attendance" element={
+        <ProtectedRoute allowedRoles={['LECTURER', 'ADMIN']}>
+          <Layout><SessionDetailPage /></Layout>
         </ProtectedRoute>
       } />
       <Route path="/scan" element={
@@ -63,7 +93,7 @@ function AppRoutes() {
 
 function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-screen bg-surface-950">
+    <div className="min-h-screen bg-[#f0f4fc]">
       <Navbar />
       <main>{children}</main>
     </div>

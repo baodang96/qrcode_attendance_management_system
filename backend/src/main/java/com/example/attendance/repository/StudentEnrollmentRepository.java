@@ -13,4 +13,6 @@ public interface StudentEnrollmentRepository extends JpaRepository<StudentEnroll
     List<StudentEnrollment> findByStudentId(String studentId);
     Optional<StudentEnrollment> findByClassGroupIdAndStudentId(String classGroupId, String studentId);
     boolean existsByClassGroupIdAndStudentId(String classGroupId, String studentId);
+    void deleteByClassGroupIdAndStudentId(String classGroupId, String studentId);
 }
+

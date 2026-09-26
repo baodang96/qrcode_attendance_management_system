@@ -27,6 +27,9 @@ public class AttendanceRecord {
     @Column(nullable = false)
     private VerificationStatus verificationStatus;
 
+    @Column
+    private String note;
+
     public AttendanceRecord() {}
 
     public AttendanceRecord(ClassSession session, User student, VerificationStatus verificationStatus) {
@@ -50,4 +53,7 @@ public class AttendanceRecord {
 
     public VerificationStatus getVerificationStatus() { return verificationStatus; }
     public void setVerificationStatus(VerificationStatus verificationStatus) { this.verificationStatus = verificationStatus; }
+
+    public String getNote() { return note; }
+    public void setNote(String note) { this.note = note; }
 }

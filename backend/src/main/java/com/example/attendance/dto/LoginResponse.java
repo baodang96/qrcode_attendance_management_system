@@ -6,6 +6,7 @@ public class LoginResponse {
     private String name;
     private String email;
     private String role;
+    private String gender;
 
     public LoginResponse() {}
 
@@ -15,6 +16,16 @@ public class LoginResponse {
         this.name = name;
         this.email = email;
         this.role = role;
+        this.gender = "Nam";
+    }
+
+    public LoginResponse(String accessToken, String userId, String name, String email, String role, String gender) {
+        this.accessToken = accessToken;
+        this.userId = userId;
+        this.name = name;
+        this.email = email;
+        this.role = role;
+        this.gender = gender != null ? gender : "Nam";
     }
 
     public String getAccessToken() { return accessToken; }
@@ -31,4 +42,7 @@ public class LoginResponse {
 
     public String getRole() { return role; }
     public void setRole(String role) { this.role = role; }
+
+    public String getGender() { return gender != null ? gender : "Nam"; }
+    public void setGender(String gender) { this.gender = gender; }
 }

@@ -15,6 +15,7 @@ export interface ReportResponse {
   courseCode: string;
   totalSessions: number;
   totalEnrolled: number;
+  warningStudentCount: number;
   averageAttendancePercent: number;
   sessions: SessionSummary[];
 }

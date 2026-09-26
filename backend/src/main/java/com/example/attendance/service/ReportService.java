@@ -55,6 +55,17 @@ public class ReportService {
                 .average()
                 .orElse(0);
 
+        var enrollments = enrollmentRepository.findByClassGroupId(classGroupId);
+        long warningCount = 0;
+        if (!sessions.isEmpty() && !enrollments.isEmpty()) {
+            final long totalSess = sessions.size();
+            warningCount = enrollments.stream().filter(e -> {
+                long studentAttended = attendanceRecordRepository.countVerifiedByStudentIdAndClassGroupId(e.getStudent().getId(), classGroupId);
+                double rate = (studentAttended * 100.0) / totalSess;
+                return rate < 80.0;
+            }).count();
+        }
+
         ReportResponse report = new ReportResponse();
         report.setClassGroupId(classGroup.getId());
         report.setClassGroupName(classGroup.getName());
@@ -62,6 +73,7 @@ public class ReportService {
         report.setCourseCode(classGroup.getCourse().getCode());
         report.setTotalSessions(sessions.size());
         report.setTotalEnrolled(enrolledCount);
+        report.setWarningStudentCount(warningCount);
         report.setAverageAttendancePercent(Math.round(averagePercent * 100.0) / 100.0);
         report.setSessions(sessionSummaries);
 

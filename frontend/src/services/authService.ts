@@ -11,6 +11,7 @@ export interface LoginResponse {
   name: string;
   email: string;
   role: string;
+  gender?: string;
 }
 
 export interface UserInfo {
@@ -18,6 +19,7 @@ export interface UserInfo {
   name: string;
   email: string;
   role: string;
+  gender?: string;
 }
 
 export const authService = {
@@ -30,6 +32,7 @@ export const authService = {
       name: data.name,
       email: data.email,
       role: data.role,
+      gender: data.gender || 'Nam',
     }));
     return data;
   },

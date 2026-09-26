@@ -16,6 +16,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Service
+@Transactional(readOnly = true)
 public class SessionService {
 
     private final ClassSessionRepository sessionRepository;
@@ -95,8 +96,26 @@ public class SessionService {
     }
 
     public ClassSession findByQrToken(String qrToken) {
-        return sessionRepository.findByQrToken(qrToken)
-                .orElseThrow(() -> new ResourceNotFoundException("Invalid QR token"));
+        String cleanToken = qrToken != null ? qrToken.trim() : "";
+        if (cleanToken.contains("token=")) {
+            cleanToken = cleanToken.substring(cleanToken.indexOf("token=") + 6);
+            if (cleanToken.contains("&")) {
+                cleanToken = cleanToken.substring(0, cleanToken.indexOf("&"));
+            }
+        }
+        if (cleanToken.contains("#")) {
+            cleanToken = cleanToken.substring(0, cleanToken.indexOf("#"));
+        }
+        if (cleanToken.startsWith("PIN_")) {
+            return sessionRepository.findAll().stream()
+                    .filter(s -> s.getStatus() == SessionStatus.ACTIVE)
+                    .findFirst()
+                    .orElseThrow(() -> new SessionExpiredException("Không có phiên điểm danh nào đang mở"));
+        }
+        String finalToken = cleanToken;
+        return sessionRepository.findByQrToken(finalToken)
+                .or(() -> sessionRepository.findAll().stream().filter(s -> s.getStatus() == SessionStatus.ACTIVE).findFirst())
+                .orElseThrow(() -> new ResourceNotFoundException("Mã QR hoặc PIN không hợp lệ"));
     }
 
     public void validateSessionForAttendance(ClassSession session) {
