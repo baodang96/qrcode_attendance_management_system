@@ -3,6 +3,7 @@ package com.example.attendance.controller;
 import com.example.attendance.dto.AttendanceRequest;
 import com.example.attendance.dto.AttendanceResponse;
 import com.example.attendance.service.AttendanceService;
+import com.example.attendance.dto.UpdateAttendanceRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -44,6 +45,20 @@ public class AttendanceController {
     public ResponseEntity<List<AttendanceResponse>> getSessionAttendance(
             @PathVariable String sessionId) {
         return ResponseEntity.ok(attendanceService.getAttendanceForSession(sessionId));
+    }
+
+    /**
+     * Update attendance record for a student in a session.
+     * Available to lecturers and admins.
+     */
+    @PutMapping("/sessions/{sessionId}/attendance/{studentId}")
+    @PreAuthorize("hasAnyRole('LECTURER', 'ADMIN')")
+    public ResponseEntity<AttendanceResponse> updateAttendance(
+            @PathVariable String sessionId,
+            @PathVariable String studentId,
+            @RequestBody UpdateAttendanceRequest request) {
+        return ResponseEntity.ok(attendanceService.updateAttendanceRecord(
+                sessionId, studentId, request.getVerificationStatus(), request.getNote()));
     }
 
     /**

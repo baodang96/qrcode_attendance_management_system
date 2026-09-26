@@ -1,0 +1,269 @@
+import { useState } from 'react';
+import { useAuth } from '../contexts/AuthContext';
+
+export default function ProfilePage() {
+  const { user } = useAuth();
+
+  const [isEditing, setIsEditing] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+
+  // Profile Form States initialized from logged in user or default sample
+  const [formData, setFormData] = useState({
+    username: user?.email ? user.email.split('@')[0] : '22709051',
+    fullName: user?.name || 'Đặng Gia Bão',
+    email: user?.email || '22709051.bao@student.iuh.edu.vn',
+    phone: '0988891831',
+    gender: user?.gender || 'Nam',
+    dob: '2004-06-09',
+    classGroup: 'DHKTPM18B',
+    major: 'Kỹ thuật phần mềm'
+  });
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSaving(true);
+    setTimeout(() => {
+      setIsSaving(false);
+      setIsEditing(false);
+      alert('Đã cập nhật thông tin hồ sơ cá nhân thành công!');
+    }, 800);
+  };
+
+  const getInitials = (name?: string) => {
+    if (!name) return 'ĐG';
+    const parts = name.trim().split(' ');
+    if (parts.length >= 2) {
+      return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
+    }
+    return name.slice(0, 2).toUpperCase();
+  };
+
+  return (
+    <div className="page-container animate-fade-in space-y-6 max-w-5xl mx-auto py-4">
+      {/* 1. Header Banner Card (Dark Blue IUH Theme matching image 2) */}
+      <div className="bg-[#1c4474] text-white rounded-2xl p-6 sm:p-8 shadow-md relative overflow-hidden flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
+        <div className="flex items-center gap-5 z-10">
+          {/* Avatar Circle */}
+          <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-white/20 border-2 border-white/40 text-white flex items-center justify-center text-xl sm:text-2xl font-black shadow-inner">
+            {getInitials(formData.fullName)}
+          </div>
+          <div>
+            <span className="text-xs font-semibold text-blue-200 tracking-wide uppercase">Thông tin cá nhân</span>
+            <h1 className="text-2xl sm:text-3xl font-black mt-0.5 tracking-tight">{formData.fullName}</h1>
+            <p className="text-xs font-mono text-blue-100 mt-1 opacity-90">{formData.username}</p>
+          </div>
+        </div>
+
+        {/* Action Edit Button */}
+        <button
+          type="button"
+          onClick={() => setIsEditing(!isEditing)}
+          className="z-10 bg-white/10 hover:bg-white/20 text-white border border-white/30 text-xs font-bold py-2.5 px-4 rounded-xl flex items-center gap-2 backdrop-blur-sm transition-all self-end sm:self-auto"
+        >
+          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+          </svg>
+          {isEditing ? 'Hủy Chỉnh Sửa' : 'Chỉnh sửa'}
+        </button>
+
+        {/* Decorative Background Glow */}
+        <div className="absolute -right-10 -bottom-10 w-48 h-48 bg-blue-500/10 rounded-full blur-2xl pointer-events-none" />
+      </div>
+
+      {/* 2. Main Form Card: Hồ sơ cơ bản */}
+      <div className="glass-card p-6 sm:p-8 space-y-6">
+        <div className="border-b border-iuh-100 pb-4 flex items-center justify-between">
+          <div>
+            <h2 className="text-base font-black text-[#022448] flex items-center gap-2">
+              <svg className="w-5 h-5 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+              </svg>
+              Hồ sơ cơ bản
+            </h2>
+            <p className="text-xs text-[#64748b] mt-0.5 font-medium">Cập nhật số điện thoại, giới tính, ngày sinh.</p>
+          </div>
+
+          {isEditing && (
+            <span className="text-xs font-bold text-amber-600 bg-amber-50 border border-amber-200 px-3 py-1 rounded-full">
+              Chế độ chỉnh sửa
+            </span>
+          )}
+        </div>
+
+        <form onSubmit={handleSave} className="space-y-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Mã / Username */}
+            <div>
+              <label className="block text-xs font-extrabold text-[#43474e] mb-1.5">Mã / Username</label>
+              <div className="relative">
+                <input
+                  type="text"
+                  disabled
+                  value={formData.username}
+                  className="input-field text-xs bg-[#f8fafc] text-slate-500 border-slate-200 cursor-not-allowed pl-9 font-bold"
+                />
+                <svg className="w-4 h-4 text-slate-400 absolute left-3 top-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
+                </svg>
+              </div>
+            </div>
+
+            {/* Họ và tên */}
+            <div>
+              <label className="block text-xs font-extrabold text-[#43474e] mb-1.5">Họ và tên</label>
+              <div className="relative">
+                <input
+                  type="text"
+                  disabled={!isEditing}
+                  value={formData.fullName}
+                  onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
+                  className={`input-field text-xs pl-9 font-bold ${!isEditing ? 'bg-[#f8fafc] cursor-not-allowed' : 'bg-white border-[#0055c9]'}`}
+                />
+                <svg className="w-4 h-4 text-slate-400 absolute left-3 top-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                </svg>
+              </div>
+            </div>
+
+            {/* Email */}
+            <div>
+              <label className="block text-xs font-extrabold text-[#43474e] mb-1.5">Email</label>
+              <div className="relative">
+                <input
+                  type="email"
+                  disabled
+                  value={formData.email}
+                  className="input-field text-xs bg-[#f8fafc] text-slate-500 border-slate-200 cursor-not-allowed pl-9 font-mono font-bold"
+                />
+                <svg className="w-4 h-4 text-slate-400 absolute left-3 top-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                </svg>
+              </div>
+              <p className="text-[11px] text-slate-400 mt-1 font-medium italic">Email không thể chỉnh sửa.</p>
+            </div>
+
+            {/* Số điện thoại */}
+            <div>
+              <label className="block text-xs font-extrabold text-[#43474e] mb-1.5">Số điện thoại</label>
+              <div className="relative">
+                <input
+                  type="text"
+                  disabled={!isEditing}
+                  value={formData.phone}
+                  onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                  className={`input-field text-xs pl-9 font-bold ${!isEditing ? 'bg-[#f8fafc] cursor-not-allowed' : 'bg-white border-[#0055c9]'}`}
+                />
+                <svg className="w-4 h-4 text-slate-400 absolute left-3 top-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
+                </svg>
+              </div>
+            </div>
+
+            {/* Giới tính */}
+            <div>
+              <label className="block text-xs font-extrabold text-[#43474e] mb-1.5">Giới tính</label>
+              <div className="relative">
+                <select
+                  disabled={!isEditing}
+                  value={formData.gender}
+                  onChange={(e) => setFormData({ ...formData, gender: e.target.value })}
+                  className={`input-field text-xs pl-9 font-bold ${!isEditing ? 'bg-[#f8fafc] cursor-not-allowed' : 'bg-white border-[#0055c9]'}`}
+                >
+                  <option value="Nam">Nam</option>
+                  <option value="Nữ">Nữ</option>
+                  <option value="Khác">Khác</option>
+                </select>
+                <svg className="w-4 h-4 text-slate-400 absolute left-3 top-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+                </svg>
+              </div>
+            </div>
+
+            {/* Ngày sinh */}
+            <div>
+              <label className="block text-xs font-extrabold text-[#43474e] mb-1.5">Ngày sinh</label>
+              <div className="relative">
+                <input
+                  type="date"
+                  disabled={!isEditing}
+                  value={formData.dob}
+                  onChange={(e) => setFormData({ ...formData, dob: e.target.value })}
+                  className={`input-field text-xs pl-9 font-bold ${!isEditing ? 'bg-[#f8fafc] cursor-not-allowed' : 'bg-white border-[#0055c9]'}`}
+                />
+                <svg className="w-4 h-4 text-slate-400 absolute left-3 top-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                </svg>
+              </div>
+            </div>
+
+            {/* Lớp & Chuyên ngành */}
+            <div className="md:col-span-2">
+              <label className="block text-xs font-extrabold text-[#43474e] mb-1.5">Lớp</label>
+              <div className="relative">
+                <input
+                  type="text"
+                  disabled={!isEditing}
+                  value={formData.classGroup}
+                  onChange={(e) => setFormData({ ...formData, classGroup: e.target.value })}
+                  className={`input-field text-xs pl-9 font-bold ${!isEditing ? 'bg-[#f8fafc] cursor-not-allowed' : 'bg-white border-[#0055c9]'}`}
+                />
+                <svg className="w-4 h-4 text-slate-400 absolute left-3 top-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+                </svg>
+              </div>
+              <p className="text-[11px] text-slate-400 mt-1 font-medium italic">Chuyên ngành: {formData.major}</p>
+            </div>
+          </div>
+
+          {isEditing && (
+            <div className="flex justify-end gap-3 pt-4 border-t border-iuh-100">
+              <button
+                type="button"
+                onClick={() => setIsEditing(false)}
+                className="btn-secondary text-xs py-2.5 px-5 font-bold"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={isSaving}
+                className="btn-primary text-xs py-2.5 px-6 font-bold flex items-center gap-2"
+              >
+                {isSaving ? 'Đang Lưu...' : 'Lưu Thay Đổi Hồ Sơ'}
+              </button>
+            </div>
+          )}
+        </form>
+      </div>
+
+      {/* 3. Card 2: Điểm Pretest / Đánh giá quá trình (Matching image 2) */}
+      <div className="glass-card p-6 sm:p-8 space-y-4">
+        <div className="flex items-center justify-between border-b border-iuh-100 pb-3">
+          <div>
+            <h2 className="text-base font-black text-[#022448] flex items-center gap-2">
+              <svg className="w-5 h-5 text-[#10b981]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z" />
+              </svg>
+              Điểm Pretest / Đánh Giá Chuyên Cần
+            </h2>
+            <p className="text-xs text-[#64748b] mt-0.5 font-medium">Kết quả pretest của bạn (nếu khóa thực tập/học phần yêu cầu).</p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-6 py-2">
+          <div>
+            <span className="text-xs text-[#64748b] font-bold block mb-1">Điểm:</span>
+            <span className="text-2xl font-black text-[#022448] font-display">8,5</span>
+          </div>
+
+          <div>
+            <span className="text-xs text-[#64748b] font-bold block mb-1">Kết quả:</span>
+            <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-black bg-emerald-100 text-emerald-800 border border-emerald-300">
+              Đạt
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

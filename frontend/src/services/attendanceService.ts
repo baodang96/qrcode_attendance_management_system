@@ -6,8 +6,9 @@ export interface AttendanceResponse {
   studentId: string;
   studentName: string;
   studentEmail: string;
-  scannedAt: string;
+  scannedAt: string | null;
   verificationStatus: 'VERIFIED' | 'DUPLICATE' | 'REJECTED';
+  note?: string | null;
   message: string | null;
 }
 
@@ -19,6 +20,14 @@ export const attendanceService = {
 
   async getSessionAttendance(sessionId: string): Promise<AttendanceResponse[]> {
     const response = await api.get<AttendanceResponse[]>(`/sessions/${sessionId}/attendance`);
+    return response.data;
+  },
+
+  async updateStudentAttendance(sessionId: string, studentId: string, verificationStatus: string, note?: string): Promise<AttendanceResponse> {
+    const response = await api.put<AttendanceResponse>(`/sessions/${sessionId}/attendance/${studentId}`, {
+      verificationStatus,
+      note,
+    });
     return response.data;
   },
 

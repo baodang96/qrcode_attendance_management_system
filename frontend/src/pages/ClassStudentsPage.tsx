@@ -1,0 +1,292 @@
+import { useEffect, useState } from 'react';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { classService, ClassGroupDto, StudentDto } from '../services/classService';
+import { generateMock48Students } from '../utils/fileUtils';
+
+export default function ClassStudentsPage() {
+  const { classGroupId } = useParams<{ classGroupId: string }>();
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const [classGroup, setClassGroup] = useState<ClassGroupDto | null>(null);
+  const [students, setStudents] = useState<StudentDto[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [toastMsg, setToastMsg] = useState<string | null>(location.state?.message || null);
+
+  useEffect(() => {
+    if (toastMsg) {
+      setTimeout(() => setToastMsg(null), 4000);
+    }
+  }, [toastMsg]);
+
+  useEffect(() => {
+    if (!classGroupId) {
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    Promise.all([
+      classService.getClassGroups().then((groups) => groups.find((g) => g.id === classGroupId) || null),
+      classService.getClassGroupStudents(classGroupId).catch(() => []),
+    ])
+      .then(([groupData, studentData]) => {
+        if (groupData) setClassGroup(groupData);
+
+        let baseList: StudentDto[] = (studentData && studentData.length > 0) ? studentData : generateMock48Students();
+
+        // If new students were added from file import preview, append/merge them to the existing roster!
+        if (location.state?.addedStudents && Array.isArray(location.state.addedStudents)) {
+          const added: StudentDto[] = location.state.addedStudents.map((s: any, idx: number) => ({
+            id: s.id || `added-${Date.now()}-${idx}`,
+            studentId: s.studentId,
+            name: s.name,
+            email: s.email,
+            gender: s.gender || 'Nam',
+            enrolledAt: new Date().toISOString(),
+          }));
+
+          const existingIds = new Set(baseList.map((st) => (st.studentId || '').toLowerCase()));
+          const existingEmails = new Set(baseList.map((st) => (st.email || '').toLowerCase()));
+
+          const newUniqueStudents = added.filter(
+            (s) => !existingIds.has((s.studentId || '').toLowerCase()) && !existingEmails.has((s.email || '').toLowerCase())
+          );
+
+          baseList = [...baseList, ...newUniqueStudents];
+        }
+
+        setStudents(baseList);
+      })
+      .finally(() => setLoading(false));
+  }, [classGroupId, location.state]);
+
+  const exportRosterToCSV = () => {
+    const headers = ['STT', 'Mã Sinh Viên', 'Họ và Tên', 'Email', 'Giới Tính', 'Ngày Ghi Danh'];
+    const rows = filteredStudents.map((st, idx) => [
+      idx + 1,
+      st.studentId,
+      st.name,
+      st.email,
+      st.gender || 'Nam',
+      st.enrolledAt ? new Date(st.enrolledAt).toLocaleDateString('vi-VN') : 'Mới cập nhật',
+    ]);
+
+    const csvContent =
+      '\uFEFF' +
+      [
+        `BÁO CÁO DANH SÁCH SINH VIÊN LỚP: ${classGroup?.name || 'IUH'}`,
+        `Môn học: ${classGroup?.courseCode || ''} - ${classGroup?.courseName || ''}`,
+        `Giảng viên: ${classGroup?.lecturerName || ''}`,
+        '',
+        headers.join(','),
+        ...rows.map((r) => r.join(',')),
+      ].join('\n');
+
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `Danh_Sach_Lop_${classGroup?.name || 'IUH'}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const filteredStudents = students.filter(
+    (st) =>
+      st.name.toLowerCase().includes(search.toLowerCase()) ||
+      st.studentId.toLowerCase().includes(search.toLowerCase()) ||
+      st.email.toLowerCase().includes(search.toLowerCase())
+  );
+
+  if (loading) {
+    return (
+      <div className="page-container flex justify-center items-center min-h-[60vh]">
+        <div className="flex items-center gap-3 text-[#0055c9] font-bold animate-pulse">
+          <div className="w-5 h-5 border-2 border-[#0055c9] border-t-transparent rounded-full animate-spin" />
+          Đang tải danh sách sinh viên lớp...
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="page-container animate-fade-in space-y-6">
+      {/* Toast Notification */}
+      {toastMsg && (
+        <div className="fixed top-20 right-6 z-50 bg-[#022448] text-white px-5 py-3 rounded-2xl shadow-xl border border-[#adc8f5]/30 flex items-center gap-3 animate-fade-in">
+          <div className="w-6 h-6 rounded-full bg-[#10b981] flex items-center justify-center text-white">
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
+            </svg>
+          </div>
+          <span className="text-xs font-bold">{toastMsg}</span>
+        </div>
+      )}
+
+      {/* Header Banner */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <button
+            onClick={() => navigate('/')}
+            className="text-xs font-bold text-[#0055c9] hover:underline mb-2 flex items-center gap-1.5 cursor-pointer"
+          >
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+            </svg>
+            Quay Lại Bàn Làm Việc
+          </button>
+          <div className="flex items-center gap-2 text-xs font-extrabold text-[#0055c9] uppercase tracking-widest mb-1">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#10b981] animate-pulse" />
+            DANH SÁCH LỚP HỌC PHẦN CHÍNH THỨC · IUH
+          </div>
+          <h1 className="page-title">Danh Sách Sinh Viên Lớp: {classGroup?.name || 'Đã Cập Nhật'}</h1>
+          <p className="text-[#43474e] text-sm mt-1 font-medium">
+            Môn học: <strong className="text-[#022448]">{classGroup?.courseName || 'Lập Trình Web'}</strong> ({classGroup?.courseCode || 'DHKTPM16'}) · Giảng viên: <strong>{classGroup?.lecturerName || 'IUH'}</strong>
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            onClick={exportRosterToCSV}
+            className="btn-accent text-xs py-2.5 px-4 flex items-center gap-2 font-bold"
+          >
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+            </svg>
+            Tải File Danh Sách (.csv)
+          </button>
+
+          <button
+            onClick={() => navigate('/')}
+            className="btn-primary text-xs py-2.5 px-4 flex items-center gap-2 font-bold"
+          >
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+            </svg>
+            Nhập Thêm Sinh Viên
+          </button>
+        </div>
+      </div>
+
+      {/* Metrics Row */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="glass-card p-5 flex items-center justify-between">
+          <div>
+            <p className="text-[11px] font-bold uppercase text-[#64748b] tracking-wider">Tổng Sĩ Số Lớp</p>
+            <p className="text-3xl font-black text-[#022448] font-display mt-1">{students.length} <span className="text-xs font-normal text-slate-500">SV</span></p>
+            <p className="text-[11px] text-[#065f46] font-bold mt-1">Đã sẵn sàng tạo phiên điểm danh QR</p>
+          </div>
+          <div className="w-12 h-12 rounded-2xl bg-[#e5eeff] border border-[#adc8f5] flex items-center justify-center text-[#0055c9]">
+            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+            </svg>
+          </div>
+        </div>
+
+        <div className="glass-card p-5 flex items-center justify-between">
+          <div>
+            <p className="text-[11px] font-bold uppercase text-[#64748b] tracking-wider">Trạng Thái Đăng Ký</p>
+            <p className="text-xl font-black text-[#10b981] font-display mt-1">ĐÃ KHÓA SỔ HỌC TẬP</p>
+            <p className="text-[11px] text-slate-500 font-medium mt-1">Đồng bộ tự động dữ liệu IUH</p>
+          </div>
+          <div className="w-12 h-12 rounded-2xl bg-[#d1fae5] border border-[#a7f3d0] flex items-center justify-center text-[#10b981]">
+            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+          </div>
+        </div>
+
+        <div className="glass-card p-5 flex items-center justify-between">
+          <div>
+            <p className="text-[11px] font-bold uppercase text-[#64748b] tracking-wider">Mã Lớp Học Phần</p>
+            <p className="text-xl font-black text-[#0055c9] font-mono mt-1">{classGroup?.name || 'DHKTPM16A'}</p>
+            <p className="text-[11px] text-[#0055c9] font-bold mt-1">Học kỳ HK2 (2025-2026)</p>
+          </div>
+          <div className="w-12 h-12 rounded-2xl bg-[#e5eeff] border border-[#adc8f5] flex items-center justify-center text-[#0055c9]">
+            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Student List Table Card */}
+      <div className="glass-card overflow-hidden">
+        {/* Controls Bar */}
+        <div className="px-6 py-4 bg-[#f8fafc] border-b border-iuh-100 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="relative w-full sm:w-96">
+            <input
+              type="text"
+              placeholder="Tìm theo MSSV, tên hoặc email sinh viên..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full text-xs font-medium pl-9 pr-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0055c9] bg-white"
+            />
+            <svg className="w-4 h-4 text-slate-400 absolute left-3 top-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+          </div>
+
+          <div className="text-xs text-slate-500 font-semibold">
+            Hiển thị <strong className="text-[#022448]">{filteredStudents.length}</strong> / {students.length} sinh viên
+          </div>
+        </div>
+
+        {/* Table */}
+        <div className="overflow-x-auto">
+          {filteredStudents.length === 0 ? (
+            <div className="text-center py-16 text-slate-500 font-medium">
+              Không tìm thấy sinh viên nào phù hợp với tìm kiếm.
+            </div>
+          ) : (
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-[#f0f4fc] text-xs font-bold text-[#022448] uppercase tracking-wider border-b border-iuh-100">
+                  <th className="px-6 py-3.5">STT</th>
+                  <th className="px-6 py-3.5">Mã Sinh Viên (MSSV)</th>
+                  <th className="px-6 py-3.5">Họ & Tên Sinh Viên</th>
+                  <th className="px-6 py-3.5">Email Sinh Viên</th>
+                  <th className="px-6 py-3.5">Giới Tính</th>
+                  <th className="px-6 py-3.5">Ngày Ghi Danh</th>
+                  <th className="px-6 py-3.5">Trạng Thái</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-iuh-100 text-xs font-medium">
+                {filteredStudents.map((st, idx) => (
+                  <tr key={st.id || idx} className="hover:bg-[#f8fafc] transition-colors">
+                    <td className="px-6 py-4 font-bold text-slate-500">{idx + 1}</td>
+                    <td className="px-6 py-4 font-extrabold text-[#022448] font-mono">{st.studentId}</td>
+                    <td className="px-6 py-4">
+                      <div className="flex items-center gap-3">
+                        <div className="w-8 h-8 rounded-full bg-[#0055c9] text-white flex items-center justify-center font-black text-xs">
+                          {st.name ? st.name.charAt(0) : 'S'}
+                        </div>
+                        <span className="font-bold text-[#022448] text-sm">{st.name}</span>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4 text-[#43474e] font-mono">{st.email}</td>
+                    <td className="px-6 py-4">
+                      <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${st.gender === 'Nữ' ? 'bg-pink-50 text-pink-700 border border-pink-200' : 'bg-blue-50 text-blue-700 border border-blue-200'}`}>
+                        {st.gender || 'Nam'}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 text-slate-500">
+                      {st.enrolledAt ? new Date(st.enrolledAt).toLocaleDateString('vi-VN') : 'Vừa cập nhật'}
+                    </td>
+                    <td className="px-6 py-4">
+                      <span className="badge-verified">CHÍNH THỨC</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

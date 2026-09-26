@@ -60,7 +60,7 @@ cd backend
 mvn clean install -DskipTests
 mvn spring-boot:run
 ```
-Backend sẽ khởi chạy ở địa chỉ `http://localhost:8080`.
+Backend sẽ khởi chạy ở địa chỉ `http://localhost:8386`.
 
 ### 3. Chạy Frontend (React + Vite)
 Mở một cửa sổ Terminal/Command Prompt khác:

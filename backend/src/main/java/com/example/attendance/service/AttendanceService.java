@@ -4,8 +4,7 @@ import com.example.attendance.dto.AttendanceResponse;
 import com.example.attendance.entity.*;
 import com.example.attendance.exception.DuplicateAttendanceException;
 import com.example.attendance.exception.ResourceNotFoundException;
-import com.example.attendance.repository.AttendanceRecordRepository;
-import com.example.attendance.repository.UserRepository;
+import com.example.attendance.repository.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,13 +17,19 @@ public class AttendanceService {
     private final AttendanceRecordRepository attendanceRecordRepository;
     private final UserRepository userRepository;
     private final SessionService sessionService;
+    private final StudentEnrollmentRepository enrollmentRepository;
+    private final ClassSessionRepository sessionRepository;
 
     public AttendanceService(AttendanceRecordRepository attendanceRecordRepository,
                              UserRepository userRepository,
-                             SessionService sessionService) {
+                             SessionService sessionService,
+                             StudentEnrollmentRepository enrollmentRepository,
+                             ClassSessionRepository sessionRepository) {
         this.attendanceRecordRepository = attendanceRecordRepository;
         this.userRepository = userRepository;
         this.sessionService = sessionService;
+        this.enrollmentRepository = enrollmentRepository;
+        this.sessionRepository = sessionRepository;
     }
 
     /**
@@ -56,9 +61,63 @@ public class AttendanceService {
     }
 
     public List<AttendanceResponse> getAttendanceForSession(String sessionId) {
-        return attendanceRecordRepository.findBySessionId(sessionId).stream()
-                .map(record -> toResponse(record, null))
-                .collect(Collectors.toList());
+        ClassSession session = sessionRepository.findById(sessionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Session not found: " + sessionId));
+
+        var enrollments = enrollmentRepository.findByClassGroupId(session.getClassGroup().getId());
+        List<AttendanceRecord> existingRecords = attendanceRecordRepository.findBySessionId(sessionId);
+
+        return enrollments.stream().map(enrollment -> {
+            User student = enrollment.getStudent();
+            var existingRecordOpt = existingRecords.stream()
+                    .filter(r -> r.getStudent().getId().equals(student.getId()))
+                    .findFirst();
+
+            if (existingRecordOpt.isPresent()) {
+                return toResponse(existingRecordOpt.get(), null);
+            } else {
+                AttendanceResponse resp = new AttendanceResponse();
+                resp.setId("absent-" + student.getId());
+                resp.setSessionId(sessionId);
+                resp.setStudentId(student.getId());
+                resp.setStudentName(student.getName());
+                resp.setStudentEmail(student.getEmail());
+                resp.setScannedAt(null);
+                resp.setVerificationStatus("REJECTED");
+                resp.setNote("Vắng mặt");
+                return resp;
+            }
+        }).collect(Collectors.toList());
+    }
+
+    @Transactional
+    public AttendanceResponse updateAttendanceRecord(String sessionId, String studentId, String statusStr, String note) {
+        ClassSession session = sessionRepository.findById(sessionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Session not found: " + sessionId));
+
+        User student = userRepository.findById(studentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + studentId));
+
+        VerificationStatus status;
+        try {
+            status = VerificationStatus.valueOf(statusStr.toUpperCase());
+        } catch (Exception e) {
+            status = VerificationStatus.VERIFIED;
+        }
+
+        var recordOpt = attendanceRecordRepository.findBySessionIdAndStudentId(sessionId, studentId);
+        AttendanceRecord record;
+        if (recordOpt.isPresent()) {
+            record = recordOpt.get();
+            record.setVerificationStatus(status);
+            record.setNote(note);
+        } else {
+            record = new AttendanceRecord(session, student, status);
+            record.setNote(note);
+        }
+
+        record = attendanceRecordRepository.save(record);
+        return toResponse(record, "Attendance updated successfully");
     }
 
     public List<AttendanceResponse> getAttendanceForStudent(String studentId) {
@@ -76,6 +135,7 @@ public class AttendanceService {
         response.setStudentEmail(record.getStudent().getEmail());
         response.setScannedAt(record.getScannedAt());
         response.setVerificationStatus(record.getVerificationStatus().name());
+        response.setNote(record.getNote());
         response.setMessage(message);
         return response;
     }

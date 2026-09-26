@@ -10,6 +10,7 @@ public class AttendanceResponse {
     private String studentEmail;
     private Instant scannedAt;
     private String verificationStatus;
+    private String note;
     private String message;
 
     public AttendanceResponse() {}
@@ -34,6 +35,9 @@ public class AttendanceResponse {
 
     public String getVerificationStatus() { return verificationStatus; }
     public void setVerificationStatus(String verificationStatus) { this.verificationStatus = verificationStatus; }
+
+    public String getNote() { return note; }
+    public void setNote(String note) { this.note = note; }
 
     public String getMessage() { return message; }
     public void setMessage(String message) { this.message = message; }

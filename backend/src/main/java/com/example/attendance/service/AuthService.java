@@ -34,7 +34,7 @@ public class AuthService {
 
         String token = jwtTokenProvider.generateToken(user.getId(), user.getEmail(), user.getRole().name());
 
-        return new LoginResponse(token, user.getId(), user.getName(), user.getEmail(), user.getRole().name());
+        return new LoginResponse(token, user.getId(), user.getName(), user.getEmail(), user.getRole().name(), user.getGender());
     }
 
     public User register(String name, String email, String password, Role role) {

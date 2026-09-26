@@ -24,6 +24,9 @@ public class User {
     @Column(nullable = false)
     private Role role;
 
+    @Column(name = "gender")
+    private String gender = "Nam";
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -34,12 +37,24 @@ public class User {
         this.email = email;
         this.passwordHash = passwordHash;
         this.role = role;
+        this.gender = "Nam";
+    }
+
+    public User(String name, String email, String passwordHash, Role role, String gender) {
+        this.name = name;
+        this.email = email;
+        this.passwordHash = passwordHash;
+        this.role = role;
+        this.gender = gender != null ? gender : "Nam";
     }
 
     @PrePersist
     protected void onCreate() {
         if (this.createdAt == null) {
             this.createdAt = Instant.now();
+        }
+        if (this.gender == null) {
+            this.gender = "Nam";
         }
     }
 
@@ -58,6 +73,9 @@ public class User {
 
     public Role getRole() { return role; }
     public void setRole(Role role) { this.role = role; }
+
+    public String getGender() { return gender != null ? gender : "Nam"; }
+    public void setGender(String gender) { this.gender = gender; }
 
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
