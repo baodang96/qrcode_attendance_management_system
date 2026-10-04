@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { useAuth } from '../contexts/AuthContext';
 import { classService, ClassGroupDto, StudentDto } from '../services/classService';
 import { generateMock48Students } from '../utils/fileUtils';
 
 export default function ClassStudentsPage() {
+  const { user } = useAuth();
   const { classGroupId } = useParams<{ classGroupId: string }>();
   const navigate = useNavigate();
   const location = useLocation();
@@ -13,6 +15,11 @@ export default function ClassStudentsPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [toastMsg, setToastMsg] = useState<string | null>(location.state?.message || null);
+
+  // Filter States for Student Roster
+  const [genderFilter, setGenderFilter] = useState(location.state?.genderFilter || 'ALL');
+  const [rateFilter, setRateFilter] = useState(location.state?.rateFilter || 'ALL');
+  const [examBanFilter, setExamBanFilter] = useState(location.state?.examBanFilter || 'ALL');
 
   useEffect(() => {
     if (toastMsg) {
@@ -63,15 +70,20 @@ export default function ClassStudentsPage() {
   }, [classGroupId, location.state]);
 
   const exportRosterToCSV = () => {
-    const headers = ['STT', 'Mã Sinh Viên', 'Họ và Tên', 'Email', 'Giới Tính', 'Ngày Ghi Danh'];
-    const rows = filteredStudents.map((st, idx) => [
-      idx + 1,
-      st.studentId,
-      st.name,
-      st.email,
-      st.gender || 'Nam',
-      st.enrolledAt ? new Date(st.enrolledAt).toLocaleDateString('vi-VN') : 'Mới cập nhật',
-    ]);
+    const headers = ['STT', 'Mã Sinh Viên', 'Họ và Tên', 'Email', 'Giới Tính', 'Tỉ Lệ Điểm Danh', 'Trạng Thái Dự Thi'];
+    const rows = filteredStudents.map((st, idx) => {
+      const attended = st.attendedCount ?? 0;
+      const total = st.totalSessions ?? 0;
+      return [
+        idx + 1,
+        st.studentId,
+        st.name,
+        st.email,
+        st.gender || 'Nam',
+        `${attended}/${total}`,
+        st.examBanned ? 'CẤM THI' : 'ĐỦ ĐIỀU KIỆN THI',
+      ];
+    });
 
     const csvContent =
       '\uFEFF' +
@@ -95,12 +107,34 @@ export default function ClassStudentsPage() {
     URL.revokeObjectURL(url);
   };
 
-  const filteredStudents = students.filter(
-    (st) =>
+  // Multi-Criteria Filtering for Enrolled Students (Search + Gender + Safety Rate + Exam Ban)
+  const filteredStudents = students.filter((st) => {
+    const matchesSearch =
+      !search ||
       st.name.toLowerCase().includes(search.toLowerCase()) ||
       st.studentId.toLowerCase().includes(search.toLowerCase()) ||
-      st.email.toLowerCase().includes(search.toLowerCase())
-  );
+      st.email.toLowerCase().includes(search.toLowerCase());
+
+    const matchesGender = genderFilter === 'ALL' || (st.gender || 'Nam') === genderFilter;
+
+    const courseTotal = classGroup?.totalSessions || 15;
+    const sessionsHeld = st.totalSessions ?? 0;
+    const attended = st.attendedCount ?? 0;
+    const missedCount = Math.max(0, sessionsHeld - attended);
+    const safetyRate = Math.max(0, Math.round(((courseTotal - missedCount) / courseTotal) * 100));
+
+    const matchesRate =
+      rateFilter === 'ALL' ||
+      (rateFilter === 'GE80' && safetyRate >= 80) ||
+      (rateFilter === 'LT80' && safetyRate < 80);
+
+    const matchesExamBan =
+      examBanFilter === 'ALL' ||
+      (examBanFilter === 'ELIGIBLE' && !st.examBanned) ||
+      (examBanFilter === 'BANNED' && st.examBanned);
+
+    return matchesSearch && matchesGender && matchesRate && matchesExamBan;
+  });
 
   if (loading) {
     return (
@@ -151,6 +185,16 @@ export default function ClassStudentsPage() {
 
         <div className="flex items-center gap-2 flex-wrap">
           <button
+            onClick={() => navigate(`/classes/${classGroupId}/scores`)}
+            className="px-4 py-2.5 rounded-xl bg-[#0055c9] text-white text-xs font-bold shadow hover:bg-blue-700 transition-all flex items-center gap-2"
+          >
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+            </svg>
+            Điểm Chuyên Cần
+          </button>
+
+          <button
             onClick={exportRosterToCSV}
             className="btn-accent text-xs py-2.5 px-4 flex items-center gap-2 font-bold"
           >
@@ -160,15 +204,17 @@ export default function ClassStudentsPage() {
             Tải File Danh Sách (.csv)
           </button>
 
-          <button
-            onClick={() => navigate('/')}
-            className="btn-primary text-xs py-2.5 px-4 flex items-center gap-2 font-bold"
-          >
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
-            </svg>
-            Nhập Thêm Sinh Viên
-          </button>
+          {user?.role === 'ADMIN' && (
+            <button
+              onClick={() => navigate('/')}
+              className="btn-primary text-xs py-2.5 px-4 flex items-center gap-2 font-bold"
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+              </svg>
+              Nhập Thêm Sinh Viên (Admin)
+            </button>
+          )}
         </div>
       </div>
 
@@ -216,22 +262,73 @@ export default function ClassStudentsPage() {
 
       {/* Main Student List Table Card */}
       <div className="glass-card overflow-hidden">
-        {/* Controls Bar */}
-        <div className="px-6 py-4 bg-[#f8fafc] border-b border-iuh-100 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="relative w-full sm:w-96">
-            <input
-              type="text"
-              placeholder="Tìm theo MSSV, tên hoặc email sinh viên..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full text-xs font-medium pl-9 pr-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0055c9] bg-white"
-            />
-            <svg className="w-4 h-4 text-slate-400 absolute left-3 top-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-            </svg>
+        {/* Controls Bar with Search & 3 Filters */}
+        <div className="px-6 py-4 bg-[#f8fafc] border-b border-iuh-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 flex-wrap">
+            {/* Search input */}
+            <div className="relative w-full sm:w-60">
+              <input
+                type="text"
+                placeholder="Tìm MSSV, tên, email..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full text-xs font-medium pl-9 pr-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0055c9] bg-white shadow-sm"
+              />
+              <svg className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+              </svg>
+            </div>
+
+            {/* Filter 1: Giới tính */}
+            <select
+              value={genderFilter}
+              onChange={(e) => setGenderFilter(e.target.value)}
+              className="text-xs font-bold bg-white border border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:border-[#0055c9] shadow-sm cursor-pointer"
+            >
+              <option value="ALL">Giới tính: Tất cả</option>
+              <option value="Nam">Nam</option>
+              <option value="Nữ">Nữ</option>
+            </select>
+
+            {/* Filter 2: Tỉ lệ an toàn */}
+            <select
+              value={rateFilter}
+              onChange={(e) => setRateFilter(e.target.value)}
+              className="text-xs font-bold bg-white border border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:border-[#0055c9] shadow-sm cursor-pointer"
+            >
+              <option value="ALL">Tỉ lệ an toàn: Tất cả</option>
+              <option value="GE80">≥ 80% (Đạt)</option>
+              <option value="LT80">&lt; 80% (Đủ điều kiện cấm thi)</option>
+            </select>
+
+            {/* Filter 3: Trạng thái dự thi */}
+            <select
+              value={examBanFilter}
+              onChange={(e) => setExamBanFilter(e.target.value)}
+              className="text-xs font-bold bg-white border border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:border-[#0055c9] shadow-sm cursor-pointer"
+            >
+              <option value="ALL">Trạng thái thi: Tất cả</option>
+              <option value="ELIGIBLE">Đủ điều kiện thi</option>
+              <option value="BANNED">Cấm thi</option>
+            </select>
+
+            {/* Clear Filters button */}
+            {(search || genderFilter !== 'ALL' || rateFilter !== 'ALL' || examBanFilter !== 'ALL') && (
+              <button
+                onClick={() => {
+                  setSearch('');
+                  setGenderFilter('ALL');
+                  setRateFilter('ALL');
+                  setExamBanFilter('ALL');
+                }}
+                className="text-xs font-bold text-rose-600 hover:text-rose-800 bg-rose-50 px-3 py-2 rounded-xl border border-rose-200 transition-colors flex items-center gap-1"
+              >
+                <span>✕</span> Xóa lọc
+              </button>
+            )}
           </div>
 
-          <div className="text-xs text-slate-500 font-semibold">
+          <div className="text-xs text-slate-500 font-semibold whitespace-nowrap">
             Hiển thị <strong className="text-[#022448]">{filteredStudents.length}</strong> / {students.length} sinh viên
           </div>
         </div>
@@ -240,48 +337,84 @@ export default function ClassStudentsPage() {
         <div className="overflow-x-auto">
           {filteredStudents.length === 0 ? (
             <div className="text-center py-16 text-slate-500 font-medium">
-              Không tìm thấy sinh viên nào phù hợp với tìm kiếm.
+              Không tìm thấy sinh viên nào phù hợp với tìm kiếm hoặc bộ lọc đã chọn.
             </div>
           ) : (
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-[#f0f4fc] text-xs font-bold text-[#022448] uppercase tracking-wider border-b border-iuh-100">
-                  <th className="px-6 py-3.5">STT</th>
-                  <th className="px-6 py-3.5">Mã Sinh Viên (MSSV)</th>
-                  <th className="px-6 py-3.5">Họ & Tên Sinh Viên</th>
-                  <th className="px-6 py-3.5">Email Sinh Viên</th>
-                  <th className="px-6 py-3.5">Giới Tính</th>
-                  <th className="px-6 py-3.5">Ngày Ghi Danh</th>
-                  <th className="px-6 py-3.5">Trạng Thái</th>
+                  <th className="px-5 py-3.5">STT</th>
+                  <th className="px-5 py-3.5">Mã Sinh Viên (MSSV)</th>
+                  <th className="px-5 py-3.5">Họ & Tên Sinh Viên</th>
+                  <th className="px-5 py-3.5">Email Sinh Viên</th>
+                  <th className="px-5 py-3.5">Giới Tính</th>
+                  <th className="px-5 py-3.5">Tỉ Lệ An Toàn</th>
+                  <th className="px-5 py-3.5">Trạng Thái Dự Thi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-iuh-100 text-xs font-medium">
-                {filteredStudents.map((st, idx) => (
-                  <tr key={st.id || idx} className="hover:bg-[#f8fafc] transition-colors">
-                    <td className="px-6 py-4 font-bold text-slate-500">{idx + 1}</td>
-                    <td className="px-6 py-4 font-extrabold text-[#022448] font-mono">{st.studentId}</td>
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-full bg-[#0055c9] text-white flex items-center justify-center font-black text-xs">
-                          {st.name ? st.name.charAt(0) : 'S'}
+                {filteredStudents.map((st, idx) => {
+                  const courseTotal = classGroup?.totalSessions || 15;
+                  const sessionsHeld = st.totalSessions ?? 0;
+                  const attended = st.attendedCount ?? 0;
+                  const missedCount = Math.max(0, sessionsHeld - attended);
+                  const safetyRate = Math.max(0, Math.round(((courseTotal - missedCount) / courseTotal) * 100));
+                  const isPass = safetyRate >= 80;
+
+                  return (
+                    <tr key={st.id || idx} className="hover:bg-[#f8fafc] transition-colors">
+                      <td className="px-5 py-4 font-bold text-slate-500">{idx + 1}</td>
+                      <td className="px-5 py-4 font-extrabold text-[#022448] font-mono">{st.studentId}</td>
+                      <td className="px-5 py-4">
+                        <div className="flex items-center gap-3">
+                          <div className="w-8 h-8 rounded-full bg-[#0055c9] text-white flex items-center justify-center font-black text-xs shadow-sm">
+                            {st.name ? st.name.charAt(0).toUpperCase() : 'S'}
+                          </div>
+                          <span className="font-bold text-[#022448] text-sm">{st.name}</span>
                         </div>
-                        <span className="font-bold text-[#022448] text-sm">{st.name}</span>
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 text-[#43474e] font-mono">{st.email}</td>
-                    <td className="px-6 py-4">
-                      <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${st.gender === 'Nữ' ? 'bg-pink-50 text-pink-700 border border-pink-200' : 'bg-blue-50 text-blue-700 border border-blue-200'}`}>
-                        {st.gender || 'Nam'}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 text-slate-500">
-                      {st.enrolledAt ? new Date(st.enrolledAt).toLocaleDateString('vi-VN') : 'Vừa cập nhật'}
-                    </td>
-                    <td className="px-6 py-4">
-                      <span className="badge-verified">CHÍNH THỨC</span>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="px-5 py-4 text-[#43474e] font-mono">{st.email}</td>
+                      <td className="px-5 py-4">
+                        <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${st.gender === 'Nữ' ? 'bg-pink-50 text-pink-700 border border-pink-200' : 'bg-blue-50 text-blue-700 border border-blue-200'}`}>
+                          {st.gender || 'Nam'}
+                        </span>
+                      </td>
+                      <td className="px-5 py-4">
+                        <div className="flex flex-col gap-1">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`px-2.5 py-0.5 rounded-md font-extrabold text-[11px] ${
+                                isPass
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : 'bg-rose-50 text-rose-700 border border-rose-200 animate-pulse'
+                              }`}
+                            >
+                              {safetyRate}% {isPass ? '(Đạt)' : '(Nguy cơ)'}
+                            </span>
+                          </div>
+                          <span className="text-[10px] font-medium text-slate-500">
+                            Vắng: <strong className={missedCount > 0 ? 'text-rose-600' : 'text-slate-700'}>{missedCount}</strong>/{courseTotal} buổi ({attended}/{sessionsHeld} đã học)
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-5 py-4">
+                        {st.examBanned ? (
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#ffdad6] text-[#ba1a1a] border border-[#ba1a1a]/30 font-black text-[11px] animate-pulse">
+                            <span className="w-2 h-2 rounded-full bg-[#ba1a1a]" /> ĐÃ BỊ CẤM THI
+                          </span>
+                        ) : !isPass ? (
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-bold text-[11px]">
+                            <span className="w-2 h-2 rounded-full bg-amber-500" /> ĐỦ ĐIỀU KIỆN CẤM THI
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#d1fae5] text-[#065f46] border border-[#a7f3d0] font-black text-[11px]">
+                            <span className="w-2 h-2 rounded-full bg-[#10b981]" /> ĐỦ ĐIỀU KIỆN THI
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}

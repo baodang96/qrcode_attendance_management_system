@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { classService, ClassGroupDto, StudentDto } from '../services/classService';
 import { generateMock48Students } from '../utils/fileUtils';
+import { NotificationModal } from '../components/NotificationModal';
 
 export default function ClassManagementPage() {
   const { user } = useAuth();
@@ -9,6 +11,7 @@ export default function ClassManagementPage() {
   const [classGroups, setClassGroups] = useState<ClassGroupDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [semesterFilter, setSemesterFilter] = useState('ALL');
   const [selectedClass, setSelectedClass] = useState<ClassGroupDto | null>(null);
 
   // Class Detail & Student Roster States
@@ -16,6 +19,25 @@ export default function ClassManagementPage() {
   const [loadingStudents, setLoadingStudents] = useState(false);
   const [studentSearch, setStudentSearch] = useState('');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  // Notification Modal State (Popup thông báo thao tác hệ thống)
+  const [modalNotification, setModalNotification] = useState<{
+    isOpen: boolean;
+    type: 'success' | 'warning' | 'error' | 'info';
+    title: string;
+    message: string;
+    subMessage?: string;
+  }>({
+    isOpen: false,
+    type: 'info',
+    title: '',
+    message: '',
+  });
+
+  // Filter States for Student Roster
+  const [genderFilter, setGenderFilter] = useState('ALL');
+  const [rateFilter, setRateFilter] = useState('ALL');
+  const [examBanFilter, setExamBanFilter] = useState('ALL');
 
   // Edit Student Modal State
   const [editingStudent, setEditingStudent] = useState<StudentDto | null>(null);
@@ -46,10 +68,10 @@ export default function ClassManagementPage() {
         console.error('Lỗi tải danh sách lớp học:', err);
         // Fallback mock data if server offline or initial setup
         setClassGroups([
-          { id: 'cg-1', name: 'DHKTPM16A', courseCode: 'DHKTPM16', courseName: 'Lập Trình Web nâng cao', lecturerName: 'ThS. Nguyễn Văn A' },
-          { id: 'cg-2', name: 'DHKTPM16B', courseCode: 'DHKTPM16', courseName: 'Lập Trình Web nâng cao', lecturerName: 'ThS. Nguyễn Văn A' },
-          { id: 'cg-3', name: 'DHHTTT17A', courseCode: 'DHHTTT17', courseName: 'Phân Tích Thiết Kế Hệ Thống', lecturerName: 'TS. Trần Thị B' },
-          { id: 'cg-4', name: 'DHKTPM17B', courseCode: 'DHKTPM17', courseName: 'Kiến Trúc & Thiết Kế Phần Mềm', lecturerName: 'ThS. Lê Hoàng C' },
+          { id: 'cg-1', name: 'DHKTPM16A', courseCode: 'DHKTPM16', courseName: 'Lập Trình Web nâng cao', lecturerName: 'ThS. Nguyễn Văn A', semester: 'HK2 (2025-2026)', totalSessions: 15 },
+          { id: 'cg-2', name: 'DHKTPM16B', courseCode: 'DHKTPM16', courseName: 'Lập Trình Web nâng cao', lecturerName: 'ThS. Nguyễn Văn A', semester: 'HK2 (2025-2026)', totalSessions: 15 },
+          { id: 'cg-3', name: 'DHHTTT17A', courseCode: 'DHHTTT17', courseName: 'Phân Tích Thiết Kế Hệ Thống', lecturerName: 'TS. Trần Thị B', semester: 'HK1 (2025-2026)', totalSessions: 15 },
+          { id: 'cg-4', name: 'DHKTPM17B', courseCode: 'DHKTPM17', courseName: 'Kiến Trúc & Thiết Kế Phần Mềm', lecturerName: 'ThS. Lê Hoàng C', semester: 'HK1 (2025-2026)', totalSessions: 15 },
         ]);
       })
       .finally(() => setLoading(false));
@@ -83,22 +105,80 @@ export default function ClassManagementPage() {
   // Toggle Exam Ban Status (Lecturer & Admin)
   const handleToggleExamBan = async (st: StudentDto) => {
     if (!selectedClass) return;
-    const newStatus = !st.examBanned;
+    const courseTotal = selectedClass.totalSessions || 15;
+    const sessionsHeld = st.totalSessions ?? 0;
+    const attended = st.attendedCount ?? 0;
+    const missedCount = Math.max(0, sessionsHeld - attended);
+    const safetyRate = Math.max(0, Math.round(((courseTotal - missedCount) / courseTotal) * 100));
 
-    try {
-      await classService.updateStudentInClass(selectedClass.id, st.id || st.studentId, {
-        examBanned: newStatus,
-      });
-      setStudents((prev) =>
-        prev.map((s) => (s.id === st.id || s.studentId === st.studentId ? { ...s, examBanned: newStatus } : s))
-      );
-      showToast(`Đã ${newStatus ? 'CẤM THI' : 'HỦY CẤM THI'} cho SV: ${st.name} (${st.studentId})`);
-    } catch (err) {
-      // Fallback local state update if offline
-      setStudents((prev) =>
-        prev.map((s) => (s.id === st.id || s.studentId === st.studentId ? { ...s, examBanned: newStatus } : s))
-      );
-      showToast(`Đã ${newStatus ? 'CẤM THI' : 'HỦY CẤM THI'} cho SV: ${st.name}`);
+    // If currently not banned, check if safety rate < 80% to ban:
+    if (!st.examBanned) {
+      if (safetyRate >= 80) {
+        setModalNotification({
+          isOpen: true,
+          type: 'warning',
+          title: 'Chưa Đủ Điều Kiện Cấm Thi',
+          message: 'Sinh viên chưa đủ điều kiện cấm thi',
+          subMessage: `Sinh viên ${st.name} (MSSV: ${st.studentId}) hiện có tỉ lệ an toàn là ${safetyRate}% (≥ 80%), chỉ mới vắng ${missedCount}/${courseTotal} buổi. Sinh viên chỉ bị cấm thi khi tỉ lệ an toàn dưới 80% (vắng quá 20% tổng số buổi).`,
+        });
+        return;
+      }
+
+      // Safety rate < 80%: Allow exam ban
+      try {
+        await classService.updateStudentInClass(selectedClass.id, st.id || st.studentId, {
+          examBanned: true,
+        });
+        setStudents((prev) =>
+          prev.map((s) => (s.id === st.id || s.studentId === st.studentId ? { ...s, examBanned: true } : s))
+        );
+        setModalNotification({
+          isOpen: true,
+          type: 'success',
+          title: 'Cấm Thi Thành Công',
+          message: 'Đã cấm thi',
+          subMessage: `Đã xác nhận cấm thi sinh viên ${st.name} (MSSV: ${st.studentId}) do tỉ lệ an toàn chỉ còn ${safetyRate}% (< 80%), đã vắng ${missedCount}/${courseTotal} buổi học.`,
+        });
+      } catch (err) {
+        setStudents((prev) =>
+          prev.map((s) => (s.id === st.id || s.studentId === st.studentId ? { ...s, examBanned: true } : s))
+        );
+        setModalNotification({
+          isOpen: true,
+          type: 'success',
+          title: 'Cấm Thi Thành Công',
+          message: 'Đã cấm thi',
+          subMessage: `Đã xác nhận cấm thi sinh viên ${st.name} (MSSV: ${st.studentId}) do tỉ lệ an toàn chỉ còn ${safetyRate}% (< 80%), đã vắng ${missedCount}/${courseTotal} buổi học.`,
+        });
+      }
+    } else {
+      // Currently banned -> unban
+      try {
+        await classService.updateStudentInClass(selectedClass.id, st.id || st.studentId, {
+          examBanned: false,
+        });
+        setStudents((prev) =>
+          prev.map((s) => (s.id === st.id || s.studentId === st.studentId ? { ...s, examBanned: false } : s))
+        );
+        setModalNotification({
+          isOpen: true,
+          type: 'info',
+          title: 'Hủy Trạng Thái Cấm Thi',
+          message: 'Đã hủy cấm thi',
+          subMessage: `Đã hủy cấm thi và khôi phục quyền dự thi cho sinh viên ${st.name} (MSSV: ${st.studentId}).`,
+        });
+      } catch (err) {
+        setStudents((prev) =>
+          prev.map((s) => (s.id === st.id || s.studentId === st.studentId ? { ...s, examBanned: false } : s))
+        );
+        setModalNotification({
+          isOpen: true,
+          type: 'info',
+          title: 'Hủy Trạng Thái Cấm Thi',
+          message: 'Đã hủy cấm thi',
+          subMessage: `Đã hủy cấm thi và khôi phục quyền dự thi cho sinh viên ${st.name} (MSSV: ${st.studentId}).`,
+        });
+      }
     }
   };
 
@@ -170,21 +250,52 @@ export default function ClassManagementPage() {
     }
   };
 
-  // Search Filtering for Class Groups
-  const filteredClasses = classGroups.filter(
-    (cg) =>
+  // Extract unique semesters list
+  const semesters = Array.from(
+    new Set(classGroups.map((cg) => cg.semester || 'HK2 (2025-2026)'))
+  ).sort().reverse();
+
+  // Search & Semester Filtering for Class Groups
+  const filteredClasses = classGroups.filter((cg) => {
+    const matchesSearch =
       cg.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       (cg.courseCode && cg.courseCode.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (cg.courseName && cg.courseName.toLowerCase().includes(searchQuery.toLowerCase()))
-  );
+      (cg.courseName && cg.courseName.toLowerCase().includes(searchQuery.toLowerCase()));
 
-  // Search Filtering for Enrolled Students
-  const filteredStudents = students.filter(
-    (st) =>
+    const matchesSemester =
+      semesterFilter === 'ALL' || (cg.semester || 'HK2 (2025-2026)') === semesterFilter;
+
+    return matchesSearch && matchesSemester;
+  });
+
+  // Multi-Criteria Filtering for Enrolled Students (Search + Gender + Safety Rate + Exam Ban Status)
+  const filteredStudents = students.filter((st) => {
+    const matchesSearch =
+      !studentSearch ||
       st.name.toLowerCase().includes(studentSearch.toLowerCase()) ||
       st.studentId.toLowerCase().includes(studentSearch.toLowerCase()) ||
-      st.email.toLowerCase().includes(studentSearch.toLowerCase())
-  );
+      st.email.toLowerCase().includes(studentSearch.toLowerCase());
+
+    const matchesGender = genderFilter === 'ALL' || (st.gender || 'Nam') === genderFilter;
+
+    const courseTotal = selectedClass?.totalSessions || 15;
+    const sessionsHeld = st.totalSessions ?? 0;
+    const attended = st.attendedCount ?? 0;
+    const missedCount = Math.max(0, sessionsHeld - attended);
+    const safetyRate = Math.max(0, Math.round(((courseTotal - missedCount) / courseTotal) * 100));
+
+    const matchesRate =
+      rateFilter === 'ALL' ||
+      (rateFilter === 'GE80' && safetyRate >= 80) ||
+      (rateFilter === 'LT80' && safetyRate < 80);
+
+    const matchesExamBan =
+      examBanFilter === 'ALL' ||
+      (examBanFilter === 'ELIGIBLE' && !st.examBanned) ||
+      (examBanFilter === 'BANNED' && st.examBanned);
+
+    return matchesSearch && matchesGender && matchesRate && matchesExamBan;
+  });
 
   const examBannedCount = students.filter((s) => s.examBanned).length;
 
@@ -230,22 +341,39 @@ export default function ClassManagementPage() {
       {/* Main Container: Class List / Selected Class Details */}
       {!selectedClass ? (
         <div className="space-y-6">
-          {/* Top Control Bar: Search input for Course Code or Class Name */}
+          {/* Top Control Bar: Search input & Semester Filter */}
           <div className="glass-card p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div className="w-full sm:w-96 relative">
-              <input
-                type="text"
-                placeholder="Tìm theo Mã học phần (VD: DHKTPM16) hoặc Tên lớp..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="input-field text-xs pl-10 font-bold bg-white"
-              />
-              <svg className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-              </svg>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3 w-full sm:w-auto flex-1">
+              {/* Search Bar */}
+              <div className="w-full sm:w-80 relative">
+                <input
+                  type="text"
+                  placeholder="Tìm theo Mã học phần (VD: DHKTPM16) hoặc Tên lớp..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="input-field text-xs pl-10 font-bold bg-white"
+                />
+                <svg className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+              </div>
+
+              {/* Semester Filter Dropdown */}
+              <select
+                value={semesterFilter}
+                onChange={(e) => setSemesterFilter(e.target.value)}
+                className="text-xs font-bold bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 focus:outline-none focus:border-[#0055c9] shadow-sm cursor-pointer"
+              >
+                <option value="ALL">Học kỳ: Tất cả</option>
+                {semesters.map((sem) => (
+                  <option key={sem} value={sem}>
+                    📅 {sem}
+                  </option>
+                ))}
+              </select>
             </div>
 
-            <div className="text-xs font-bold text-[#0055c9] bg-[#e5eeff] px-4 py-2 rounded-xl border border-[#adc8f5]">
+            <div className="text-xs font-bold text-[#0055c9] bg-[#e5eeff] px-4 py-2 rounded-xl border border-[#adc8f5] whitespace-nowrap">
               Hiển thị: <strong>{filteredClasses.length}</strong> Lớp học phần
             </div>
           </div>
@@ -253,7 +381,7 @@ export default function ClassManagementPage() {
           {/* Class Grid Cards */}
           {filteredClasses.length === 0 ? (
             <div className="glass-card p-12 text-center text-slate-500 font-medium">
-              Không tìm thấy lớp học phần nào phù hợp với từ khóa tìm kiếm.
+              Không tìm thấy lớp học phần nào phù hợp với từ khóa hoặc học kỳ đã chọn.
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -265,9 +393,14 @@ export default function ClassManagementPage() {
                 >
                   <div className="flex items-start justify-between">
                     <div>
-                      <span className="text-[11px] font-extrabold text-[#0055c9] bg-[#e5eeff] px-2.5 py-1 rounded-md border border-[#adc8f5]">
-                        Mã MH: {cg.courseCode || 'DHKTPM16'}
-                      </span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[11px] font-extrabold text-[#0055c9] bg-[#e5eeff] px-2.5 py-1 rounded-md border border-[#adc8f5]">
+                          Mã MH: {cg.courseCode || 'DHKTPM16'}
+                        </span>
+                        <span className="text-[10px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
+                          {cg.semester || 'HK2 (2025-2026)'}
+                        </span>
+                      </div>
                       <h3 className="text-lg font-black text-[#022448] mt-2 group-hover:text-[#0055c9] transition-colors">
                         Lớp: {cg.name}
                       </h3>
@@ -320,6 +453,15 @@ export default function ClassManagementPage() {
             </div>
 
             <div className="flex items-center gap-3">
+              <Link
+                to={`/classes/${selectedClass.id}/scores`}
+                className="px-4 py-2 rounded-xl bg-[#0055c9] text-white text-xs font-bold shadow hover:bg-blue-700 transition-all flex items-center gap-2"
+              >
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                </svg>
+                Điểm Chuyên Cần
+              </Link>
               <span className="text-xs font-bold bg-[#e5eeff] text-[#0055c9] px-3.5 py-1.5 rounded-full border border-[#adc8f5]">
                 Sĩ số: {students.length} Sinh viên
               </span>
@@ -329,23 +471,75 @@ export default function ClassManagementPage() {
             </div>
           </div>
 
-          {/* Table Controls: Search Students & Stats */}
+          {/* Table Controls: Search Students & Multi-Filters */}
           <div className="glass-card overflow-hidden">
-            <div className="px-6 py-4 bg-[#f8fafc] border-b border-iuh-100 flex flex-col sm:flex-row items-center justify-between gap-4">
-              <div className="relative w-full sm:w-96">
-                <input
-                  type="text"
-                  placeholder="Tìm theo MSSV, tên hoặc email sinh viên..."
-                  value={studentSearch}
-                  onChange={(e) => setStudentSearch(e.target.value)}
-                  className="w-full text-xs font-medium pl-9 pr-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0055c9] bg-white"
-                />
-                <svg className="w-4 h-4 text-slate-400 absolute left-3 top-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                </svg>
+            <div className="px-6 py-4 bg-[#f8fafc] border-b border-iuh-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              {/* Search + 3 Dropdown Filters */}
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 flex-wrap">
+                {/* Search Bar */}
+                <div className="relative w-full sm:w-60">
+                  <input
+                    type="text"
+                    placeholder="Tìm MSSV, tên, email..."
+                    value={studentSearch}
+                    onChange={(e) => setStudentSearch(e.target.value)}
+                    className="w-full text-xs font-medium pl-9 pr-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0055c9] bg-white shadow-sm"
+                  />
+                  <svg className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                  </svg>
+                </div>
+
+                {/* Filter 1: Giới tính */}
+                <select
+                  value={genderFilter}
+                  onChange={(e) => setGenderFilter(e.target.value)}
+                  className="text-xs font-bold bg-white border border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:border-[#0055c9] shadow-sm cursor-pointer"
+                >
+                  <option value="ALL">Giới tính: Tất cả</option>
+                  <option value="Nam">Nam</option>
+                  <option value="Nữ">Nữ</option>
+                </select>
+
+                {/* Filter 2: Tỉ lệ an toàn */}
+                <select
+                  value={rateFilter}
+                  onChange={(e) => setRateFilter(e.target.value)}
+                  className="text-xs font-bold bg-white border border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:border-[#0055c9] shadow-sm cursor-pointer"
+                >
+                  <option value="ALL">Tỉ lệ an toàn: Tất cả</option>
+                  <option value="GE80">≥ 80% (Đạt)</option>
+                  <option value="LT80">&lt; 80% (Đủ điều kiện cấm thi)</option>
+                </select>
+
+                {/* Filter 3: Trạng thái dự thi */}
+                <select
+                  value={examBanFilter}
+                  onChange={(e) => setExamBanFilter(e.target.value)}
+                  className="text-xs font-bold bg-white border border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:border-[#0055c9] shadow-sm cursor-pointer"
+                >
+                  <option value="ALL">Trạng thái thi: Tất cả</option>
+                  <option value="ELIGIBLE">Đủ điều kiện thi</option>
+                  <option value="BANNED">Cấm thi</option>
+                </select>
+
+                {/* Clear Filters Button */}
+                {(studentSearch || genderFilter !== 'ALL' || rateFilter !== 'ALL' || examBanFilter !== 'ALL') && (
+                  <button
+                    onClick={() => {
+                      setStudentSearch('');
+                      setGenderFilter('ALL');
+                      setRateFilter('ALL');
+                      setExamBanFilter('ALL');
+                    }}
+                    className="text-xs font-bold text-rose-600 hover:text-rose-800 bg-rose-50 px-3 py-2 rounded-xl border border-rose-200 transition-colors flex items-center gap-1"
+                  >
+                    <span>✕</span> Xóa lọc
+                  </button>
+                )}
               </div>
 
-              <div className="text-xs text-slate-500 font-semibold">
+              <div className="text-xs text-slate-500 font-semibold whitespace-nowrap">
                 Đang hiển thị <strong className="text-[#022448]">{filteredStudents.length}</strong> / {students.length} sinh viên
               </div>
             </div>
@@ -358,51 +552,79 @@ export default function ClassManagementPage() {
                 </div>
               ) : filteredStudents.length === 0 ? (
                 <div className="text-center py-16 text-slate-500 font-medium">
-                  Không tìm thấy sinh viên nào trong lớp phù hợp với từ khóa tìm kiếm.
+                  Không tìm thấy sinh viên nào trong lớp phù hợp với từ khóa hoặc bộ lọc đã chọn.
                 </div>
               ) : (
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="bg-[#f0f4fc] text-xs font-bold text-[#022448] uppercase tracking-wider border-b border-iuh-100">
-                      <th className="px-6 py-3.5">STT</th>
-                      <th className="px-6 py-3.5">Mã Sinh Viên (MSSV)</th>
-                      <th className="px-6 py-3.5">Họ & Tên Sinh Viên</th>
-                      <th className="px-6 py-3.5">Email Sinh Viên</th>
-                      <th className="px-6 py-3.5">Giới Tính</th>
-                      <th className="px-6 py-3.5">Trạng Thái Dự Thi</th>
-                      <th className="px-6 py-3.5 text-center">Thao Tác Quản Lý</th>
+                      <th className="px-5 py-3.5">STT</th>
+                      <th className="px-5 py-3.5">Mã Sinh Viên (MSSV)</th>
+                      <th className="px-5 py-3.5">Họ & Tên Sinh Viên</th>
+                      <th className="px-5 py-3.5">Email Sinh Viên</th>
+                      <th className="px-5 py-3.5">Giới Tính</th>
+                      <th className="px-4 py-3.5">Tỉ Lệ An Toàn</th>
+                      <th className="px-4 py-3.5">Trạng Thái Dự Thi</th>
+                      <th className="px-5 py-3.5 text-center">Thao Tác Quản Lý</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-iuh-100 text-xs font-medium">
-                    {filteredStudents.map((st, idx) => (
-                      <tr key={st.id || idx} className="hover:bg-[#f8fafc] transition-colors">
-                        <td className="px-6 py-4 font-bold text-slate-500">{idx + 1}</td>
-                        <td className="px-6 py-4 font-extrabold text-[#022448] font-mono">{st.studentId}</td>
-                        <td className="px-6 py-4">
-                          <div className="flex items-center gap-3">
-                            <div className="w-8 h-8 rounded-full bg-[#0055c9] text-white flex items-center justify-center font-black text-xs shadow-sm">
-                              {st.name ? st.name.charAt(0).toUpperCase() : 'S'}
+                    {filteredStudents.map((st, idx) => {
+                      const courseTotal = selectedClass?.totalSessions || 15;
+                      const sessionsHeld = st.totalSessions ?? 0;
+                      const attended = st.attendedCount ?? 0;
+                      const missedCount = Math.max(0, sessionsHeld - attended);
+                      const safetyRate = Math.max(0, Math.round(((courseTotal - missedCount) / courseTotal) * 100));
+                      const isPass = safetyRate >= 80;
+
+                      return (
+                        <tr key={st.id || idx} className="hover:bg-[#f8fafc] transition-colors">
+                          <td className="px-5 py-4 font-bold text-slate-500">{idx + 1}</td>
+                          <td className="px-5 py-4 font-extrabold text-[#022448] font-mono">{st.studentId}</td>
+                          <td className="px-5 py-4">
+                            <div className="flex items-center gap-3">
+                              <div className="w-8 h-8 rounded-full bg-[#0055c9] text-white flex items-center justify-center font-black text-xs shadow-sm">
+                                {st.name ? st.name.charAt(0).toUpperCase() : 'S'}
+                              </div>
+                              <span className="font-bold text-[#022448] text-sm">{st.name}</span>
                             </div>
-                            <span className="font-bold text-[#022448] text-sm">{st.name}</span>
-                          </div>
-                        </td>
-                        <td className="px-6 py-4 text-[#43474e] font-mono">{st.email}</td>
-                        <td className="px-6 py-4">
-                          <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${st.gender === 'Nữ' ? 'bg-pink-50 text-pink-700 border border-pink-200' : 'bg-blue-50 text-blue-700 border border-blue-200'}`}>
-                            {st.gender || 'Nam'}
-                          </span>
-                        </td>
-                        <td className="px-6 py-4">
-                          {st.examBanned ? (
-                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#ffdad6] text-[#ba1a1a] border border-[#ba1a1a]/30 font-black text-[11px] animate-pulse">
-                              <span className="w-2 h-2 rounded-full bg-[#ba1a1a]" /> CẤM THI (&gt;20% VẮNG)
+                          </td>
+                          <td className="px-5 py-4 text-[#43474e] font-mono">{st.email}</td>
+                          <td className="px-5 py-4">
+                            <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${st.gender === 'Nữ' ? 'bg-pink-50 text-pink-700 border border-pink-200' : 'bg-blue-50 text-blue-700 border border-blue-200'}`}>
+                              {st.gender || 'Nam'}
                             </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#d1fae5] text-[#065f46] border border-[#a7f3d0] font-black text-[11px]">
-                              <span className="w-2 h-2 rounded-full bg-[#10b981]" /> ĐỦ ĐIỀU KIỆN THI
-                            </span>
-                          )}
-                        </td>
+                          </td>
+                          <td className="px-4 py-4">
+                            <div className="flex flex-col gap-1">
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className={`px-2.5 py-0.5 rounded-md font-extrabold text-[11px] ${
+                                    isPass
+                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                      : 'bg-rose-50 text-rose-700 border border-rose-200 animate-pulse'
+                                  }`}
+                                >
+                                  {safetyRate}% {isPass ? '(Đạt)' : '(Nguy cơ)'}
+                                </span>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-4">
+                            {st.examBanned ? (
+                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#ffdad6] text-[#ba1a1a] border border-[#ba1a1a]/30 font-black text-[11px] animate-pulse">
+                                <span className="w-2 h-2 rounded-full bg-[#ba1a1a]" /> ĐÃ BỊ CẤM THI
+                              </span>
+                            ) : !isPass ? (
+                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-bold text-[11px]">
+                                <span className="w-2 h-2 rounded-full bg-amber-500" /> ĐỦ ĐIỀU KIỆN CẤM THI
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#d1fae5] text-[#065f46] border border-[#a7f3d0] font-black text-[11px]">
+                                <span className="w-2 h-2 rounded-full bg-[#10b981]" /> ĐỦ ĐIỀU KIỆN THI
+                              </span>
+                            )}
+                          </td>
                         <td className="px-6 py-4">
                           <div className="flex items-center justify-center gap-2">
                             {/* Toggle Exam Ban Button (Lecturer & Admin) */}
@@ -413,19 +635,11 @@ export default function ClassManagementPage() {
                                   ? 'bg-[#d1fae5] text-[#065f46] border border-[#a7f3d0] hover:bg-[#10b981] hover:text-white'
                                   : 'bg-[#ffdad6] text-[#ba1a1a] border border-[#ba1a1a]/30 hover:bg-[#ba1a1a] hover:text-white'
                               }`}
-                              title={st.examBanned ? 'Hủy cấm thi cho SV này' : 'Xét cấm thi SV này do vắng quá số buổi'}
+                              title={st.examBanned ? 'Hủy cấm thi cho SV này' : 'Xét cấm thi SV này khi tỉ lệ an toàn < 80%'}
                             >
                               {st.examBanned ? 'Hủy Cấm Thi' : 'Cấm Thi'}
                             </button>
 
-                            {/* Edit Student Info Button (Lecturer & Admin) */}
-                            <button
-                              onClick={() => handleOpenEdit(st)}
-                              className="px-3 py-1.5 rounded-xl bg-white border border-[#adc8f5] text-[#0055c9] font-bold text-xs hover:bg-[#0055c9] hover:text-white transition-all shadow-sm flex items-center gap-1"
-                              title="Chỉnh sửa họ tên, email sinh viên"
-                            >
-                              Sửa
-                            </button>
 
                             {/* Delete Student Button (ADMIN ONLY) */}
                             {isAdmin && (
@@ -440,7 +654,8 @@ export default function ClassManagementPage() {
                           </div>
                         </td>
                       </tr>
-                    ))}
+                    );
+                  })}
                   </tbody>
                 </table>
               )}
@@ -451,7 +666,7 @@ export default function ClassManagementPage() {
 
       {/* Modal: Edit Student Information (Lecturer & Admin) */}
       {editingStudent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm animate-fade-in">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-sm animate-fade-in">
           <div className="bg-white rounded-3xl p-6 w-full max-w-md shadow-2xl border border-iuh-100 space-y-5 animate-scale-up">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-black text-[#022448] flex items-center gap-2">
@@ -545,7 +760,7 @@ export default function ClassManagementPage() {
 
       {/* Modal: Delete Student Confirmation (ADMIN ONLY) */}
       {deletingStudent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm animate-fade-in">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-sm animate-fade-in">
           <div className="bg-white rounded-3xl p-6 w-full max-w-md shadow-2xl border border-rose-100 space-y-4 animate-scale-up">
             <div className="flex items-center gap-3 text-rose-600">
               <div className="w-10 h-10 rounded-2xl bg-rose-100 flex items-center justify-center">
@@ -583,6 +798,16 @@ export default function ClassManagementPage() {
           </div>
         </div>
       )}
+
+      {/* Reusable Notification Modal for System Actions */}
+      <NotificationModal
+        isOpen={modalNotification.isOpen}
+        onClose={() => setModalNotification((prev) => ({ ...prev, isOpen: false }))}
+        type={modalNotification.type}
+        title={modalNotification.title}
+        message={modalNotification.message}
+        subMessage={modalNotification.subMessage}
+      />
     </div>
   );
 }

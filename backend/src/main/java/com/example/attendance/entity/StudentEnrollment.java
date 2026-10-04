@@ -26,6 +26,9 @@ public class StudentEnrollment {
     @Column(name = "exam_banned", columnDefinition = "boolean default false")
     private Boolean examBanned = false;
 
+    @Column(name = "updated_at")
+    private Instant updatedAt;
+
     public StudentEnrollment() {}
 
     public StudentEnrollment(ClassGroup classGroup, User student) {
@@ -39,9 +42,17 @@ public class StudentEnrollment {
         if (this.enrolledAt == null) {
             this.enrolledAt = Instant.now();
         }
+        if (this.updatedAt == null) {
+            this.updatedAt = Instant.now();
+        }
         if (this.examBanned == null) {
             this.examBanned = false;
         }
+    }
+
+    @PreUpdate
+    protected void onUpdate() {
+        this.updatedAt = Instant.now();
     }
 
     public String getId() { return id; }
@@ -58,5 +69,8 @@ public class StudentEnrollment {
 
     public Boolean getExamBanned() { return examBanned != null && examBanned; }
     public void setExamBanned(Boolean examBanned) { this.examBanned = examBanned; }
+
+    public Instant getUpdatedAt() { return updatedAt != null ? updatedAt : enrolledAt; }
+    public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
 }
 

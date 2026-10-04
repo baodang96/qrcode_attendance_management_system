@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { createPortal } from 'react-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { classService, ClassGroupDto, CourseDto } from '../services/classService';
+import { classService, ClassGroupDto, CourseDto, SemesterDto } from '../services/classService';
 import { ParsedStudent } from '../utils/fileUtils';
 
 interface ValidatedStudent {
@@ -37,9 +38,25 @@ export default function ImportReviewPage() {
 
   // Modal State for Admin Class Creation
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [newClassName, setNewClassName] = useState('');
-  const [courses, setCourses] = useState<CourseDto[]>([]);
-  const [selectedCourseId, setSelectedCourseId] = useState('');
+  const [semestersList, setSemestersList] = useState<SemesterDto[]>([]);
+  const [coursesList, setCoursesList] = useState<CourseDto[]>([]);
+  const [lecturersList, setLecturersList] = useState<Array<{ id: string; name: string; email: string }>>([]);
+
+  const [selectedSemesterOption, setSelectedSemesterOption] = useState<string>('');
+  const [newSemesterName, setNewSemesterName] = useState<string>('');
+  const [newSemesterStartDate, setNewSemesterStartDate] = useState<string>('');
+  const [newSemesterEndDate, setNewSemesterEndDate] = useState<string>('');
+
+  const [selectedCourseOption, setSelectedCourseOption] = useState<string>('');
+  const [newCourseCode, setNewCourseCode] = useState<string>('');
+  const [newCourseName, setNewCourseName] = useState<string>('');
+  const [newCourseTotalSessions, setNewCourseTotalSessions] = useState<number>(15);
+
+  const [newClassGroupName, setNewClassGroupName] = useState<string>('');
+
+  const [selectedLecturerId, setSelectedLecturerId] = useState<string>('');
+  const [lecturerSearchQuery, setLecturerSearchQuery] = useState<string>('');
+  const [isLecturerDropdownOpen, setIsLecturerDropdownOpen] = useState(false);
   const [creatingClass, setCreatingClass] = useState(false);
 
   const isAdmin = user?.role === 'ADMIN';
@@ -53,9 +70,9 @@ export default function ImportReviewPage() {
       if (groups.length > 0) {
         setSelectedClassId(groups[0].id);
       }
-      setCourses(crs);
+      setCoursesList(crs);
       if (crs.length > 0) {
-        setSelectedCourseId(crs[0].id);
+        setSelectedCourseOption(crs[0].id);
       }
     }).finally(() => setLoading(false));
   }, []);
@@ -86,36 +103,119 @@ export default function ImportReviewPage() {
     ]);
   };
 
-  const handleCreateNewClass = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newClassName.trim()) {
-      alert('Vui lòng nhập tên lớp mới!');
+  const selectedClassGroup = classGroups.find((g) => g.id === selectedClassId);
+
+  const filteredLecturers = useMemo(() => {
+    const q = lecturerSearchQuery.toLowerCase().trim();
+    if (!q) return lecturersList;
+    return lecturersList.filter(
+      (l) => l.name.toLowerCase().includes(q) || l.email.toLowerCase().includes(q)
+    );
+  }, [lecturersList, lecturerSearchQuery]);
+
+  const openCreateModalHandler = async () => {
+    setShowCreateModal(true);
+    try {
+      const [sems, crses, lecs] = await Promise.all([
+        classService.getSemesters().catch(() => []),
+        classService.getCourses().catch(() => []),
+        classService.getLecturers().catch(() => []),
+      ]);
+
+      setSemestersList(sems);
+      setCoursesList(crses);
+      setLecturersList(lecs);
+
+      const todayStr = new Date().toISOString().split('T')[0];
+      const futureSems = sems.filter((s) => s.startDate && s.startDate > todayStr);
+
+      if (futureSems.length > 0) {
+        setSelectedSemesterOption(String(futureSems[0].id));
+      } else if (sems.length > 0) {
+        setSelectedSemesterOption(String(sems[0].id));
+      } else {
+        setSelectedSemesterOption('__NEW__');
+      }
+
+      if (crses.length > 0) {
+        setSelectedCourseOption(crses[0].id);
+      } else {
+        setSelectedCourseOption('__NEW__');
+      }
+
+      if (lecs.length > 0) {
+        setSelectedLecturerId(lecs[0].id);
+        setLecturerSearchQuery('');
+      }
+    } catch (e) {
+      console.error('Lỗi khi tải dữ liệu cho modal tạo lớp:', e);
+    }
+  };
+
+  const handleCreateNewClass = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!newClassGroupName.trim()) {
+      alert('Vui lòng nhập Tên Lớp Học Phần!');
       return;
     }
 
     setCreatingClass(true);
     try {
-      const created = await classService.createClassGroup(newClassName.trim(), selectedCourseId);
-      setClassGroups((prev) => [...prev, created]);
-      setSelectedClassId(created.id);
+      let targetSemesterId: number | undefined;
+
+      if (selectedSemesterOption === '__NEW__') {
+        if (!newSemesterName.trim()) {
+          alert('Vui lòng nhập Tên Học Kỳ Mới!');
+          setCreatingClass(false);
+          return;
+        }
+        const createdSem = await classService.createSemester(
+          newSemesterName.trim(),
+          newSemesterStartDate || undefined,
+          newSemesterEndDate || undefined
+        );
+        targetSemesterId = createdSem.id;
+      } else if (selectedSemesterOption) {
+        targetSemesterId = Number(selectedSemesterOption);
+      }
+
+      let targetCourseId: string | undefined;
+      if (selectedCourseOption === '__NEW__') {
+        if (!newCourseCode.trim() || !newCourseName.trim()) {
+          alert('Vui lòng nhập Mã và Tên Học Phần Mới!');
+          setCreatingClass(false);
+          return;
+        }
+        const createdCourse = await classService.createCourse(
+          newCourseName.trim(),
+          newCourseCode.trim(),
+          targetSemesterId,
+          newCourseTotalSessions
+        );
+        targetCourseId = createdCourse.id;
+      } else {
+        targetCourseId = selectedCourseOption;
+      }
+
+      const createdClassGroup = await classService.createClassGroup(
+        newClassGroupName.trim(),
+        targetCourseId,
+        selectedLecturerId
+      );
+
+      const groups = await classService.getClassGroups();
+      setClassGroups(groups);
+      setSelectedClassId(createdClassGroup.id);
+
       setShowCreateModal(false);
-      setNewClassName('');
-      alert(`Đã khởi tạo thành công lớp mới: "${created.name}"`);
-    } catch (err) {
+      setNewClassGroupName('');
+      setNewCourseCode('');
+      setNewCourseName('');
+      setNewSemesterName('');
+      alert(`Khởi tạo thành công Lớp Học Phần: ${createdClassGroup.name}!`);
+    } catch (err: any) {
       console.error('Lỗi tạo lớp mới:', err);
-      // Mock fallback if offline
-      const mockCreated: ClassGroupDto = {
-        id: `cg-${Date.now()}`,
-        name: newClassName.trim(),
-        courseCode: 'DHKTPM16',
-        courseName: 'Lập Trình Web',
-        lecturerName: user?.name || 'Giảng Viên IUH',
-      };
-      setClassGroups((prev) => [...prev, mockCreated]);
-      setSelectedClassId(mockCreated.id);
-      setShowCreateModal(false);
-      setNewClassName('');
-      alert(`Đã khởi tạo thành công lớp mới: "${mockCreated.name}"`);
+      alert(err.response?.data?.message || 'Không thể tạo lớp học mới!');
     } finally {
       setCreatingClass(false);
     }
@@ -202,8 +302,6 @@ export default function ImportReviewPage() {
     }
   };
 
-  const selectedClassGroup = classGroups.find((g) => g.id === selectedClassId);
-
   if (loading) {
     return (
       <div className="page-container flex justify-center items-center min-h-[60vh]">
@@ -285,13 +383,13 @@ export default function ImportReviewPage() {
           {isAdmin ? (
             <button
               type="button"
-              onClick={() => setShowCreateModal(true)}
-              className="w-full btn-primary text-xs py-3 px-4 flex items-center justify-center gap-2 font-bold shadow-sm"
+              onClick={openCreateModalHandler}
+              className="w-full btn-primary text-xs py-3 px-4 flex items-center justify-center gap-2 font-bold shadow-sm cursor-pointer hover:scale-105 transition-all"
             >
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
               </svg>
-              + Tạo Lớp Mới (Admin)
+              Tạo Lớp Mới (Admin)
             </button>
           ) : (
             <div className="p-2.5 rounded-xl bg-slate-100 border border-slate-200 text-[11px] font-semibold text-slate-500 text-center">
@@ -433,7 +531,7 @@ export default function ImportReviewPage() {
 
       {/* Modal: Validation Summary & Comparison */}
       {showValidationModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm animate-fade-in p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-sm animate-fade-in p-4 overflow-y-auto">
           <div className="bg-white rounded-3xl p-6 w-full max-w-3xl shadow-2xl border border-iuh-100 space-y-5 animate-scale-up max-h-[90vh] flex flex-col">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
@@ -545,73 +643,307 @@ export default function ImportReviewPage() {
       )}
 
       {/* Modal: Create New Class (Admin Only) */}
-      {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm animate-fade-in">
-          <div className="bg-white rounded-3xl p-6 w-full max-w-lg shadow-2xl border border-iuh-100 space-y-5 animate-scale-up">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-lg font-black text-[#022448] flex items-center gap-2">
-                <span className="w-3 h-3 rounded-full bg-[#0055c9]" />
-                Tạo Lớp Học Phần Mới (Quản Trị Viên)
-              </h3>
+      {showCreateModal && createPortal(
+        <div className="fixed inset-0 bg-[#022448]/60 backdrop-blur-sm flex items-center justify-center z-[9999] p-4 animate-fade-in overflow-y-auto">
+          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-xl w-full shadow-2xl border border-iuh-200 my-auto animate-scale-up text-[#022448] space-y-5">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between pb-4 border-b border-iuh-100">
+              <div>
+                <span className="text-[10px] font-extrabold text-[#0055c9] uppercase tracking-wider bg-[#e5eeff] px-2 py-0.5 rounded border border-[#adc8f5]">
+                  Quản Trị Viên · Khởi Tạo Lớp Mới
+                </span>
+                <h2 className="text-xl font-black text-[#022448] mt-1 flex items-center gap-2">
+                  <svg className="w-6 h-6 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                  </svg>
+                  Tạo Lớp Học Phần Mới
+                </h2>
+              </div>
               <button
+                type="button"
                 onClick={() => setShowCreateModal(false)}
-                className="text-slate-400 hover:text-slate-600 font-bold"
+                className="text-slate-400 hover:text-[#022448] p-1.5 rounded-xl hover:bg-slate-100 transition-colors"
               >
-                ✕
+                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
               </button>
             </div>
 
-            <form onSubmit={handleCreateNewClass} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-[#022448] mb-1.5">
-                  Tên Lớp Học Phần Mới (*)
+            <div className="space-y-4 text-xs font-medium">
+              {/* 1. SELECTION: HỌC KỲ */}
+              <div className="space-y-1.5">
+                <label className="block font-extrabold text-[#022448] uppercase tracking-wider flex items-center gap-1.5">
+                  <svg className="w-4 h-4 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                  </svg>
+                  1. Chọn Học Kỳ (Có ngày bắt đầu sau hôm nay hoặc Tạo mới)
+                </label>
+                <select
+                  value={selectedSemesterOption}
+                  onChange={(e) => setSelectedSemesterOption(e.target.value)}
+                  className="input-field font-bold bg-[#f0f4fc] cursor-pointer"
+                >
+                  <optgroup label="-- Danh sách Học Kỳ --">
+                    {semestersList.map((sem) => {
+                      const isFuture = sem.startDate && sem.startDate > new Date().toISOString().split('T')[0];
+                      return (
+                        <option key={sem.id} value={sem.id}>
+                          {sem.name} {isFuture ? '🟢 (Bắt đầu sau hôm nay)' : ''}
+                        </option>
+                      );
+                    })}
+                  </optgroup>
+                  <option value="__NEW__" className="font-extrabold text-[#0055c9]">
+                    ➕ [+] Tạo Học Kỳ Mới...
+                  </option>
+                </select>
+
+                {/* Form phụ nếu chọn Tạo Học Kỳ Mới */}
+                {selectedSemesterOption === '__NEW__' && (
+                  <div className="p-3 bg-blue-50/70 rounded-2xl border border-blue-200 space-y-2.5 mt-2 animate-fade-in">
+                    <p className="text-[11px] font-bold text-[#0055c9]">Tạo Học Kỳ Mới Hệ Thống:</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <div className="sm:col-span-1">
+                        <label className="block text-[10px] font-bold text-slate-600 mb-1">Tên Học Kỳ (*):</label>
+                        <input
+                          type="text"
+                          placeholder="VD: HK1-2027"
+                          value={newSemesterName}
+                          onChange={(e) => setNewSemesterName(e.target.value)}
+                          className="input-field bg-white font-bold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-600 mb-1">Ngày Bắt Đầu:</label>
+                        <input
+                          type="date"
+                          value={newSemesterStartDate}
+                          onChange={(e) => setNewSemesterStartDate(e.target.value)}
+                          className="input-field bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-600 mb-1">Ngày Kết Thúc:</label>
+                        <input
+                          type="date"
+                          value={newSemesterEndDate}
+                          onChange={(e) => setNewSemesterEndDate(e.target.value)}
+                          className="input-field bg-white"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 2. SELECTION: HỌC PHẦN / MÔN HỌC */}
+              <div className="space-y-1.5">
+                <label className="block font-extrabold text-[#022448] uppercase tracking-wider flex items-center gap-1.5">
+                  <svg className="w-4 h-4 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+                  </svg>
+                  2. Chọn Học Phần / Môn Học (hoặc Tạo mới)
+                </label>
+                <select
+                  value={selectedCourseOption}
+                  onChange={(e) => setSelectedCourseOption(e.target.value)}
+                  className="input-field font-bold bg-[#f0f4fc] cursor-pointer"
+                >
+                  <optgroup label="-- Danh sách Học Phần Hiện Có --">
+                    {coursesList.map((crs) => (
+                      <option key={crs.id} value={crs.id}>
+                        [{crs.code}] {crs.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <option value="__NEW__" className="font-extrabold text-[#0055c9]">
+                    ➕ [+] Tạo Học Phần Mới...
+                  </option>
+                </select>
+
+                {/* Form phụ tạo Học Phần Mới */}
+                {selectedCourseOption === '__NEW__' && (
+                  <div className="p-3 bg-blue-50/70 rounded-2xl border border-blue-200 space-y-2.5 mt-2 animate-fade-in">
+                    <p className="text-[11px] font-bold text-[#0055c9]">Tạo Học Phần Mới:</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Mã HP (*):</label>
+                        <input
+                          type="text"
+                          placeholder="VD: CS305"
+                          value={newCourseCode}
+                          onChange={(e) => setNewCourseCode(e.target.value)}
+                          className="input-field bg-white font-bold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Tên Môn Học:</label>
+                        <input
+                          type="text"
+                          placeholder="VD: Kỹ Thuật Phần Mềm Nâng Cao"
+                          value={newCourseName}
+                          onChange={(e) => setNewCourseName(e.target.value)}
+                          className="input-field bg-white font-bold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Tổng Buổi Học (Mặc định 15):</label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={100}
+                          value={newCourseTotalSessions}
+                          onChange={(e) => setNewCourseTotalSessions(Number(e.target.value) || 15)}
+                          className="input-field bg-white font-bold"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 3. TÊN LỚP HỌC PHẦN */}
+              <div className="space-y-1.5">
+                <label className="block font-extrabold text-[#022448] uppercase tracking-wider flex items-center gap-1.5">
+                  <svg className="w-4 h-4 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+                  </svg>
+                  3. Tên Lớp Học Phần (Tạo mới)
                 </label>
                 <input
                   type="text"
-                  placeholder="VD: DHKTPM17A, DHKTPM18B..."
-                  value={newClassName}
-                  onChange={(e) => setNewClassName(e.target.value)}
-                  className="input-field text-sm font-bold bg-white"
-                  required
+                  placeholder="Ví dụ: DHKTPM18A, DHKTPM17B..."
+                  value={newClassGroupName}
+                  onChange={(e) => setNewClassGroupName(e.target.value)}
+                  className="input-field font-bold"
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-[#022448] mb-1.5">
-                  Môn Học Trực Thuộc
+              {/* 4. CHỌN GIẢNG VIÊN (Searchable Select Option) */}
+              <div className="space-y-1.5 relative">
+                <label className="block font-extrabold text-[#022448] uppercase tracking-wider flex items-center gap-1.5">
+                  <svg className="w-4 h-4 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                  </svg>
+                  4. Chọn Giảng Viên Phụ Trách
                 </label>
-                <select
-                  value={selectedCourseId}
-                  onChange={(e) => setSelectedCourseId(e.target.value)}
-                  className="input-field text-sm font-bold bg-white cursor-pointer"
-                >
-                  {courses.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      [{c.code}] {c.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
 
-              <div className="pt-3 flex items-center justify-end gap-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setShowCreateModal(false)}
-                  className="btn-secondary text-xs py-2.5 px-4 font-bold"
+                {/* Simulated Select Input Trigger Box */}
+                <div
+                  onClick={() => setIsLecturerDropdownOpen(!isLecturerDropdownOpen)}
+                  className="input-field font-bold bg-[#f0f4fc] cursor-pointer flex items-center justify-between py-2.5 px-3 border border-[#adc8f5] hover:border-[#0055c9] transition-all rounded-xl shadow-sm"
                 >
-                  Hủy Bỏ
-                </button>
-                <button
-                  type="submit"
-                  disabled={creatingClass}
-                  className="btn-primary text-xs py-2.5 px-5 font-bold flex items-center gap-2"
-                >
-                  {creatingClass ? 'Đang Tạo Lớp...' : 'Tạo Lớp & Chọn Ngay'}
-                </button>
+                  {(() => {
+                    const selectedLec = lecturersList.find((l) => l.id === selectedLecturerId);
+                    return selectedLec ? (
+                      <div className="flex items-center gap-2 overflow-hidden text-[#022448]">
+                        <span className="text-sm">👨‍🏫</span>
+                        <span className="font-bold truncate">{selectedLec.name}</span>
+                        <span className="text-[11px] text-slate-400 font-mono hidden sm:inline">({selectedLec.email})</span>
+                      </div>
+                    ) : (
+                      <span className="text-slate-400 font-medium">-- Click để chọn giảng viên --</span>
+                    );
+                  })()}
+                  <svg className={`w-4 h-4 text-[#0055c9] transition-transform duration-200 ${isLecturerDropdownOpen ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" />
+                  </svg>
+                </div>
+
+                {/* Dropdown Menu Container with Filter Box & Items */}
+                {isLecturerDropdownOpen && (
+                  <div className="absolute left-0 right-0 top-full mt-1.5 bg-white border border-iuh-200 rounded-2xl shadow-2xl z-[1000] p-2 space-y-2 animate-scale-up">
+                    {/* Search Input Filter */}
+                    <div className="relative">
+                      <input
+                        type="text"
+                        placeholder="🔍 Nhập từ khóa tên/email để lọc..."
+                        value={lecturerSearchQuery}
+                        onChange={(e) => setLecturerSearchQuery(e.target.value)}
+                        autoFocus
+                        className="w-full text-xs font-bold bg-[#f8fafc] border border-slate-200 rounded-xl px-3 py-2 pl-8 pr-7 focus:outline-none focus:border-[#0055c9] focus:bg-white transition-colors"
+                      />
+                      <svg className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                      </svg>
+                      {lecturerSearchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setLecturerSearchQuery('')}
+                          className="absolute right-2 top-2 text-slate-400 hover:text-slate-600 text-[10px] font-bold bg-slate-200 rounded-full w-4 h-4 flex items-center justify-center"
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Filtered Item Options */}
+                    <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 pr-1">
+                      {filteredLecturers.length === 0 ? (
+                        <div className="p-4 text-center text-xs text-slate-400 font-medium">
+                          Không tìm thấy giảng viên nào phù hợp từ khóa "{lecturerSearchQuery}"
+                        </div>
+                      ) : (
+                        filteredLecturers.map((lec) => {
+                          const isSelected = lec.id === selectedLecturerId;
+                          return (
+                            <button
+                              key={lec.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedLecturerId(lec.id);
+                                setIsLecturerDropdownOpen(false);
+                              }}
+                              className={`w-full text-left p-2.5 rounded-xl text-xs flex items-center justify-between transition-colors ${
+                                isSelected
+                                  ? 'bg-[#e5eeff] font-extrabold text-[#0055c9]'
+                                  : 'hover:bg-slate-50 text-[#022448] font-medium'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2">
+                                <span className="text-base">👨‍🏫</span>
+                                <div>
+                                  <p className="font-bold">{lec.name}</p>
+                                  <p className="text-[10px] text-slate-400 font-mono">{lec.email}</p>
+                                </div>
+                              </div>
+                              {isSelected && (
+                                <span className="text-[11px] font-black text-[#0055c9] bg-white px-2 py-0.5 rounded-full border border-blue-200 shadow-sm">
+                                  ✓ Đã chọn
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
-            </form>
+            </div>
+
+            {/* Modal Actions */}
+            <div className="flex gap-3 pt-4 border-t border-iuh-100">
+              <button
+                type="button"
+                onClick={() => setShowCreateModal(false)}
+                className="btn-secondary flex-1 py-2.5 text-xs font-bold"
+              >
+                Hủy Bỏ
+              </button>
+              <button
+                type="button"
+                onClick={handleCreateNewClass}
+                disabled={creatingClass}
+                className="btn-primary flex-1 py-2.5 text-xs font-bold shadow-md"
+              >
+                {creatingClass ? 'Đang Khởi Tạo...' : 'Khởi Tạo Lớp & Chọn Ngay'}
+              </button>
+            </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

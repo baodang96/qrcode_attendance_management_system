@@ -29,7 +29,7 @@ export default function LoginPage() {
     const accounts: Record<string, { email: string; password: string }> = {
       admin: { email: 'admin@attendance.com', password: 'admin123' },
       lecturer: { email: 'lecturer@attendance.com', password: 'lecturer123' },
-      student: { email: 'student1@attendance.com', password: 'student123' },
+      student: { email: 'student46@attendance.com', password: 'student123' },
     };
     const account = accounts[preset];
     if (account) {

@@ -30,6 +30,9 @@ public class AttendanceRecord {
     @Column
     private String note;
 
+    @Column(name = "updated_at")
+    private Instant updatedAt;
+
     public AttendanceRecord() {}
 
     public AttendanceRecord(ClassSession session, User student, VerificationStatus verificationStatus) {
@@ -37,6 +40,21 @@ public class AttendanceRecord {
         this.student = student;
         this.scannedAt = Instant.now();
         this.verificationStatus = verificationStatus;
+    }
+
+    @PrePersist
+    protected void onCreate() {
+        if (this.scannedAt == null) {
+            this.scannedAt = Instant.now();
+        }
+        if (this.updatedAt == null) {
+            this.updatedAt = Instant.now();
+        }
+    }
+
+    @PreUpdate
+    protected void onUpdate() {
+        this.updatedAt = Instant.now();
     }
 
     public String getId() { return id; }
@@ -56,4 +74,7 @@ public class AttendanceRecord {
 
     public String getNote() { return note; }
     public void setNote(String note) { this.note = note; }
+
+    public Instant getUpdatedAt() { return updatedAt != null ? updatedAt : scannedAt; }
+    public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
 }

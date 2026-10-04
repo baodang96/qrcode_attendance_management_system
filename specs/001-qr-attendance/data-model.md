@@ -7,6 +7,7 @@
 - name: string
 - email: string
 - passwordHash: string
+- gender: string
 - role: enum (ADMIN, LECTURER, STUDENT)
 - createdAt: datetime
 

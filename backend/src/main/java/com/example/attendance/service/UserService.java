@@ -19,6 +19,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import com.example.attendance.repository.AttendanceRecordRepository;
+import com.example.attendance.repository.ClassSessionRepository;
 
 @Service
 public class UserService {
@@ -28,17 +30,26 @@ public class UserService {
     private final ClassGroupRepository classGroupRepository;
     private final CourseRepository courseRepository;
     private final StudentEnrollmentRepository studentEnrollmentRepository;
+    private final ClassSessionRepository classSessionRepository;
+    private final AttendanceRecordRepository attendanceRecordRepository;
+    private final com.example.attendance.repository.SemesterRepository semesterRepository;
 
     public UserService(UserRepository userRepository,
                        PasswordEncoder passwordEncoder,
                        ClassGroupRepository classGroupRepository,
                        CourseRepository courseRepository,
-                       StudentEnrollmentRepository studentEnrollmentRepository) {
+                       StudentEnrollmentRepository studentEnrollmentRepository,
+                       ClassSessionRepository classSessionRepository,
+                       AttendanceRecordRepository attendanceRecordRepository,
+                       com.example.attendance.repository.SemesterRepository semesterRepository) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.classGroupRepository = classGroupRepository;
         this.courseRepository = courseRepository;
         this.studentEnrollmentRepository = studentEnrollmentRepository;
+        this.classSessionRepository = classSessionRepository;
+        this.attendanceRecordRepository = attendanceRecordRepository;
+        this.semesterRepository = semesterRepository;
     }
 
     public User getUserById(String id) {
@@ -55,10 +66,42 @@ public class UserService {
     }
 
     public User createUser(String name, String email, String password, Role role) {
+        return createUser(name, email, password, role, "Nam", null, null);
+    }
+
+    public User createUser(String name, String email, String password, Role role, String gender) {
+        return createUser(name, email, password, role, gender, null, null);
+    }
+
+    public User createUser(String name, String email, String password, Role role, String gender, String phone, java.time.LocalDate dob) {
         if (userRepository.existsByEmail(email)) {
             throw new IllegalArgumentException("Email already registered: " + email);
         }
-        User user = new User(name, email, passwordEncoder.encode(password), role);
+        String pwdToEncode = (password != null && !password.isBlank()) ? password : "1111";
+        User user = new User(name, email, passwordEncoder.encode(pwdToEncode), role, gender, phone, dob);
+        user.setStatus(true);
+        return userRepository.save(user);
+    }
+
+    public User updateUser(String id, String name, String email, Role role, String gender, Boolean status) {
+        return updateUser(id, name, email, role, gender, null, null, status);
+    }
+
+    public User updateUser(String id, String name, String email, Role role, String gender, String phone, java.time.LocalDate dob, Boolean status) {
+        User user = getUserById(id);
+        if (name != null && !name.isBlank()) user.setName(name);
+        if (email != null && !email.isBlank()) user.setEmail(email);
+        if (role != null) user.setRole(role);
+        if (gender != null && !gender.isBlank()) user.setGender(gender);
+        if (phone != null) user.setPhone(phone);
+        if (dob != null) user.setDob(dob);
+        if (status != null) user.setStatus(status);
+        return userRepository.save(user);
+    }
+
+    public User softDeleteUser(String id) {
+        User user = getUserById(id);
+        user.setStatus(false);
         return userRepository.save(user);
     }
 
@@ -159,7 +202,10 @@ public class UserService {
                 : courseRepository.findAll().stream().findFirst().orElse(null);
 
         if (course == null) {
-            course = courseRepository.save(new Course("Công Nghệ Thông Tin", "CNTT101", "HK2 (2025-2026)"));
+            com.example.attendance.entity.Semester semester = semesterRepository.findByName("HK2-2026").orElseGet(() ->
+                    semesterRepository.save(new com.example.attendance.entity.Semester("HK2-2026", java.time.LocalDate.of(2026, 6, 1), java.time.LocalDate.of(2026, 10, 15)))
+            );
+            course = courseRepository.save(new Course("Công Nghệ Thông Tin", "CNTT101", semester));
         }
 
         User lecturer = (lecturerId != null && !lecturerId.isBlank())
@@ -177,8 +223,11 @@ public class UserService {
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getStudentsInClassGroup(String classGroupId) {
         List<StudentEnrollment> enrollments = studentEnrollmentRepository.findByClassGroupId(classGroupId);
+        long totalSessions = classSessionRepository.findByClassGroupIdOrderByStartedAtDesc(classGroupId).size();
+
         return enrollments.stream().map(e -> {
             User s = e.getStudent();
+            long attendedCount = attendanceRecordRepository.countVerifiedByStudentIdAndClassGroupId(s.getId(), classGroupId);
             Map<String, Object> map = new HashMap<>();
             map.put("id", s.getId());
             map.put("studentId", s.getId());
@@ -187,6 +236,8 @@ public class UserService {
             map.put("gender", s.getGender() != null ? s.getGender() : "Nam");
             map.put("enrolledAt", e.getEnrolledAt());
             map.put("examBanned", e.getExamBanned());
+            map.put("attendedCount", attendedCount);
+            map.put("totalSessions", totalSessions);
             return map;
         }).collect(Collectors.toList());
     }
@@ -251,11 +302,22 @@ public class UserService {
         return userRepository.save(user);
     }
 
-    public void deleteUser(String id) {
-        if (!userRepository.existsById(id)) {
-            throw new ResourceNotFoundException("User not found: " + id);
+    @Transactional
+    public User updateUserProfile(String userId, String name, String gender, String phone, java.time.LocalDate dob) {
+        User user = getUserById(userId);
+        if (name != null && !name.isBlank()) {
+            user.setName(name);
         }
-        userRepository.deleteById(id);
+        if (gender != null && !gender.isBlank()) {
+            user.setGender(gender);
+        }
+        if (phone != null) {
+            user.setPhone(phone);
+        }
+        if (dob != null) {
+            user.setDob(dob);
+        }
+        return userRepository.save(user);
     }
 }
 

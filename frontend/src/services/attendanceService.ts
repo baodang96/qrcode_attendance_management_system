@@ -7,7 +7,7 @@ export interface AttendanceResponse {
   studentName: string;
   studentEmail: string;
   scannedAt: string | null;
-  verificationStatus: 'VERIFIED' | 'DUPLICATE' | 'REJECTED';
+  verificationStatus: 'VERIFIED' | 'DUPLICATE' | 'REJECTED' | 'EXCUSED';
   note?: string | null;
   message: string | null;
 }

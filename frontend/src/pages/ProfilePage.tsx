@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
+import api from '../services/api';
 
 export default function ProfilePage() {
-  const { user } = useAuth();
+  const { user, updateUser } = useAuth();
 
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -10,23 +11,61 @@ export default function ProfilePage() {
   // Profile Form States initialized from logged in user or default sample
   const [formData, setFormData] = useState({
     username: user?.email ? user.email.split('@')[0] : '22709051',
-    fullName: user?.name || 'Đặng Gia Bão',
-    email: user?.email || '22709051.bao@student.iuh.edu.vn',
-    phone: '0988891831',
+    fullName: user?.name || '',
+    email: user?.email || '',
+    phone: user?.phone || '',
     gender: user?.gender || 'Nam',
-    dob: '2004-06-09',
-    classGroup: 'DHKTPM18B',
-    major: 'Kỹ thuật phần mềm'
+    dob: user?.dob || '2004-06-09',
   });
 
-  const handleSave = (e: React.FormEvent) => {
+  useEffect(() => {
+    api.get('/users/me')
+      .then((res) => {
+        const u = res.data;
+        setFormData((prev) => ({
+          ...prev,
+          fullName: u.name || prev.fullName,
+          email: u.email || prev.email,
+          gender: u.gender || prev.gender,
+          phone: u.phone || prev.phone,
+          dob: u.dob || prev.dob,
+          username: u.email ? u.email.split('@')[0] : u.id,
+        }));
+      })
+      .catch((err) => console.error('Lỗi lấy thông tin cá nhân:', err));
+  }, []);
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!formData.fullName.trim()) {
+      alert('Vui lòng nhập họ và tên!');
+      return;
+    }
+
     setIsSaving(true);
-    setTimeout(() => {
-      setIsSaving(false);
+    try {
+      await api.put('/users/me', {
+        name: formData.fullName.trim(),
+        gender: formData.gender,
+        phone: formData.phone.trim(),
+        dob: formData.dob,
+      });
+
+      updateUser({
+        name: formData.fullName.trim(),
+        gender: formData.gender,
+        phone: formData.phone.trim(),
+        dob: formData.dob,
+      });
+
       setIsEditing(false);
       alert('Đã cập nhật thông tin hồ sơ cá nhân thành công!');
-    }, 800);
+    } catch (err: any) {
+      console.error('Lỗi cập nhật hồ sơ:', err);
+      alert(err.response?.data?.message || 'Lỗi khi cập nhật hồ sơ cá nhân.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const getInitials = (name?: string) => {
@@ -149,6 +188,7 @@ export default function ProfilePage() {
                 <input
                   type="text"
                   disabled={!isEditing}
+                  placeholder="Chưa cập nhật SĐT"
                   value={formData.phone}
                   onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                   className={`input-field text-xs pl-9 font-bold ${!isEditing ? 'bg-[#f8fafc] cursor-not-allowed' : 'bg-white border-[#0055c9]'}`}
@@ -195,24 +235,6 @@ export default function ProfilePage() {
                 </svg>
               </div>
             </div>
-
-            {/* Lớp & Chuyên ngành */}
-            <div className="md:col-span-2">
-              <label className="block text-xs font-extrabold text-[#43474e] mb-1.5">Lớp</label>
-              <div className="relative">
-                <input
-                  type="text"
-                  disabled={!isEditing}
-                  value={formData.classGroup}
-                  onChange={(e) => setFormData({ ...formData, classGroup: e.target.value })}
-                  className={`input-field text-xs pl-9 font-bold ${!isEditing ? 'bg-[#f8fafc] cursor-not-allowed' : 'bg-white border-[#0055c9]'}`}
-                />
-                <svg className="w-4 h-4 text-slate-400 absolute left-3 top-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
-                </svg>
-              </div>
-              <p className="text-[11px] text-slate-400 mt-1 font-medium italic">Chuyên ngành: {formData.major}</p>
-            </div>
           </div>
 
           {isEditing && (
@@ -234,35 +256,6 @@ export default function ProfilePage() {
             </div>
           )}
         </form>
-      </div>
-
-      {/* 3. Card 2: Điểm Pretest / Đánh giá quá trình (Matching image 2) */}
-      <div className="glass-card p-6 sm:p-8 space-y-4">
-        <div className="flex items-center justify-between border-b border-iuh-100 pb-3">
-          <div>
-            <h2 className="text-base font-black text-[#022448] flex items-center gap-2">
-              <svg className="w-5 h-5 text-[#10b981]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z" />
-              </svg>
-              Điểm Pretest / Đánh Giá Chuyên Cần
-            </h2>
-            <p className="text-xs text-[#64748b] mt-0.5 font-medium">Kết quả pretest của bạn (nếu khóa thực tập/học phần yêu cầu).</p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-6 py-2">
-          <div>
-            <span className="text-xs text-[#64748b] font-bold block mb-1">Điểm:</span>
-            <span className="text-2xl font-black text-[#022448] font-display">8,5</span>
-          </div>
-
-          <div>
-            <span className="text-xs text-[#64748b] font-bold block mb-1">Kết quả:</span>
-            <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-black bg-emerald-100 text-emerald-800 border border-emerald-300">
-              Đạt
-            </span>
-          </div>
-        </div>
       </div>
     </div>
   );

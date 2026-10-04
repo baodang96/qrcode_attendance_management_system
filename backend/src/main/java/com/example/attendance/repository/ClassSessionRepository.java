@@ -11,7 +11,10 @@ import java.util.Optional;
 @Repository
 public interface ClassSessionRepository extends JpaRepository<ClassSession, String> {
     List<ClassSession> findByClassGroupId(String classGroupId);
+    List<ClassSession> findByClassGroupIdOrderByStartedAtDesc(String classGroupId);
     List<ClassSession> findByLecturerId(String lecturerId);
+    List<ClassSession> findByLecturerIdOrderByStartedAtDesc(String lecturerId);
+    List<ClassSession> findAllByOrderByStartedAtDesc();
     List<ClassSession> findByStatus(SessionStatus status);
     Optional<ClassSession> findByQrToken(String qrToken);
 }

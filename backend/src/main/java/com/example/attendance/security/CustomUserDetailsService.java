@@ -28,9 +28,14 @@ public class CustomUserDetailsService implements UserDetailsService {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new UsernameNotFoundException("User not found with email: " + email));
 
+        boolean enabled = user.getStatus() != null ? user.getStatus() : true;
         return new org.springframework.security.core.userdetails.User(
                 user.getId(),
                 user.getPasswordHash(),
+                enabled,
+                true,
+                true,
+                true,
                 List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name()))
         );
     }
@@ -39,9 +44,14 @@ public class CustomUserDetailsService implements UserDetailsService {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new UsernameNotFoundException("User not found with id: " + id));
 
+        boolean enabled = user.getStatus() != null ? user.getStatus() : true;
         return new org.springframework.security.core.userdetails.User(
                 user.getId(),
                 user.getPasswordHash(),
+                enabled,
+                true,
+                true,
+                true,
                 List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name()))
         );
     }

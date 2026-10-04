@@ -19,17 +19,20 @@ public class AttendanceService {
     private final SessionService sessionService;
     private final StudentEnrollmentRepository enrollmentRepository;
     private final ClassSessionRepository sessionRepository;
+    private final AttendanceScoreService scoreService;
 
     public AttendanceService(AttendanceRecordRepository attendanceRecordRepository,
                              UserRepository userRepository,
                              SessionService sessionService,
                              StudentEnrollmentRepository enrollmentRepository,
-                             ClassSessionRepository sessionRepository) {
+                             ClassSessionRepository sessionRepository,
+                             AttendanceScoreService scoreService) {
         this.attendanceRecordRepository = attendanceRecordRepository;
         this.userRepository = userRepository;
         this.sessionService = sessionService;
         this.enrollmentRepository = enrollmentRepository;
         this.sessionRepository = sessionRepository;
+        this.scoreService = scoreService;
     }
 
     /**
@@ -56,6 +59,13 @@ public class AttendanceService {
         // Create attendance record
         AttendanceRecord record = new AttendanceRecord(session, student, VerificationStatus.VERIFIED);
         record = attendanceRecordRepository.save(record);
+
+        // Recalculate score if feature enabled
+        try {
+            scoreService.calculateScoresForSession(session.getId());
+        } catch (Exception e) {
+            // Ignore if scoring not configured
+        }
 
         return toResponse(record, "Attendance recorded successfully");
     }
@@ -117,11 +127,19 @@ public class AttendanceService {
         }
 
         record = attendanceRecordRepository.save(record);
+
+        // Recalculate score if feature enabled
+        try {
+            scoreService.calculateScoresForSession(sessionId);
+        } catch (Exception e) {
+            // Ignore if scoring not configured
+        }
+
         return toResponse(record, "Attendance updated successfully");
     }
 
     public List<AttendanceResponse> getAttendanceForStudent(String studentId) {
-        return attendanceRecordRepository.findByStudentId(studentId).stream()
+        return attendanceRecordRepository.findByStudentIdOrderByScannedAtDesc(studentId).stream()
                 .map(record -> toResponse(record, null))
                 .collect(Collectors.toList());
     }

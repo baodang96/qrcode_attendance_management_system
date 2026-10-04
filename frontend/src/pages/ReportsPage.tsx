@@ -1,29 +1,81 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { reportService, ReportResponse } from '../services/reportService';
+import { classService } from '../services/classService';
 import { exportReportToCSV } from '../utils/fileUtils';
 
 export default function ReportsPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [reports, setReports] = useState<ReportResponse[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [semesters, setSemesters] = useState<string[]>([]);
+  const [selectedSemester, setSelectedSemester] = useState<string>('Tất cả');
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedReport, setSelectedReport] = useState<ReportResponse | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  // Filter States (Figma Frame 2)
-  const [selectedSemester, setSelectedSemester] = useState('HK2 (2025 - 2026)');
-  const [conditionFilter, setConditionFilter] = useState('ALL'); // ALL, WARNING, PRESENT
   const [isExporting, setIsExporting] = useState(false);
   const [isSendingWarning, setIsSendingWarning] = useState(false);
   const [isSyncingIUH, setIsSyncingIUH] = useState(false);
 
   useEffect(() => {
-    reportService.getReports().then((data) => {
-      setReports(data);
-      if (data.length > 0) setSelectedReport(data[0]);
-    }).finally(() => setLoading(false));
+    Promise.all([
+      reportService.getReports(),
+      classService.getSemesters().catch(() => []),
+    ])
+      .then(([reportData, semData]) => {
+        setReports(reportData);
+
+        const semNamesFromApi = semData.map((s) => s.name);
+        const semNamesFromReports = reportData
+          .map((r) => r.semester)
+          .filter((s): s is string => !!s);
+        const combinedSemesters = Array.from(
+          new Set([...semNamesFromApi, ...semNamesFromReports])
+        );
+        setSemesters(combinedSemesters);
+
+        if (combinedSemesters.length > 0) {
+          setSelectedSemester(combinedSemesters[0]);
+        }
+
+        if (reportData.length > 0) {
+          setSelectedReport(reportData[0]);
+        }
+      })
+      .finally(() => setLoading(false));
   }, []);
+
+  const filteredReports = useMemo(() => {
+    return reports.filter((r) => {
+      const matchesSemester =
+        selectedSemester === 'Tất cả' ||
+        !r.semester ||
+        r.semester === selectedSemester;
+      const q = searchQuery.toLowerCase().trim();
+      const matchesSearch =
+        !q ||
+        r.courseCode.toLowerCase().includes(q) ||
+        r.courseName.toLowerCase().includes(q) ||
+        r.classGroupName.toLowerCase().includes(q);
+
+      return matchesSemester && matchesSearch;
+    });
+  }, [reports, selectedSemester, searchQuery]);
+
+  useEffect(() => {
+    if (filteredReports.length > 0) {
+      const exists = filteredReports.some(
+        (r) => r.classGroupId === selectedReport?.classGroupId
+      );
+      if (!exists) {
+        setSelectedReport(filteredReports[0]);
+      }
+    } else {
+      setSelectedReport(null);
+    }
+  }, [filteredReports]);
 
   const handleExportExcel = () => {
     if (!selectedReport) {
@@ -44,7 +96,9 @@ export default function ReportsPage() {
     setIsSendingWarning(true);
     setTimeout(() => {
       setIsSendingWarning(false);
-      alert('Đã gửi thư điện tử & SMS cảnh báo vắng quá 20% tới 3 sinh viên và phụ huynh thành công!');
+      alert(
+        'Đã gửi thư điện tử & SMS cảnh báo vắng quá 20% tới sinh viên và phụ huynh thành công!'
+      );
     }, 1200);
   };
 
@@ -75,23 +129,27 @@ export default function ReportsPage() {
 
   return (
     <div className="page-container animate-fade-in space-y-6">
-      {/* Title */}
+      {/* Title Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-xs font-extrabold text-[#0055c9] uppercase tracking-widest mb-1">
             <span className="w-2.5 h-2.5 rounded-full bg-[#0055c9]" />
-            {isAdmin ? 'Quản Trị Viên · Báo Cáo & Thống Kê Toàn Trường' : 'Giảng Viên · Báo Cáo & Thống Kê Chuyên Cần'}
+            {isAdmin
+              ? 'Quản Trị Viên · Báo Cáo & Thống Kê Toàn Trường'
+              : 'Giảng Viên · Báo Cáo & Thống Kê Chuyên Cần'}
           </div>
           <h1 className="page-title">Báo Cáo Điểm Danh Lớp Học Phần</h1>
-          <p className="text-[#43474e] text-sm mt-1 font-medium">Theo dõi tỷ lệ đi học, cảnh báo sinh viên nguy cơ cấm thi và chốt dữ liệu học vụ</p>
+          <p className="text-[#43474e] text-sm mt-1 font-medium">
+            Theo dõi tỷ lệ đi học, cảnh báo sinh viên nguy cơ cấm thi và chốt dữ liệu học vụ
+          </p>
         </div>
 
-        {/* Action Buttons (Figma Frame 2 Matching) */}
+        {/* Action Buttons */}
         <div className="flex items-center gap-2 flex-wrap">
           <button
             onClick={handleExportExcel}
             disabled={isExporting}
-            className="btn-accent text-xs py-2.5 px-4 flex items-center gap-2"
+            className="btn-accent text-xs py-2.5 px-4 flex items-center gap-2 shadow-sm"
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
@@ -102,7 +160,7 @@ export default function ReportsPage() {
           <button
             onClick={handleSendWarning}
             disabled={isSendingWarning}
-            className="btn-danger text-xs py-2.5 px-4 flex items-center gap-2"
+            className="btn-danger text-xs py-2.5 px-4 flex items-center gap-2 shadow-sm"
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
@@ -113,7 +171,7 @@ export default function ReportsPage() {
           <button
             onClick={handleSyncIUH}
             disabled={isSyncingIUH}
-            className="btn-primary text-xs py-2.5 px-4 flex items-center gap-2"
+            className="btn-primary text-xs py-2.5 px-4 flex items-center gap-2 shadow-sm"
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
@@ -123,227 +181,317 @@ export default function ReportsPage() {
         </div>
       </div>
 
-      {/* Filter Control Bar Panel (Figma Frame 2 Top Control Bar) */}
-      <div className="glass-card p-5 grid grid-cols-1 md:grid-cols-3 gap-4">
-        {/* Class Selector */}
-        <div>
-          <label className="block text-[11px] font-extrabold text-[#0055c9] uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
-            </svg>
-            Lớp Học Phần Trực Thuộc
-          </label>
-          <select
-            value={selectedReport?.classGroupId || ''}
-            onChange={(e) => {
-              const r = reports.find(item => item.classGroupId === e.target.value);
-              if (r) setSelectedReport(r);
-            }}
-            className="input-field cursor-pointer text-sm font-bold bg-white"
-          >
-            {reports.map((report) => (
-              <option key={report.classGroupId} value={report.classGroupId} className="bg-white text-[#022448]">
-                {report.courseCode} - {report.classGroupName}
-              </option>
-            ))}
-          </select>
+      {/* Main Content: Left Filter Sidebar + Right Report Details */}
+      <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+        {/* COLUMN 1: LEFT FILTER SIDEBAR */}
+        <div className="space-y-4">
+          {/* Semester Selector Card */}
+          <div className="bg-white p-4 rounded-2xl shadow-sm border border-iuh-200 space-y-2">
+            <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block flex items-center gap-1.5">
+              <svg className="w-4 h-4 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+              </svg>
+              Chọn Học Kỳ
+            </label>
+            <div className="relative">
+              <select
+                value={selectedSemester}
+                onChange={(e) => setSelectedSemester(e.target.value)}
+                className="w-full text-xs font-black text-[#022448] bg-[#f0f4fc] border border-iuh-200 rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#0055c9] cursor-pointer appearance-none pr-8"
+              >
+                <option value="Tất cả">📅 Tất cả học kỳ</option>
+                {semesters.map((sem) => (
+                  <option key={sem} value={sem}>
+                    📅 {sem}
+                  </option>
+                ))}
+              </select>
+              <svg className="w-4 h-4 text-[#0055c9] absolute right-2.5 top-3 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+              </svg>
+            </div>
+          </div>
+
+          {/* Search Input for Class List */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between px-1">
+              <h2 className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+                Lớp Học Phần ({filteredReports.length})
+              </h2>
+            </div>
+
+            <div className="relative">
+              <input
+                type="text"
+                placeholder="Tìm mã HP, tên môn..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full text-xs font-medium pl-8 pr-3 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#0055c9] bg-white shadow-sm"
+              />
+              <svg className="w-4 h-4 text-slate-400 absolute left-2.5 top-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+              </svg>
+            </div>
+          </div>
+
+          {/* Class Selection List */}
+          <div className="bg-white rounded-2xl shadow-sm border border-iuh-200 p-2 space-y-2 max-h-[560px] overflow-y-auto">
+            {filteredReports.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-400 font-medium">
+                Không tìm thấy lớp học phần nào phù hợp.
+              </div>
+            ) : (
+              filteredReports.map((r) => {
+                const isSelected = r.classGroupId === selectedReport?.classGroupId;
+
+                return (
+                  <button
+                    key={r.classGroupId}
+                    onClick={() => setSelectedReport(r)}
+                    className={`w-full text-left p-3 rounded-xl border transition-all relative overflow-hidden flex flex-col gap-1.5 ${
+                      isSelected
+                        ? 'bg-[#e5eeff] border-[#adc8f5] shadow-sm'
+                        : 'bg-white border-transparent hover:bg-slate-50 hover:border-slate-200'
+                    }`}
+                  >
+                    {isSelected && (
+                      <div className="absolute left-0 top-0 bottom-0 w-1 bg-[#0055c9]" />
+                    )}
+                    <div className="flex items-center justify-between gap-1">
+                      <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md ${
+                        isSelected ? 'bg-[#0055c9] text-white' : 'bg-slate-100 text-slate-600'
+                      }`}>
+                        {r.courseCode}
+                      </span>
+                      {r.semester && (
+                        <span className="text-[10px] font-bold text-slate-400">
+                          {r.semester}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className={`text-xs font-bold line-clamp-1 ${
+                      isSelected ? 'text-[#0055c9]' : 'text-[#022448]'
+                    }`}>
+                      {r.classGroupName}
+                    </div>
+
+                    <div className="text-[11px] text-slate-500 font-medium line-clamp-1">
+                      {r.courseName}
+                    </div>
+
+                    <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 mt-0.5 text-[10px] font-semibold">
+                      <span className="text-slate-500">{r.totalEnrolled} SV</span>
+                      {r.warningStudentCount > 0 ? (
+                        <span className="text-[#ba1a1a] bg-[#ffdad6] px-1.5 py-0.5 rounded font-bold">
+                          {r.warningStudentCount} nguy cơ
+                        </span>
+                      ) : (
+                        <span className="text-[#10b981] font-bold">
+                          {r.averageAttendancePercent}% đi học
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
         </div>
 
-        {/* Semester Selector */}
-        <div>
-          <label className="block text-[11px] font-extrabold text-[#0055c9] uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-            </svg>
-            Học Kỳ Áp Dụng
-          </label>
-          <select
-            value={selectedSemester}
-            onChange={(e) => setSelectedSemester(e.target.value)}
-            className="input-field cursor-pointer text-sm font-bold bg-white"
-          >
-            <option value="HK2 (2025 - 2026)">HK2 (2025 - 2026)</option>
-            <option value="HK1 (2025 - 2026)">HK1 (2025 - 2026)</option>
-            <option value="HK2 (2024 - 2025)">HK2 (2024 - 2025)</option>
-          </select>
-        </div>
+        {/* COLUMN 2: SELECTED CLASS REPORT & STATS */}
+        <div className="lg:col-span-3 space-y-6">
+          {!selectedReport ? (
+            <div className="glass-card p-12 text-center">
+              <svg className="w-12 h-12 text-slate-300 mx-auto mb-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+              <p className="text-slate-500 font-medium">Chưa chọn lớp học phần hoặc không có dữ liệu báo cáo</p>
+            </div>
+          ) : (
+            <>
+              {/* Header Banner of Selected Class */}
+              <div className="glass-card p-5 border-l-4 border-l-[#0055c9] flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white">
+                <div>
+                  <div className="flex items-center gap-2 text-xs font-bold text-[#0055c9] uppercase tracking-wider mb-1">
+                    <span>Mã HP: {selectedReport.courseCode}</span>
+                    {selectedReport.semester && <span>· Học Kỳ: {selectedReport.semester}</span>}
+                  </div>
+                  <h2 className="text-xl font-black text-[#022448]">
+                    Lớp: {selectedReport.classGroupName}
+                  </h2>
+                  <p className="text-sm font-semibold text-slate-600 mt-0.5">
+                    Môn học: {selectedReport.courseName}
+                  </p>
+                </div>
 
-        {/* Attendance Condition Filter */}
-        <div>
-          <label className="block text-[11px] font-extrabold text-[#0055c9] uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
-            </svg>
-            Lọc Tình Trạng Chuyên Cần
-          </label>
-          <select
-            value={conditionFilter}
-            onChange={(e) => setConditionFilter(e.target.value)}
-            className="input-field cursor-pointer text-sm font-bold bg-white"
-          >
-            <option value="ALL">Tất cả sinh viên ({selectedReport?.totalEnrolled || 0} SV)</option>
-            <option value="WARNING">Nguy cơ cấm thi (&gt;20% vắng) - {selectedReport?.warningStudentCount || 0} SV</option>
-            <option value="PRESENT">Đi học đầy đủ (&ge;80%) - {(selectedReport?.totalEnrolled || 0) - (selectedReport?.warningStudentCount || 0)} SV</option>
-          </select>
+                <div className="flex items-center gap-3 bg-[#f0f4fc] px-4 py-2.5 rounded-xl border border-iuh-200">
+                  <div className="text-right">
+                    <div className="text-[11px] font-bold text-slate-500 uppercase">Tỷ Lệ Chuyên Cần TBC</div>
+                    <div className="text-lg font-black text-[#10b981]">{selectedReport.averageAttendancePercent}%</div>
+                  </div>
+                  <div className="w-10 h-10 rounded-xl bg-[#10b981]/10 flex items-center justify-center text-[#10b981]">
+                    <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
+                    </svg>
+                  </div>
+                </div>
+              </div>
+
+              {/* Key Stat Cards Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {/* Card 1: Total Enrolled */}
+                <div className="glass-card p-5 flex items-center justify-between">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase text-[#64748b] tracking-wider">Tổng Sinh Viên</p>
+                    <p className="text-3xl font-black text-[#022448] font-display mt-1">
+                      {selectedReport.totalEnrolled} <span className="text-xs font-normal text-slate-500">SV</span>
+                    </p>
+                    <p className="text-[11px] text-[#065f46] font-bold mt-1">Sĩ số lớp đầy đủ</p>
+                  </div>
+                  <div className="w-12 h-12 rounded-2xl bg-[#e5eeff] border border-[#adc8f5] flex items-center justify-center text-[#0055c9]">
+                    <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+                    </svg>
+                  </div>
+                </div>
+
+                {/* Card 2: Average Attendance Rate */}
+                <div className="glass-card p-5 flex items-center justify-between">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase text-[#64748b] tracking-wider">Tỷ Lệ Chuyên Cần TBC</p>
+                    <p className="text-3xl font-black text-[#10b981] font-display mt-1">
+                      {selectedReport.averageAttendancePercent}%
+                    </p>
+                    <p className="text-[11px] text-slate-500 font-medium mt-1">Trung bình toàn bộ các buổi</p>
+                  </div>
+                  <div className="w-12 h-12 rounded-2xl bg-[#d1fae5] border border-[#a7f3d0] flex items-center justify-center text-[#10b981]">
+                    <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
+                    </svg>
+                  </div>
+                </div>
+
+                {/* Card 3: Exam Ban Warning */}
+                <div className="glass-card p-5 border border-[#ffdad6] bg-[#ffdad6]/30 flex items-center justify-between">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase text-[#ba1a1a] tracking-wider">Nguy Cơ Cấm Thi (&gt;20% Vắng)</p>
+                    <p className="text-3xl font-black text-[#ba1a1a] font-display mt-1">
+                      {selectedReport.warningStudentCount} <span className="text-xs font-normal text-[#ba1a1a]">Sinh viên</span>
+                    </p>
+                    <p className="text-[11px] text-[#b45309] font-bold mt-1">Cần gửi thông báo gia đình</p>
+                  </div>
+                  <div className="w-12 h-12 rounded-2xl bg-[#ffdad6] border border-[#ba1a1a]/40 flex items-center justify-center text-[#ba1a1a] animate-pulse">
+                    <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                    </svg>
+                  </div>
+                </div>
+
+                {/* Card 4: Conducted Sessions */}
+                <div className="glass-card p-5 flex items-center justify-between">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase text-[#64748b] tracking-wider">Số Buổi Đã Giảng Dạy</p>
+                    <p className="text-3xl font-black text-[#022448] font-display mt-1">
+                      {selectedReport.totalSessions} <span className="text-xs font-normal text-slate-500">/ 15 Buổi</span>
+                    </p>
+                    <p className="text-[11px] text-[#0055c9] font-bold mt-1">
+                      Tiến độ chương trình đạt {Math.round((selectedReport.totalSessions / 15) * 100)}%
+                    </p>
+                  </div>
+                  <div className="w-12 h-12 rounded-2xl bg-[#e5eeff] border border-[#adc8f5] flex items-center justify-center text-[#0055c9]">
+                    <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                    </svg>
+                  </div>
+                </div>
+              </div>
+
+              {/* Sessions Breakdown Table */}
+              <div className="glass-card overflow-hidden">
+                <div className="px-6 py-4 border-b border-iuh-100 flex items-center justify-between bg-[#f8fafc]">
+                  <div>
+                    <h2 className="text-base font-black text-[#022448] flex items-center gap-2">
+                      <svg className="w-5 h-5 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+                      </svg>
+                      Chi Tiết Từng Buổi Học Phần ({selectedReport.sessions.length} Buổi)
+                    </h2>
+                    <p className="text-xs text-[#64748b] mt-0.5 font-medium">
+                      Click vào từng buổi học để xem danh sách điểm danh chi tiết
+                    </p>
+                  </div>
+                  <span className="text-xs text-[#0055c9] font-bold bg-[#e5eeff] px-3 py-1.5 rounded-full border border-[#adc8f5]">
+                    Nhấp chuột để quản lý
+                  </span>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-iuh-100 bg-[#f0f4fc] text-xs font-bold text-[#022448] uppercase tracking-wider">
+                        <th className="px-5 py-3.5">Buổi #</th>
+                        <th className="px-5 py-3.5">Ngày Điểm Danh</th>
+                        <th className="px-5 py-3.5">Số SV Có Mặt</th>
+                        <th className="px-4 py-3.5">Sĩ số lớp</th>
+                        <th className="px-5 py-3.5">Tỷ Lệ Chuyên Cần</th>
+                        <th className="px-5 py-3.5">Quản Lý Chi Tiết</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-iuh-100 text-sm font-medium">
+                      {selectedReport.sessions.map((session, idx) => (
+                        <tr
+                          key={session.sessionId}
+                          onClick={() => handleOpenSessionDetails(session.sessionId)}
+                          className="hover:bg-[#e5eeff]/50 transition-colors cursor-pointer group"
+                        >
+                          <td className="px-5 py-4 font-black text-[#022448]">Buổi {idx + 1}</td>
+                          <td className="px-5 py-4 text-[#022448] font-bold">
+                            {new Date(session.startedAt).toLocaleDateString('vi-VN', {
+                              weekday: 'short',
+                              day: '2-digit',
+                              month: '2-digit',
+                              year: 'numeric',
+                            })}
+                          </td>
+                          <td className="px-5 py-4 font-black text-[#10b981]">
+                            {session.attendedCount} Sinh viên
+                          </td>
+                          <td className="px-4 py-4 text-[#43474e]">
+                            {session.enrolledCount} Sinh viên
+                          </td>
+                          <td className="px-5 py-4">
+                            <div className="flex items-center gap-3">
+                              <span className="text-xs font-bold text-[#022448]">
+                                {session.attendancePercent}%
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-5 py-4 text-right">
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleOpenSessionDetails(session.sessionId);
+                              }}
+                              className="px-3 py-1.5 rounded-xl bg-white border border-[#adc8f5] text-[#0055c9] font-bold text-xs shadow-sm hover:bg-[#0055c9] hover:text-white transition-all inline-flex items-center gap-1.5"
+                            >
+                              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                              </svg>
+                              Chi Tiết Phiên
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
         </div>
       </div>
-
-      {reports.length === 0 ? (
-        <div className="glass-card p-12 text-center">
-          <p className="text-slate-500 font-medium">Không có dữ liệu báo cáo</p>
-        </div>
-      ) : selectedReport && (
-        <div className="space-y-6">
-          {/* Key Stat Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {/* Card 1: Total Enrolled */}
-            <div className="glass-card p-5 flex items-center justify-between">
-              <div>
-                <p className="text-[11px] font-bold uppercase text-[#64748b] tracking-wider">Tổng Sinh Viên</p>
-                <p className="text-3xl font-black text-[#022448] font-display mt-1">{selectedReport.totalEnrolled} <span className="text-xs font-normal text-slate-500">SV</span></p>
-                <p className="text-[11px] text-[#065f46] font-bold mt-1">Sĩ số lớp đầy đủ</p>
-              </div>
-              <div className="w-12 h-12 rounded-2xl bg-[#e5eeff] border border-[#adc8f5] flex items-center justify-center text-[#0055c9]">
-                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-                </svg>
-              </div>
-            </div>
-
-            {/* Card 2: Average Attendance Rate */}
-            <div className="glass-card p-5 flex items-center justify-between">
-              <div>
-                <p className="text-[11px] font-bold uppercase text-[#64748b] tracking-wider">Tỷ Lệ Chuyên Cần TBC</p>
-                <p className="text-3xl font-black text-[#10b981] font-display mt-1">{selectedReport.averageAttendancePercent}%</p>
-                <p className="text-[11px] text-slate-500 font-medium mt-1">Trung bình toàn bộ các buổi</p>
-              </div>
-              <div className="w-12 h-12 rounded-2xl bg-[#d1fae5] border border-[#a7f3d0] flex items-center justify-center text-[#10b981]">
-                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
-                </svg>
-              </div>
-            </div>
-
-            {/* Card 3: Exam Ban Warning */}
-            <div className="glass-card p-5 border border-[#ffdad6] bg-[#ffdad6]/30 flex items-center justify-between">
-              <div>
-                <p className="text-[11px] font-bold uppercase text-[#ba1a1a] tracking-wider">Nguy Cơ Cấm Thi (&gt;20% Vắng)</p>
-                <p className="text-3xl font-black text-[#ba1a1a] font-display mt-1">
-                  {selectedReport.warningStudentCount} <span className="text-xs font-normal text-[#ba1a1a]">Sinh viên</span>
-                </p>
-                <p className="text-[11px] text-[#b45309] font-bold mt-1">Cần gửi thông báo gia đình</p>
-              </div>
-              <div className="w-12 h-12 rounded-2xl bg-[#ffdad6] border border-[#ba1a1a]/40 flex items-center justify-center text-[#ba1a1a] animate-pulse">
-                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                </svg>
-              </div>
-            </div>
-
-            {/* Card 4: Conducted Sessions */}
-            <div className="glass-card p-5 flex items-center justify-between">
-              <div>
-                <p className="text-[11px] font-bold uppercase text-[#64748b] tracking-wider">Số Buổi Đã Giảng Dạy</p>
-                <p className="text-3xl font-black text-[#022448] font-display mt-1">{selectedReport.totalSessions} <span className="text-xs font-normal text-slate-500">/ 15 Buổi</span></p>
-                <p className="text-[11px] text-[#0055c9] font-bold mt-1">Tiến độ chương trình đạt {Math.round((selectedReport.totalSessions / 15) * 100)}%</p>
-              </div>
-              <div className="w-12 h-12 rounded-2xl bg-[#e5eeff] border border-[#adc8f5] flex items-center justify-center text-[#0055c9]">
-                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                </svg>
-              </div>
-            </div>
-          </div>
-
-          {/* Sessions Breakdown Table */}
-          <div className="glass-card overflow-hidden">
-            <div className="px-6 py-4 border-b border-iuh-100 flex items-center justify-between bg-[#f8fafc]">
-              <div>
-                <h2 className="text-base font-black text-[#022448] flex items-center gap-2">
-                  <svg className="w-5 h-5 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-                  </svg>
-                  Chi Tiết Từng Buổi Học Phần ({selectedReport.sessions.length} Buổi)
-                </h2>
-                <p className="text-xs text-[#64748b] mt-0.5 font-medium">Click vào từng buổi học để xem danh sách điểm danh chi tiết và cập nhật ghi chú</p>
-              </div>
-              <span className="text-xs text-[#0055c9] font-bold bg-[#e5eeff] px-3 py-1.5 rounded-full border border-[#adc8f5]">
-                Nhấp chuột để quản lý
-              </span>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-iuh-100 bg-[#f0f4fc] text-xs font-bold text-[#022448] uppercase tracking-wider">
-                    <th className="px-6 py-3.5">Buổi #</th>
-                    <th className="px-6 py-3.5">Ngày Điểm Danh</th>
-                    <th className="px-6 py-3.5">Số SV Có Mặt</th>
-                    <th className="px-6 py-3.5">Sĩ Số Đăng Ký</th>
-                    <th className="px-6 py-3.5">Tỷ Lệ Chuyên Cần</th>
-                    <th className="px-6 py-3.5">Trạng Thái</th>
-                    <th className="px-6 py-3.5 text-right">Quản Lý Chi Tiết</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-iuh-100 text-sm font-medium">
-                  {selectedReport.sessions.map((session, idx) => (
-                    <tr
-                      key={session.sessionId}
-                      onClick={() => handleOpenSessionDetails(session.sessionId)}
-                      className="hover:bg-[#e5eeff]/50 transition-colors cursor-pointer group"
-                    >
-                      <td className="px-6 py-4 font-black text-[#022448]">Buổi {idx + 1}</td>
-                      <td className="px-6 py-4 text-[#022448] font-bold">
-                        {new Date(session.startedAt).toLocaleDateString('vi-VN', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })}
-                      </td>
-                      <td className="px-6 py-4 font-black text-[#10b981]">{session.attendedCount} SV</td>
-                      <td className="px-6 py-4 text-[#43474e]">{session.enrolledCount} SV</td>
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-3">
-                          <div className="w-32 h-2.5 bg-[#e5eeff] rounded-full overflow-hidden">
-                            <div
-                              className={`h-full rounded-full transition-all duration-500 ${
-                                session.attendancePercent >= 80
-                                  ? 'bg-[#10b981]'
-                                  : session.attendancePercent >= 60
-                                    ? 'bg-[#f59e0b]'
-                                    : 'bg-[#ba1a1a]'
-                              }`}
-                              style={{ width: `${Math.min(session.attendancePercent, 100)}%` }}
-                            />
-                          </div>
-                          <span className="text-xs font-bold text-[#022448]">{session.attendancePercent}%</span>
-                        </div>
-                      </td>
-                      <td className="px-6 py-4">
-                        <span className={session.attendancePercent >= 80 ? 'badge-verified' : 'badge-warning'}>
-                          {session.attendancePercent >= 80 ? 'ĐẠT ĐẦY ĐỦ' : 'CÓ VẮNG MẶT'}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4 text-right">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleOpenSessionDetails(session.sessionId);
-                          }}
-                          className="px-3 py-1.5 rounded-xl bg-white border border-[#adc8f5] text-[#0055c9] font-bold text-xs shadow-sm hover:bg-[#0055c9] hover:text-white transition-all inline-flex items-center gap-1.5"
-                        >
-                          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                          </svg>
-                          Chi Tiết Phiên
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
-

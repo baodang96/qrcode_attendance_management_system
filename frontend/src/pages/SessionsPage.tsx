@@ -1,10 +1,15 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { sessionService, SessionResponse, ClassGroup } from '../services/sessionService';
+import { classService } from '../services/classService';
 import { QRCodeSVG } from 'qrcode.react';
+import { NotificationModal } from '../components/NotificationModal';
 
 export default function SessionsPage() {
   const [sessions, setSessions] = useState<SessionResponse[]>([]);
   const [classGroups, setClassGroups] = useState<ClassGroup[]>([]);
+  const [semesters, setSemesters] = useState<string[]>([]);
+  const [selectedSemester, setSelectedSemester] = useState<string>('Tất cả');
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [selectedGroupId, setSelectedGroupId] = useState('');
@@ -15,27 +20,121 @@ export default function SessionsPage() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const modalRef = useRef<HTMLDivElement>(null);
 
+  // Notification Modal Popup State
+  const [modalNotification, setModalNotification] = useState<{
+    isOpen: boolean;
+    type: 'success' | 'warning' | 'error' | 'info';
+    title: string;
+    message: string;
+    subMessage?: string;
+  }>({
+    isOpen: false,
+    type: 'warning',
+    title: '',
+    message: '',
+  });
+
   useEffect(() => {
     Promise.all([
       sessionService.getSessions(),
       sessionService.getClassGroups(),
-    ]).then(([s, g]) => {
-      setSessions(s);
+      classService.getSemesters().catch(() => []),
+    ]).then(([s, g, semList]) => {
+      const checked = s.map(session => sessionService.checkAndUpdateStatus(session));
+      const sorted = [...checked].sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime());
+      setSessions(sorted);
       setClassGroups(g);
+
+      const semNamesFromApi = semList.map(item => item.name);
+      const semNamesFromGroups = g.map(item => item.semester).filter((sem): sem is string => !!sem);
+      const combinedSemesters = Array.from(new Set([...semNamesFromApi, ...semNamesFromGroups]));
+      setSemesters(combinedSemesters);
+
+      if (combinedSemesters.length > 0) {
+        setSelectedSemester(combinedSemesters[0]);
+      }
+
       if (g.length > 0) setSelectedGroupId(g[0].id);
     }).finally(() => setLoading(false));
   }, []);
+
+  const filteredClassGroupsForModal = useMemo(() => {
+    if (selectedSemester === 'Tất cả') return classGroups;
+    return classGroups.filter(g => !g.semester || g.semester === selectedSemester);
+  }, [classGroups, selectedSemester]);
+
+  useEffect(() => {
+    if (filteredClassGroupsForModal.length > 0) {
+      const exists = filteredClassGroupsForModal.some(g => g.id === selectedGroupId);
+      if (!exists) {
+        setSelectedGroupId(filteredClassGroupsForModal[0].id);
+      }
+    } else {
+      setSelectedGroupId('');
+    }
+  }, [filteredClassGroupsForModal]);
+
+  // 30-second periodic check for active sessions expiration
+  useEffect(() => {
+    const checkActiveSessionsExpiry = () => {
+      setSessions(prevSessions => {
+        let hasChanges = false;
+        const updatedSessions = prevSessions.map(session => {
+          if (session.status === 'ACTIVE' && sessionService.isExpired(session)) {
+            hasChanges = true;
+            // Optionally notify backend to close session
+            sessionService.closeSession(session.id).catch(() => {});
+            return { ...session, status: 'EXPIRED' as const, endedAt: session.qrExpiresAt };
+          }
+          return session;
+        });
+        return hasChanges ? updatedSessions : prevSessions;
+      });
+
+      if (qrModal && qrModal.status === 'ACTIVE' && sessionService.isExpired(qrModal)) {
+        setQrModal(prev => prev ? { ...prev, status: 'EXPIRED', endedAt: prev.qrExpiresAt } : null);
+      }
+    };
+
+    // Immediate check on mount
+    checkActiveSessionsExpiry();
+
+    const interval30s = setInterval(checkActiveSessionsExpiry, 30000);
+    return () => clearInterval(interval30s);
+  }, [qrModal?.id]);
 
   useEffect(() => {
     if (!qrModal || qrModal.status !== 'ACTIVE') return;
     const interval = setInterval(() => {
       setSecondsRemaining(prev => (prev <= 1 ? 15 : prev - 1));
     }, 1000);
-    return () => clearInterval(interval);
-  }, [qrModal]);
+
+    // Poll session attendance count every 3 seconds for live real-time progress update
+    const pollInterval = setInterval(() => {
+      sessionService.getSession(qrModal.id).then(updated => {
+        const formatted = sessionService.checkAndUpdateStatus(updated);
+        setQrModal(formatted);
+        setSessions(prev => prev.map(s => s.id === formatted.id ? formatted : s));
+      }).catch(() => {});
+    }, 3000);
+
+    return () => {
+      clearInterval(interval);
+      clearInterval(pollInterval);
+    };
+  }, [qrModal?.id, qrModal?.status]);
 
   const handleCreate = async () => {
-    if (!selectedGroupId) return;
+    if (!selectedGroupId || filteredClassGroupsForModal.length === 0) {
+      setModalNotification({
+        isOpen: true,
+        type: 'warning',
+        title: 'Chưa Chọn Lớp Học Phần',
+        message: 'Học kỳ đã chọn hiện chưa có lớp học phần nào để mở phiên điểm danh!',
+        subMessage: `Học kỳ "${selectedSemester}" chưa được phân công lớp học phần nào. Vui lòng chọn học kỳ khác hoặc liên hệ Quản trị viên để tạo/phân công lớp học phần.`,
+      });
+      return;
+    }
     setCreating(true);
     try {
       const session = await sessionService.createSession(selectedGroupId, duration);
@@ -44,7 +143,13 @@ export default function SessionsPage() {
       setQrModal(session);
       setSecondsRemaining(15);
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Không thể tạo phiên điểm danh');
+      setModalNotification({
+        isOpen: true,
+        type: 'error',
+        title: 'Không Thể Tạo Phiên Điểm Danh',
+        message: err.response?.data?.message || 'Có lỗi xảy ra khi tạo phiên điểm danh mới.',
+        subMessage: 'Vui lòng kiểm tra lại kết nối mạng hoặc thử lại sau ít phút.',
+      });
     } finally {
       setCreating(false);
     }
@@ -57,8 +162,20 @@ export default function SessionsPage() {
       if (qrModal?.id === id) {
         setQrModal(updated);
       }
+      setModalNotification({
+        isOpen: true,
+        type: 'info',
+        title: 'Đã Đóng Phiên Điểm Danh',
+        message: 'Phiên điểm danh đã được khóa thành công.',
+        subMessage: 'Sinh viên sẽ không thể quét mã QR này để điểm danh nữa.',
+      });
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Không thể đóng phiên điểm danh');
+      setModalNotification({
+        isOpen: true,
+        type: 'error',
+        title: 'Lỗi Đóng Phiên',
+        message: err.response?.data?.message || 'Không thể đóng phiên điểm danh.',
+      });
     }
   };
 
@@ -116,8 +233,8 @@ export default function SessionsPage() {
       </div>
 
       {/* Create Modal */}
-      {showCreate && (
-        <div className="fixed inset-0 bg-[#022448]/60 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-fade-in">
+      {showCreate && createPortal(
+        <div className="fixed inset-0 bg-[#022448]/60 backdrop-blur-sm flex items-center justify-center z-[9999] p-4 animate-fade-in">
           <div className="glass-card p-6 sm:p-8 max-w-lg w-full shadow-2xl animate-slide-up bg-white">
             <div className="flex items-center justify-between mb-6 pb-4 border-b border-iuh-100">
               <h2 className="text-xl font-black text-[#022448] flex items-center gap-2">
@@ -135,20 +252,59 @@ export default function SessionsPage() {
 
             <div className="space-y-5">
               <div>
-                <label className="block text-xs font-bold text-[#022448] uppercase tracking-wider mb-2">
-                  Chọn Lớp Học Phần
+                <label className="block text-xs font-bold text-[#022448] uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                  <svg className="w-4 h-4 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                  </svg>
+                  Chọn Học Kỳ
+                </label>
+                <select
+                  value={selectedSemester}
+                  onChange={(e) => setSelectedSemester(e.target.value)}
+                  className="input-field cursor-pointer font-bold bg-[#f0f4fc]"
+                >
+                  <option value="Tất cả">📅 Tất cả học kỳ</option>
+                  {semesters.map((sem) => (
+                    <option key={sem} value={sem} className="bg-white text-[#022448] py-2">
+                      📅 {sem}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#022448] uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                  <svg className="w-4 h-4 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+                  </svg>
+                  Chọn Lớp Học Phần ({filteredClassGroupsForModal.length} Lớp)
                 </label>
                 <select
                   value={selectedGroupId}
                   onChange={(e) => setSelectedGroupId(e.target.value)}
-                  className="input-field cursor-pointer font-bold"
+                  className={`input-field cursor-pointer font-bold ${
+                    filteredClassGroupsForModal.length === 0 ? 'border-amber-300 bg-amber-50 text-amber-900' : ''
+                  }`}
                 >
-                  {classGroups.map(g => (
-                    <option key={g.id} value={g.id} className="bg-white text-[#022448] py-2">
-                      {g.courseCode} - {g.name}
-                    </option>
-                  ))}
+                  {filteredClassGroupsForModal.length === 0 ? (
+                    <option value="" disabled>⚠️ Chưa có lớp học phần thuộc học kỳ này</option>
+                  ) : (
+                    filteredClassGroupsForModal.map(g => (
+                      <option key={g.id} value={g.id} className="bg-white text-[#022448] py-2">
+                        {g.courseCode} - {g.name} {g.semester ? `(${g.semester})` : ''}
+                      </option>
+                    ))
+                  )}
                 </select>
+
+                {filteredClassGroupsForModal.length === 0 && (
+                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 font-bold flex items-center gap-2 animate-fade-in mt-2">
+                    <svg className="w-4 h-4 text-amber-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                    </svg>
+                    <span>Học kỳ <strong>"{selectedSemester}"</strong> chưa có lớp nào. Vui lòng chọn học kỳ khác hoặc thêm lớp mới!</span>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -185,12 +341,13 @@ export default function SessionsPage() {
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* QR Projection Modal */}
-      {qrModal && (
-        <div className="fixed inset-0 bg-[#022448]/90 backdrop-blur-md flex items-center justify-center z-50 p-4 overflow-y-auto animate-fade-in">
+      {qrModal && createPortal(
+        <div className="fixed inset-0 bg-[#022448]/90 backdrop-blur-md flex items-center justify-center z-[9999] p-4 overflow-y-auto animate-fade-in">
           <div
             ref={modalRef}
             className="w-full max-w-4xl bg-white border border-iuh-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative flex flex-col justify-between my-auto text-[#022448]"
@@ -335,7 +492,8 @@ export default function SessionsPage() {
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Sessions List Table */}
@@ -411,6 +569,16 @@ export default function SessionsPage() {
           ))}
         </div>
       )}
+
+      {/* Reusable Notification Modal */}
+      <NotificationModal
+        isOpen={modalNotification.isOpen}
+        onClose={() => setModalNotification(prev => ({ ...prev, isOpen: false }))}
+        type={modalNotification.type}
+        title={modalNotification.title}
+        message={modalNotification.message}
+        subMessage={modalNotification.subMessage}
+      />
     </div>
   );
 }

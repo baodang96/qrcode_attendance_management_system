@@ -34,6 +34,9 @@ public class ClassSession {
     @Column(nullable = false)
     private SessionStatus status;
 
+    @Column(name = "updated_at")
+    private Instant updatedAt;
+
     public ClassSession() {}
 
     public ClassSession(ClassGroup classGroup, User lecturer, Instant startedAt,
@@ -44,6 +47,18 @@ public class ClassSession {
         this.qrToken = qrToken;
         this.qrExpiresAt = qrExpiresAt;
         this.status = SessionStatus.ACTIVE;
+    }
+
+    @PrePersist
+    protected void onCreate() {
+        if (this.updatedAt == null) {
+            this.updatedAt = Instant.now();
+        }
+    }
+
+    @PreUpdate
+    protected void onUpdate() {
+        this.updatedAt = Instant.now();
     }
 
     public String getId() { return id; }
@@ -69,6 +84,9 @@ public class ClassSession {
 
     public SessionStatus getStatus() { return status; }
     public void setStatus(SessionStatus status) { this.status = status; }
+
+    public Instant getUpdatedAt() { return updatedAt != null ? updatedAt : startedAt; }
+    public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
 
     /** Returns true if the session is active and the QR code has not expired. */
     public boolean isActiveAndValid() {

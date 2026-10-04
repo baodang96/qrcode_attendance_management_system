@@ -32,7 +32,7 @@ public class ReportService {
         ClassGroup classGroup = classGroupRepository.findById(classGroupId)
                 .orElseThrow(() -> new ResourceNotFoundException("Class group not found: " + classGroupId));
 
-        List<ClassSession> sessions = sessionRepository.findByClassGroupId(classGroupId);
+        List<ClassSession> sessions = sessionRepository.findByClassGroupIdOrderByStartedAtDesc(classGroupId);
         long enrolledCount = enrollmentRepository.findByClassGroupId(classGroupId).size();
 
         List<ReportResponse.SessionSummary> sessionSummaries = sessions.stream()
@@ -71,6 +71,9 @@ public class ReportService {
         report.setClassGroupName(classGroup.getName());
         report.setCourseName(classGroup.getCourse().getName());
         report.setCourseCode(classGroup.getCourse().getCode());
+        if (classGroup.getCourse().getSemester() != null) {
+            report.setSemester(classGroup.getCourse().getSemester().getName());
+        }
         report.setTotalSessions(sessions.size());
         report.setTotalEnrolled(enrolledCount);
         report.setWarningStudentCount(warningCount);

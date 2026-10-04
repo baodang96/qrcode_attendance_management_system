@@ -29,6 +29,7 @@ public class DataInitializer implements CommandLineRunner {
     private final CourseRepository courseRepository;
     private final ClassGroupRepository classGroupRepository;
     private final StudentEnrollmentRepository studentEnrollmentRepository;
+    private final com.example.attendance.repository.SemesterRepository semesterRepository;
     private final PasswordEncoder passwordEncoder;
 
     public DataInitializer(JdbcTemplate jdbcTemplate,
@@ -36,12 +37,14 @@ public class DataInitializer implements CommandLineRunner {
                            CourseRepository courseRepository,
                            ClassGroupRepository classGroupRepository,
                            StudentEnrollmentRepository studentEnrollmentRepository,
+                           com.example.attendance.repository.SemesterRepository semesterRepository,
                            PasswordEncoder passwordEncoder) {
         this.jdbcTemplate = jdbcTemplate;
         this.userRepository = userRepository;
         this.courseRepository = courseRepository;
         this.classGroupRepository = classGroupRepository;
         this.studentEnrollmentRepository = studentEnrollmentRepository;
+        this.semesterRepository = semesterRepository;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -51,6 +54,13 @@ public class DataInitializer implements CommandLineRunner {
             try {
                 jdbcTemplate.execute("ALTER TABLE student_enrollments ADD COLUMN IF NOT EXISTS exam_banned BOOLEAN DEFAULT FALSE;");
                 jdbcTemplate.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS gender VARCHAR(20) DEFAULT 'Nam';");
+                jdbcTemplate.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(50);");
+                jdbcTemplate.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS dob DATE;");
+                jdbcTemplate.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS status BOOLEAN DEFAULT TRUE;");
+                jdbcTemplate.execute("ALTER TABLE courses ADD COLUMN IF NOT EXISTS status BOOLEAN DEFAULT TRUE;");
+                jdbcTemplate.execute("ALTER TABLE courses ADD COLUMN IF NOT EXISTS total_sessions INT NOT NULL DEFAULT 15;");
+                jdbcTemplate.execute("ALTER TABLE class_groups ADD COLUMN IF NOT EXISTS status BOOLEAN DEFAULT TRUE;");
+                jdbcTemplate.execute("ALTER TABLE attendance_records ADD COLUMN IF NOT EXISTS note VARCHAR(255);");
             } catch (Exception ex) {
                 log.warn("[POSTGRES DDL] Column check note: {}", ex.getMessage());
             }
@@ -64,12 +74,17 @@ public class DataInitializer implements CommandLineRunner {
 
             log.info("[DataInitializer] Database is empty. Seeding initial data...");
 
+            // 0. Initialize Semesters
+            com.example.attendance.entity.Semester sem2 = semesterRepository.findByName("HK2-2026").orElseGet(() ->
+                    semesterRepository.save(new com.example.attendance.entity.Semester("HK2-2026", java.time.LocalDate.of(2026, 6, 1), java.time.LocalDate.of(2026, 10, 15)))
+            );
+
             // 1. Initialize Users (Admin, Lecturer, 48 Students)
             User admin = userRepository.save(new User("Admin System", "admin@attendance.com", passwordEncoder.encode("admin123"), Role.ADMIN, "Nam"));
             User lecturer = userRepository.save(new User("TS. Nguyễn Văn A", "lecturer@attendance.com", passwordEncoder.encode("lecturer123"), Role.LECTURER, "Nam"));
 
             // 2. Initialize Course & Class Groups
-            Course course1 = courseRepository.save(new Course("Lập Trình Web Nâng Cao", "DHKTPM16", "HK2 (2025-2026)"));
+            Course course1 = courseRepository.save(new Course("Lập Trình Web Nâng Cao", "DHKTPM16", sem2));
             ClassGroup classA = classGroupRepository.save(new ClassGroup(course1, "DHKTPM16A", lecturer));
             ClassGroup classB = classGroupRepository.save(new ClassGroup(course1, "DHKTPM16B", lecturer));
 

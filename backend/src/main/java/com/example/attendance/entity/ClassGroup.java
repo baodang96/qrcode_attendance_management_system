@@ -22,8 +22,14 @@ public class ClassGroup {
     @JoinColumn(name = "lecturer_id", nullable = false)
     private User lecturer;
 
+    @Column(name = "status", nullable = false)
+    private Boolean status = true;
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
+
+    @Column(name = "updated_at")
+    private Instant updatedAt;
 
     public ClassGroup() {}
 
@@ -31,6 +37,7 @@ public class ClassGroup {
         this.course = course;
         this.name = name;
         this.lecturer = lecturer;
+        this.status = true;
     }
 
     @PrePersist
@@ -38,6 +45,17 @@ public class ClassGroup {
         if (this.createdAt == null) {
             this.createdAt = Instant.now();
         }
+        if (this.updatedAt == null) {
+            this.updatedAt = Instant.now();
+        }
+        if (this.status == null) {
+            this.status = true;
+        }
+    }
+
+    @PreUpdate
+    protected void onUpdate() {
+        this.updatedAt = Instant.now();
     }
 
     public String getId() { return id; }
@@ -52,6 +70,12 @@ public class ClassGroup {
     public User getLecturer() { return lecturer; }
     public void setLecturer(User lecturer) { this.lecturer = lecturer; }
 
+    public Boolean getStatus() { return status != null ? status : true; }
+    public void setStatus(Boolean status) { this.status = status; }
+
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
+
+    public Instant getUpdatedAt() { return updatedAt != null ? updatedAt : createdAt; }
+    public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
 }
