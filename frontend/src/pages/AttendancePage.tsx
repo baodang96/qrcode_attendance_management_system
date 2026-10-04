@@ -1,19 +1,98 @@
 import { useEffect, useState } from 'react';
-import { attendanceService, AttendanceResponse } from '../services/attendanceService';
 import { useAuth } from '../contexts/AuthContext';
+import { classService, ClassGroupDto } from '../services/classService';
+import { sessionService, SessionResponse } from '../services/sessionService';
+import { attendanceService, AttendanceResponse } from '../services/attendanceService';
+
+interface StudentClassAttendanceView {
+  classGroup: ClassGroupDto;
+  sessions: SessionResponse[];
+  records: AttendanceResponse[];
+  totalSessions: number;
+  verifiedCount: number;
+  excusedCount: number;
+  unexcusedCount: number;
+  attendanceRate: number;
+  safetyBuffer: number;
+}
 
 export default function AttendancePage() {
   const { user } = useAuth();
-  const [records, setRecords] = useState<AttendanceResponse[]>([]);
+  const [classViews, setClassViews] = useState<StudentClassAttendanceView[]>([]);
+  const [selectedClassId, setSelectedClassId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (user?.role === 'STUDENT') {
-      attendanceService.getMyAttendance().then(setRecords).finally(() => setLoading(false));
+      loadData();
     } else {
       setLoading(false);
     }
   }, [user]);
+
+  const loadData = async () => {
+    setLoading(true);
+    try {
+      const [enrolledClasses, allMyRecords] = await Promise.all([
+        classService.getClassGroups(),
+        attendanceService.getMyAttendance().catch(() => []),
+      ]);
+
+      const views: StudentClassAttendanceView[] = [];
+
+      for (const cg of enrolledClasses) {
+        let sessions: SessionResponse[] = [];
+        try {
+          sessions = await sessionService.getSessionsByClassGroup(cg.id);
+        } catch (e) {
+          console.error(e);
+        }
+
+        const sessionIds = new Set(sessions.map((s) => s.id));
+        const classRecords = allMyRecords.filter((r) => sessionIds.has(r.sessionId));
+
+        const totalSessions = sessions.length;
+        const verifiedCount = classRecords.filter((r) => r.verificationStatus === 'VERIFIED').length;
+        const excusedCount = classRecords.filter((r) => r.verificationStatus === 'EXCUSED').length;
+        const unexcusedCount = Math.max(0, totalSessions - (verifiedCount + excusedCount));
+
+        const attendanceRate = totalSessions > 0 ? Math.round((verifiedCount / totalSessions) * 1000) / 10 : 100;
+        const safetyBuffer = Math.round(((Number(cg.totalSessions ?? 0) - Number(unexcusedCount)) / Number(cg.totalSessions ?? 0)) * 100);
+
+        views.push({
+          classGroup: cg,
+          sessions: sessions.sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime()),
+          records: classRecords,
+          totalSessions,
+          verifiedCount,
+          excusedCount,
+          unexcusedCount,
+          attendanceRate,
+          safetyBuffer,
+        });
+      }
+
+      setClassViews(views);
+      if (views.length > 0) {
+        setSelectedClassId(views[0].classGroup.id);
+      }
+    } catch (err) {
+      console.error('Lỗi khi tải lịch sử điểm danh:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const filteredViews = classViews.filter(
+    (v) =>
+      v.classGroup.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      v.classGroup.courseCode.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      v.classGroup.courseName.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  const selectedView = classViews.find((v) => v.classGroup.id === selectedClassId);
+  console.log("selectedView", selectedView)
 
   if (loading) {
     return (
@@ -26,11 +105,6 @@ export default function AttendancePage() {
     );
   }
 
-  const verifiedCount = records.filter(r => r.verificationStatus === 'VERIFIED').length;
-  const totalCount = records.length > 0 ? records.length : 48;
-  const rate = records.length > 0 ? Math.round((verifiedCount / totalCount) * 1000) / 10 : 96.2;
-  const buffer = Math.round((rate - 80) * 10) / 10;
-
   return (
     <div className="page-container animate-fade-in space-y-6">
       {/* Title Header */}
@@ -40,26 +114,27 @@ export default function AttendancePage() {
           Sinh Viên · Báo Cáo Cá Nhân
         </div>
         <h1 className="page-title">Lịch Sử Điểm Danh Cá Nhân</h1>
-        <p className="text-[#43474e] text-sm mt-1 font-medium">Theo dõi chuyên cần theo môn học và đối soát quy chế cấm thi</p>
+        <p className="text-[#43474e] text-sm mt-1 font-medium">
+          Chọn lớp học phần để xem chi tiết lịch sử điểm danh và các thông số chuyên cần thực tế.
+        </p>
       </div>
 
-      {/* Student ID Card Banner */}
+      {/* Student Profile Summary Banner */}
       <div className="glass-card p-6 border border-iuh-100 relative overflow-hidden bg-white shadow-card">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
-          {/* Avatar & Basic Info */}
           <div className="flex items-center gap-4">
             <div className="w-16 h-16 rounded-2xl bg-[#0055c9] flex items-center justify-center text-white text-2xl font-black shadow-lg shadow-iuh-500/20">
-              {user?.name ? user.name.charAt(0) : 'B'}
+              {user?.name ? user.name.charAt(0).toUpperCase() : 'S'}
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-xl font-black text-[#022448] font-display">{user?.name || 'Đặng Gia Bảo'}</h2>
+                <h2 className="text-xl font-black text-[#022448] font-display">{user?.name}</h2>
                 <span className="px-2.5 py-0.5 rounded-md bg-[#e5eeff] text-[#0055c9] border border-[#adc8f5] text-xs font-bold">
-                  DHKTPM18B
+                  SINH VIÊN IUH
                 </span>
               </div>
               <p className="text-xs text-[#43474e] mt-1 flex items-center gap-3 flex-wrap font-medium">
-                <span>MSSV: <strong className="text-[#022448]">22709051</strong></span>
+                <span>Email: <strong className="text-[#022448] font-mono">{user?.email}</strong></span>
                 <span>•</span>
                 <span>Khoa Công nghệ Thông tin</span>
                 <span>•</span>
@@ -68,137 +143,274 @@ export default function AttendancePage() {
             </div>
           </div>
 
-          {/* Academic Info */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 border-t md:border-t-0 md:border-l border-iuh-100 pt-4 md:pt-0 md:pl-6 text-xs">
+          <div className="grid grid-cols-2 sm:grid-cols-2 gap-5 border-t md:border-t-0 md:border-l border-iuh-100 pt-4 md:pt-0 md:pl-6 text-xs">
             <div>
               <p className="text-[#64748b] font-bold">Học kỳ xét:</p>
               <p className="text-[#022448] font-black mt-0.5">HK2 (2025 - 2026)</p>
             </div>
             <div>
-              <p className="text-[#64748b] font-bold">Khóa tuyển sinh:</p>
-              <p className="text-[#022448] font-bold mt-0.5">2022 - 2026 (K18)</p>
-            </div>
-            <div>
-              <p className="text-[#64748b] font-bold">Cập nhật lần cuối:</p>
-              <p className="text-[#065f46] font-bold mt-0.5">Hôm nay, 10:45</p>
+              <p className="text-[#64748b] font-bold">Số lớp đăng ký:</p>
+              <p className="text-[#022448] font-bold mt-0.5">{classViews.length} Lớp học phần</p>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Cumulative Attendance Indicators */}
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
-        <div className="md:col-span-6 glass-card p-6 flex flex-col justify-between space-y-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-[#64748b] uppercase tracking-wider">CHỈ SỐ TÍCH LŨY CÁ NHÂN</span>
-            <span className="badge-active font-bold">Mức An toàn / Rất tốt</span>
-          </div>
+      {classViews.length === 0 ? (
+        <div className="bg-white p-12 rounded-2xl shadow-sm border border-iuh-200 text-center text-slate-400">
+          Bạn chưa tham gia lớp học phần nào trên hệ thống.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+          {/* LEFT COLUMN: Class Selector Sidebar with Search Bar */}
+          <div className="space-y-3">
+            <div className="space-y-2">
+              <h2 className="text-xs font-bold text-slate-400 uppercase tracking-wider px-1">
+                Danh sách lớp học phần ({filteredViews.length})
+              </h2>
 
-          <div className="flex items-baseline gap-2">
-            <span className="text-5xl font-black text-[#10b981] font-display tracking-tight">{rate}%</span>
-            <span className="text-xs text-[#43474e] font-bold">Tỷ lệ chuyên cần TBC</span>
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex justify-between text-xs text-[#43474e] font-medium">
-              <span>Ngưỡng cấm thi (&lt;80.0%)</span>
-              <span className="text-[#065f46] font-bold">An toàn (+{buffer}%)</span>
+              {/* Search Bar */}
+              <div className="relative">
+                <input
+                  type="text"
+                  placeholder="Tìm mã HP, tên môn..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full text-xs font-medium pl-8 pr-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#0055c9] bg-white"
+                />
+                <svg className="w-4 h-4 text-slate-400 absolute left-2.5 top-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+              </div>
             </div>
-            <div className="w-full h-3 bg-[#e5eeff] rounded-full p-0.5 border border-[#adc8f5] relative">
-              <div
-                className="h-full bg-[#10b981] rounded-full transition-all duration-500"
-                style={{ width: `${Math.min(rate, 100)}%` }}
-              />
-              <div className="absolute top-0 bottom-0 left-[80%] w-0.5 bg-[#ba1a1a]" title="Ngưỡng cấm thi 80%" />
+
+            {/* Class Cards */}
+            <div className="bg-white rounded-2xl shadow-sm border border-iuh-200 p-2 space-y-2">
+              {filteredViews.length === 0 ? (
+                <div className="p-4 text-center text-xs text-slate-400">Không tìm thấy lớp phù hợp.</div>
+              ) : (
+                filteredViews.map((v) => {
+                  const isSelected = v.classGroup.id === selectedClassId;
+
+                  return (
+                    <button
+                      key={v.classGroup.id}
+                      onClick={() => setSelectedClassId(v.classGroup.id)}
+                      className={`w-full text-left p-3.5 rounded-xl transition-all flex flex-col gap-1.5 border ${
+                        isSelected
+                          ? 'bg-[#0055c9] text-white border-[#0055c9] shadow-md'
+                          : 'bg-white hover:bg-slate-50 text-[#022448] border-slate-200'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between w-full">
+                        <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded ${
+                          isSelected ? 'bg-white/20 text-white' : 'bg-blue-50 text-[#0055c9]'
+                        }`}>
+                          {v.classGroup.courseCode}
+                        </span>
+                        <span className={`text-[10px] font-bold ${
+                          v.safetyBuffer >= 85
+                            ? isSelected ? 'text-emerald-300' : 'text-emerald-600'
+                            : v.safetyBuffer >= 80
+                            ? isSelected ? 'text-amber-300' : 'text-amber-600'
+                            : isSelected ? 'text-rose-300' : 'text-rose-600'
+                        }`}>
+                          {v.safetyBuffer}%
+                        </span>
+                      </div>
+
+                      <h3 className={`text-xs font-black leading-tight ${isSelected ? 'text-white' : 'text-[#022448]'}`}>
+                        {v.classGroup.name}
+                      </h3>
+
+                      <p className={`text-[11px] truncate ${isSelected ? 'text-blue-100' : 'text-slate-500'}`}>
+                        {v.classGroup.courseName}
+                      </p>
+                    </button>
+                  );
+                })
+              )}
             </div>
           </div>
 
-          <div className="p-3 bg-[#d1fae5] border border-[#a7f3d0] rounded-xl text-xs text-[#065f46] flex items-center gap-2 font-medium">
-            <svg className="w-5 h-5 flex-shrink-0 text-[#10b981]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-            <span>Bạn đang cách ngưỡng cấm thi an toàn <strong>+{buffer}%</strong>. Không có môn học nào bị cảnh báo. Duy trì rất tốt!</span>
-          </div>
-        </div>
+          {/* RIGHT COLUMN: Statistics & Session History Log for Selected Class */}
+          <div className="lg:col-span-3 space-y-6">
+            {selectedView && (
+              <>
+                {/* Header Title of Selected Class */}
+                <div className="bg-[#022448] text-white p-6 rounded-2xl shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <span className="text-xs text-blue-300 font-mono font-bold">Mã HP: {selectedView.classGroup.courseCode}</span>
+                    <h2 className="text-xl font-black font-display mt-0.5">{selectedView.classGroup.name}</h2>
+                    <p className="text-xs text-slate-300 mt-1">
+                      Môn: <span className="font-bold text-white">{selectedView.classGroup.courseName}</span> · Giảng viên: <span className="font-bold text-white">{selectedView.classGroup.lecturerName}</span>
+                    </p>
+                  </div>
 
-        <div className="md:col-span-6 grid grid-cols-2 gap-4">
-          <div className="glass-card p-5 flex flex-col justify-between">
-            <span className="text-[11px] font-bold text-[#64748b] uppercase tracking-wider">TỔNG SỐ BUỔI ĐÃ DIỄN RA</span>
-            <span className="text-4xl font-black text-[#022448] font-display my-2">{records.length > 0 ? records.length : 48}</span>
-            <span className="text-xs text-[#43474e] font-medium">Buổi học học kỳ này</span>
-          </div>
+                  <div className="bg-white/10 backdrop-blur-md px-6 py-3 rounded-xl border border-white/20 text-center">
+                    <span className="text-[10px] font-bold text-slate-300 uppercase tracking-wider">Tỷ Lệ Chuyên Cần</span>
+                    <p className="text-2xl font-black text-emerald-300 mt-0.5">
+                      {selectedView.attendanceRate}%
+                    </p>
+                  </div>
+                </div>
 
-          <div className="glass-card p-5 flex flex-col justify-between">
-            <span className="text-[11px] font-bold text-[#64748b] uppercase tracking-wider">CÓ MẶT ĐÚNG GIỜ</span>
-            <span className="text-4xl font-black text-[#10b981] font-display my-2">{verifiedCount > 0 ? verifiedCount : 44}</span>
-            <span className="text-xs text-[#065f46] font-bold">Được máy chủ xác nhận</span>
-          </div>
+                {/* Real Data Stat Tiles */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  {/* Tile 1: Total Sessions */}
+                  <div className="glass-card p-5 flex flex-col justify-between">
+                    <span className="text-[11px] font-bold text-[#64748b] uppercase tracking-wider">TỔNG BUỔI ĐÃ DIỄN RA</span>
+                    <span className="text-3xl font-black text-[#022448] font-display my-2">{selectedView.totalSessions} <span className="text-xs font-normal text-slate-500">Buổi</span></span>
+                    <span className="text-[11px] text-[#43474e] font-medium">Theo lịch học phần</span>
+                  </div>
 
-          <div className="glass-card p-5 flex flex-col justify-between">
-            <span className="text-[11px] font-bold text-[#64748b] uppercase tracking-wider">VẮNG CÓ PHÉP</span>
-            <span className="text-4xl font-black text-[#f59e0b] font-display my-2">3</span>
-            <span className="text-xs text-[#b45309] font-bold">Đã đơn xin nghỉ học</span>
-          </div>
+                  {/* Tile 2: Verified Count */}
+                  <div className="glass-card p-5 flex flex-col justify-between">
+                    <span className="text-[11px] font-bold text-[#64748b] uppercase tracking-wider">CÓ MẶT ĐÚNG GIỜ</span>
+                    <span className="text-3xl font-black text-[#10b981] font-display my-2">{selectedView.verifiedCount} <span className="text-xs font-normal text-slate-500">Buổi</span></span>
+                    <span className="text-[11px] text-[#065f46] font-bold">Xác thực hợp lệ</span>
+                  </div>
 
-          <div className="glass-card p-5 flex flex-col justify-between">
-            <span className="text-[11px] font-bold text-[#64748b] uppercase tracking-wider">BỎ TIẾT / KHÔNG PHÉP</span>
-            <span className="text-4xl font-black text-[#ba1a1a] font-display my-2">1</span>
-            <span className="text-xs text-[#ba1a1a] font-bold">Nguy cơ cấm thi: 0%</span>
-          </div>
-        </div>
-      </div>
+                  {/* Tile 3: Excused Count */}
+                  <div className="glass-card p-5 flex flex-col justify-between">
+                    <span className="text-[11px] font-bold text-[#64748b] uppercase tracking-wider">VẮNG CÓ PHÉP</span>
+                    <span className="text-3xl font-black text-[#0055c9] font-display my-2">{selectedView.excusedCount} <span className="text-xs font-normal text-slate-500">Buổi</span></span>
+                    <span className="text-[11px] text-[#0055c9] font-bold">Đã nộp phép</span>
+                  </div>
 
-      {/* History Table */}
-      <div className="glass-card overflow-hidden">
-        <div className="px-6 py-4 border-b border-iuh-100 flex items-center justify-between bg-[#f8fafc]">
-          <h2 className="text-base font-black text-[#022448] flex items-center gap-2">
-            <svg className="w-5 h-5 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-            Nhật Ký Điểm Danh Chi Tiết
-          </h2>
-          <span className="text-xs text-[#43474e] font-semibold">Đồng bộ từ Cổng Smart Campus</span>
-        </div>
+                  {/* Tile 4: Unexcused Count */}
+                  <div className="glass-card p-5 flex flex-col justify-between">
+                    <span className="text-[11px] font-bold text-[#64748b] uppercase tracking-wider">VẮNG KHÔNG PHÉP</span>
+                    <span className="text-3xl font-black text-[#ba1a1a] font-display my-2">{selectedView.unexcusedCount} <span className="text-xs font-normal text-slate-500">Buổi</span></span>
+                    <span className="text-[11px] text-[#ba1a1a] font-bold">
+                      {selectedView.safetyBuffer >= 0 ? `An toàn (-${100 - selectedView.safetyBuffer}%)` : `Nguy cơ cấm thi`}
+                    </span>
+                  </div>
+                </div>
 
-        {records.length === 0 ? (
-          <div className="p-8 text-center text-[#43474e] text-sm font-medium">
-            Chưa có lượt điểm danh trực tuyến nào được ghi nhận qua ứng dụng.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-iuh-100 bg-[#f0f4fc] text-xs font-bold text-[#022448] uppercase tracking-wider">
-                  <th className="px-6 py-3.5">Thời Gian Ghi Nhận</th>
-                  <th className="px-6 py-3.5">Phiên Điểm Danh</th>
-                  <th className="px-6 py-3.5">Phương Thức Xác Thực</th>
-                  <th className="px-6 py-3.5">Trạng Thái</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-iuh-100 text-sm font-medium">
-                {records.map((record) => (
-                  <tr key={record.id} className="hover:bg-[#f0f4fc]/60 transition-colors">
-                    <td className="px-6 py-4 font-mono text-[#022448] font-bold">
-                      {record.scannedAt ? new Date(record.scannedAt).toLocaleString('vi-VN') : '—'}
-                    </td>
-                    <td className="px-6 py-4 text-[#0055c9] font-bold">
-                      Phiên #{record.sessionId.substring(0, 8)}
-                    </td>
-                    <td className="px-6 py-4 text-xs text-[#43474e]">
-                      QR Code (GPS Định vị)
-                    </td>
-                    <td className="px-6 py-4">
-                      <span className="badge-verified">
-                        {record.verificationStatus === 'VERIFIED' ? 'CÓ MẶT ĐÚNG GIỜ' : record.verificationStatus}
+                {/* Progress Bar & Exam Ban Threshold Indicator */}
+                <div className="glass-card p-5 space-y-3">
+                  <div className="flex justify-between items-center text-xs font-bold">
+                    <span className="text-[#022448]">Chỉ Số An Toàn Chuyên Cần Lớp {selectedView.classGroup.name}</span>
+                    {selectedView.safetyBuffer >= 0 ? (
+                      <span className="text-[#065f46] bg-[#d1fae5] px-3 py-1 rounded-full border border-[#a7f3d0]">
+                        ✓ An Toàn (+{selectedView.safetyBuffer}% so với ngưỡng 80%)
                       </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    ) : (
+                      <span className="text-[#ba1a1a] bg-[#ffdad6] px-3 py-1 rounded-full border border-[#ffb4ab]">
+                        🚨 Dưới Ngưỡng Cấm Thi ({selectedView.safetyBuffer}%)
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="w-full h-3 bg-[#e5eeff] rounded-full p-0.5 border border-[#adc8f5] relative">
+                    <div
+                      className={`h-full rounded-full transition-all duration-500 ${
+                        selectedView.safetyBuffer >= 85
+                          ? 'bg-[#10b981]'
+                          : selectedView.safetyBuffer >= 80
+                          ? 'bg-amber-500'
+                          : 'bg-[#ba1a1a]'
+                      }`}
+                      style={{ width: `${Math.min(selectedView.safetyBuffer, 100)}%` }}
+                    />
+                    <div className="absolute top-0 bottom-0 left-[80%] w-0.5 bg-[#ba1a1a]" title="Ngưỡng cấm thi 80%" />
+                  </div>
+                </div>
+
+                {/* Attendance Log Table */}
+                <div className="glass-card overflow-hidden">
+                  <div className="px-6 py-4 border-b border-iuh-100 flex items-center justify-between bg-[#f8fafc]">
+                    <h2 className="text-base font-black text-[#022448] flex items-center gap-2">
+                      <svg className="w-5 h-5 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                      </svg>
+                      Nhật Ký Điểm Danh Chi Tiết
+                    </h2>
+                    <span className="text-xs text-[#43474e] font-semibold">
+                      Tổng số {selectedView.sessions.length} buổi học đã diễn ra
+                    </span>
+                  </div>
+
+                  {selectedView.sessions.length === 0 ? (
+                    <div className="p-8 text-center text-[#43474e] text-sm font-medium">
+                      Chưa có buổi học nào được ghi nhận cho lớp này.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="border-b border-iuh-100 bg-[#f0f4fc] font-bold text-[#022448] uppercase tracking-wider">
+                            <th className="px-6 py-3.5">Buổi Học</th>
+                            <th className="px-6 py-3.5">Thời Gian Diễn Ra</th>
+                            <th className="px-6 py-3.5 text-center">Thời Gian Quét QR</th>
+                            <th className="px-6 py-3.5 text-center">Trạng Thái</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-iuh-100 font-medium">
+                          {selectedView.sessions.map((session, idx) => {
+                            const record = selectedView.records.find((r) => r.sessionId === session.id);
+                            const isAttended = record && record.verificationStatus === 'VERIFIED';
+                            const isExcused = record && record.verificationStatus === 'EXCUSED';
+                            const isDuplicate = record && record.verificationStatus === 'DUPLICATE';
+
+                            return (
+                              <tr key={session.id} className="hover:bg-[#f0f4fc]/60 transition-colors">
+                                <td className="px-6 py-4 font-black text-[#022448]">
+                                  Buổi {selectedView.sessions.length - idx}
+                                </td>
+                                <td className="px-6 py-4 text-[#43474e]">
+                                  {new Date(session.startedAt).toLocaleString('vi-VN', {
+                                    weekday: 'short',
+                                    day: '2-digit',
+                                    month: '2-digit',
+                                    year: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}
+                                </td>
+                                <td className="px-6 py-4 text-center font-mono text-[#022448]">
+                                  {record?.scannedAt ? (
+                                    new Date(record.scannedAt).toLocaleTimeString('vi-VN')
+                                  ) : (
+                                    <span className="text-slate-400 italic">Chưa quét</span>
+                                  )}
+                                </td>
+                                <td className="px-6 py-4 text-center">
+                                  {isAttended && (
+                                    <span className="px-3 py-1 rounded-lg font-bold bg-[#d1fae5] text-[#065f46] border border-[#a7f3d0]">
+                                      ✓ CÓ MẶT ĐÚNG GIỜ
+                                    </span>
+                                  )}
+                                  {isExcused && (
+                                    <span className="px-3 py-1 rounded-lg font-bold bg-blue-50 text-[#0055c9] border border-blue-200">
+                                      VẮNG CÓ PHÉP
+                                    </span>
+                                  )}
+                                  {isDuplicate && (
+                                    <span className="px-3 py-1 rounded-lg font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                                      NGHI VẤN QUÉT TRÙNG
+                                    </span>
+                                  )}
+                                  {!record && (
+                                    <span className="px-3 py-1 rounded-lg font-bold bg-[#ffdad6] text-[#ba1a1a] border border-[#ffb4ab]">
+                                      ✕ VẮNG KHÔNG PHÉP
+                                    </span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

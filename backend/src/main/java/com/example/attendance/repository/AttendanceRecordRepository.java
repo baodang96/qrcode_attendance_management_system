@@ -12,9 +12,11 @@ import java.util.Optional;
 @Repository
 public interface AttendanceRecordRepository extends JpaRepository<AttendanceRecord, String> {
     List<AttendanceRecord> findBySessionId(String sessionId);
+    List<AttendanceRecord> findBySessionIdOrderByScannedAtDesc(String sessionId);
     Optional<AttendanceRecord> findBySessionIdAndStudentId(String sessionId, String studentId);
     boolean existsBySessionIdAndStudentId(String sessionId, String studentId);
     List<AttendanceRecord> findByStudentId(String studentId);
+    List<AttendanceRecord> findByStudentIdOrderByScannedAtDesc(String studentId);
 
     @Query("SELECT COUNT(a) FROM AttendanceRecord a WHERE a.session.id = :sessionId AND a.verificationStatus = 'VERIFIED'")
     long countVerifiedBySessionId(@Param("sessionId") String sessionId);

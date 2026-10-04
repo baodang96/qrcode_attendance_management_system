@@ -26,7 +26,10 @@ export default function SessionDetailPage() {
       attendanceService.getSessionAttendance(sessionId),
     ])
       .then(([sessionData, attendanceData]) => {
-        if (sessionData) setSession(sessionData);
+        if (sessionData) {
+          const checkedSession = sessionService.checkAndUpdateStatus(sessionData);
+          setSession(checkedSession);
+        }
         setAttendanceList(attendanceData);
 
         const notesMap: Record<string, string> = {};
@@ -40,6 +43,27 @@ export default function SessionDetailPage() {
       })
       .finally(() => setLoading(false));
   }, [sessionId]);
+
+  // 30-second periodic check for active session expiration
+  useEffect(() => {
+    if (!session || session.status !== 'ACTIVE') return;
+
+    const checkExpiry30s = () => {
+      if (sessionService.isExpired(session)) {
+        const expiredSession = { ...session, status: 'EXPIRED' as const, endedAt: session.qrExpiresAt };
+        setSession(expiredSession);
+        if (sessionId) {
+          sessionService.getSession(sessionId).then((latest) => {
+            setSession(sessionService.checkAndUpdateStatus(latest));
+          }).catch(() => {});
+        }
+      }
+    };
+
+    checkExpiry30s();
+    const interval30s = setInterval(checkExpiry30s, 30000);
+    return () => clearInterval(interval30s);
+  }, [session?.id, session?.status, session?.qrExpiresAt]);
 
   const handleUpdateStudent = async (studentId: string, newStatus: string, currentNote?: string) => {
     if (!sessionId) return;
@@ -302,13 +326,16 @@ export default function SessionDetailPage() {
                           className={`text-xs font-bold px-3 py-1.5 rounded-xl border focus:outline-none transition-all cursor-pointer ${
                             item.verificationStatus === 'VERIFIED'
                               ? 'bg-[#d1fae5] text-[#065f46] border-[#a7f3d0]'
-                              : item.verificationStatus === 'REJECTED'
-                                ? 'bg-[#ffdad6] text-[#ba1a1a] border-[#ffb4ab]'
-                                : 'bg-[#fef3c7] text-[#92400e] border-[#fde68a]'
+                              : item.verificationStatus === 'EXCUSED'
+                                ? 'bg-blue-50 text-[#0055c9] border-blue-200'
+                                : item.verificationStatus === 'REJECTED'
+                                  ? 'bg-[#ffdad6] text-[#ba1a1a] border-[#ffb4ab]'
+                                  : 'bg-[#fef3c7] text-[#92400e] border-[#fde68a]'
                           }`}
                         >
                           <option value="VERIFIED">CÓ MẶT (VERIFIED)</option>
-                          <option value="REJECTED">VẮNG MẶT (REJECTED)</option>
+                          <option value="EXCUSED">VẮNG CÓ PHÉP (EXCUSED)</option>
+                          <option value="REJECTED">VẮNG KHÔNG PHÉP (REJECTED)</option>
                           <option value="DUPLICATE">NGHI VẤN (DUPLICATE)</option>
                         </select>
                       </td>

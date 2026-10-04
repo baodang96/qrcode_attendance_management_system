@@ -14,6 +14,8 @@ import ProfilePage from './pages/ProfilePage';
 import ImportReviewPage from './pages/ImportReviewPage';
 import ClassStudentsPage from './pages/ClassStudentsPage';
 import ClassManagementPage from './pages/ClassManagementPage';
+import ScoreManagementPage from './pages/ScoreManagementPage';
+import StudentScorePage from './pages/StudentScorePage';
 
 function AppRoutes() {
   const { isAuthenticated, isLoading } = useAuth();
@@ -42,13 +44,23 @@ function AppRoutes() {
         </ProtectedRoute>
       } />
       <Route path="/import-review" element={
-        <ProtectedRoute allowedRoles={['LECTURER', 'ADMIN']}>
+        <ProtectedRoute allowedRoles={['ADMIN']}>
           <Layout><ImportReviewPage /></Layout>
         </ProtectedRoute>
       } />
       <Route path="/classes/:classGroupId/students" element={
         <ProtectedRoute allowedRoles={['LECTURER', 'ADMIN']}>
           <Layout><ClassStudentsPage /></Layout>
+        </ProtectedRoute>
+      } />
+      <Route path="/classes/:classGroupId/scores" element={
+        <ProtectedRoute allowedRoles={['LECTURER', 'ADMIN']}>
+          <Layout><ScoreManagementPage /></Layout>
+        </ProtectedRoute>
+      } />
+      <Route path="/scores" element={
+        <ProtectedRoute allowedRoles={['STUDENT']}>
+          <Layout><StudentScorePage /></Layout>
         </ProtectedRoute>
       } />
       <Route path="/profile" element={
@@ -82,7 +94,7 @@ function AppRoutes() {
         </ProtectedRoute>
       } />
       <Route path="/users" element={
-        <ProtectedRoute allowedRoles={['ADMIN']}>
+        <ProtectedRoute allowedRoles={['ADMIN', 'LECTURER']}>
           <Layout><UsersPage /></Layout>
         </ProtectedRoute>
       } />

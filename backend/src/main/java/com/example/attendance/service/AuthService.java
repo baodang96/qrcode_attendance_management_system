@@ -32,6 +32,10 @@ public class AuthService {
             throw new BadCredentialsException("Invalid email or password");
         }
 
+        if (Boolean.FALSE.equals(user.getStatus())) {
+            throw new org.springframework.security.authentication.DisabledException("Tài khoản đã bị vô hiệu hoá, vui lòng liên hệ phòng giáo vụ để biết thêm thông tin");
+        }
+
         String token = jwtTokenProvider.generateToken(user.getId(), user.getEmail(), user.getRole().name());
 
         return new LoginResponse(token, user.getId(), user.getName(), user.getEmail(), user.getRole().name(), user.getGender());

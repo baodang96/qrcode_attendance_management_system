@@ -183,12 +183,14 @@ export function generateMock48Students() {
   const ten = ['An', 'Bình', 'Cường', 'Đức', 'Em', 'Phúc', 'Giang', 'Hùng', 'Yến', 'Khoa', 'Lâm', 'Nam', 'Oanh', 'Phong', 'Quân', 'Sơn', 'Tú', 'Uyên', 'Vinh', 'Xuân'];
 
   const students = [];
+  const totalSessions = 5;
   for (let i = 1; i <= 48; i++) {
     const name = `${ho[i % ho.length]} ${dem[i % dem.length]} ${ten[i % ten.length]}`;
     const studentId = `2025${i.toString().padStart(4, '0')}`;
     const email = `student${i}@attendance.com`;
     const examBanned = i === 3 || i === 15 || i === 28;
     const gender = i % 2 === 0 ? 'Nữ' : 'Nam';
+    const attendedCount = examBanned ? (i % 3 + 1) : (4 + (i % 2));
     students.push({
       id: `st-${i}`,
       studentId: studentId,
@@ -197,6 +199,8 @@ export function generateMock48Students() {
       gender: gender,
       examBanned: examBanned,
       enrolledAt: '2026-01-15',
+      attendedCount: attendedCount,
+      totalSessions: totalSessions,
     });
   }
   return students;

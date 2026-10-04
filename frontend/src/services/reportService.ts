@@ -13,6 +13,7 @@ export interface ReportResponse {
   classGroupName: string;
   courseName: string;
   courseCode: string;
+  semester?: string;
   totalSessions: number;
   totalEnrolled: number;
   warningStudentCount: number;

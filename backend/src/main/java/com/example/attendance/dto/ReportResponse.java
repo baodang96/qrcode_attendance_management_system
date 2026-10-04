@@ -7,6 +7,7 @@ public class ReportResponse {
     private String classGroupName;
     private String courseName;
     private String courseCode;
+    private String semester;
     private long totalSessions;
     private long totalEnrolled;
     private long warningStudentCount;
@@ -26,6 +27,9 @@ public class ReportResponse {
 
     public String getCourseCode() { return courseCode; }
     public void setCourseCode(String courseCode) { this.courseCode = courseCode; }
+
+    public String getSemester() { return semester; }
+    public void setSemester(String semester) { this.semester = semester; }
 
     public long getTotalSessions() { return totalSessions; }
     public void setTotalSessions(long totalSessions) { this.totalSessions = totalSessions; }

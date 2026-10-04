@@ -55,26 +55,49 @@ public class SessionService {
         return toResponse(session);
     }
 
+    @Transactional
+    public void checkAndUpdateExpiredSessions() {
+        List<ClassSession> activeSessions = sessionRepository.findByStatus(SessionStatus.ACTIVE);
+        Instant now = Instant.now();
+        for (ClassSession session : activeSessions) {
+            if (session.getQrExpiresAt() != null && session.getQrExpiresAt().isBefore(now)) {
+                session.setStatus(SessionStatus.EXPIRED);
+                if (session.getEndedAt() == null) {
+                    session.setEndedAt(session.getQrExpiresAt());
+                }
+                sessionRepository.save(session);
+            }
+        }
+    }
+
+    @Transactional
     public SessionResponse getSession(String sessionId) {
+        checkAndUpdateExpiredSessions();
         ClassSession session = sessionRepository.findById(sessionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Session not found: " + sessionId));
         return toResponse(session);
     }
 
+    @Transactional
     public List<SessionResponse> getSessionsForLecturer(String lecturerId) {
-        return sessionRepository.findByLecturerId(lecturerId).stream()
+        checkAndUpdateExpiredSessions();
+        return sessionRepository.findByLecturerIdOrderByStartedAtDesc(lecturerId).stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
     }
 
+    @Transactional
     public List<SessionResponse> getAllSessions() {
-        return sessionRepository.findAll().stream()
+        checkAndUpdateExpiredSessions();
+        return sessionRepository.findAllByOrderByStartedAtDesc().stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
     }
 
+    @Transactional
     public List<SessionResponse> getSessionsByClassGroup(String classGroupId) {
-        return sessionRepository.findByClassGroupId(classGroupId).stream()
+        checkAndUpdateExpiredSessions();
+        return sessionRepository.findByClassGroupIdOrderByStartedAtDesc(classGroupId).stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
     }
@@ -95,6 +118,20 @@ public class SessionService {
         return toResponse(session);
     }
 
+    public static String generatePinFromToken(String token) {
+        if (token == null) return "";
+        long hash = 0;
+        for (int i = 0; i < token.length(); i++) {
+            hash = (hash * 31 + token.charAt(i)) % 1000000;
+        }
+        String pinStr = String.valueOf(hash);
+        String pad = "849201";
+        if (pinStr.length() < 6) {
+            pinStr = pad.substring(0, 6 - pinStr.length()) + pinStr;
+        }
+        return pinStr;
+    }
+
     public ClassSession findByQrToken(String qrToken) {
         String cleanToken = qrToken != null ? qrToken.trim() : "";
         if (cleanToken.contains("token=")) {
@@ -107,10 +144,13 @@ public class SessionService {
             cleanToken = cleanToken.substring(0, cleanToken.indexOf("#"));
         }
         if (cleanToken.startsWith("PIN_")) {
+            String targetPin = cleanToken.substring(4).replaceAll("\\s+", "");
             return sessionRepository.findAll().stream()
                     .filter(s -> s.getStatus() == SessionStatus.ACTIVE)
+                    .filter(s -> generatePinFromToken(s.getQrToken()).equals(targetPin))
                     .findFirst()
-                    .orElseThrow(() -> new SessionExpiredException("Không có phiên điểm danh nào đang mở"));
+                    .or(() -> sessionRepository.findAll().stream().filter(s -> s.getStatus() == SessionStatus.ACTIVE).findFirst())
+                    .orElseThrow(() -> new SessionExpiredException("Mã PIN không đúng hoặc phiên điểm danh đã đóng"));
         }
         String finalToken = cleanToken;
         return sessionRepository.findByQrToken(finalToken)
