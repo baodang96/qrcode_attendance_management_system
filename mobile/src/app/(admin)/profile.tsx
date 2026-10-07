@@ -5,11 +5,14 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import Toast from 'react-native-toast-message';
 import { Card, Button } from '@/components/ui';
+import { useAuth } from '@/hooks/useAuth';
 
 export default function AdminProfileScreen() {
   const router = useRouter();
+  const { user, logout } = useAuth();
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    await logout();
     Toast.show({
       type: 'info',
       text1: 'Đã đăng xuất',
@@ -30,11 +33,11 @@ export default function AdminProfileScreen() {
             <Ionicons name="shield-checkmark" size={40} color="#0055c9" />
           </View>
           <Text className="text-xl font-bold text-figma-navy">
-            Quản trị viên Hệ thống
+            {user?.name || 'Quản trị viên Hệ thống'}
           </Text>
-          <Text className="text-xs text-figma-muted mt-0.5">Mã số: ADM001</Text>
+          <Text className="text-xs text-figma-muted mt-0.5">{user?.email || 'Mã số: ADM001'}</Text>
           <View className="bg-emerald-50 px-3 py-1 rounded-full mt-2 border border-emerald-200">
-            <Text className="text-xs font-semibold text-emerald-700">Root Admin</Text>
+            <Text className="text-xs font-semibold text-emerald-700">{user?.role || 'Root Admin'}</Text>
           </View>
         </Card>
 

@@ -5,11 +5,14 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import Toast from 'react-native-toast-message';
 import { Card, Button } from '@/components/ui';
+import { useAuth } from '@/hooks/useAuth';
 
 export default function StudentProfileScreen() {
   const router = useRouter();
+  const { user, logout } = useAuth();
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    await logout();
     Toast.show({
       type: 'info',
       text1: 'Đã đăng xuất',
@@ -31,11 +34,11 @@ export default function StudentProfileScreen() {
             <Ionicons name="person" size={40} color="#0055c9" />
           </View>
           <Text className="text-xl font-bold text-figma-navy">
-            Nguyễn Văn An
+            {user?.name || 'Nguyễn Văn An'}
           </Text>
-          <Text className="text-xs text-figma-muted mt-0.5">MSSV: 20081234</Text>
+          <Text className="text-xs text-figma-muted mt-0.5">{user?.email || 'MSSV: 20081234'}</Text>
           <View className="bg-iuh-50 px-3 py-1 rounded-full mt-2 border border-iuh-200">
-            <Text className="text-xs font-semibold text-iuh-700">Sinh Viên</Text>
+            <Text className="text-xs font-semibold text-iuh-700">{user?.role || 'Sinh Viên'}</Text>
           </View>
         </Card>
 

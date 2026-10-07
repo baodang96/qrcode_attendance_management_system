@@ -12,13 +12,16 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { Button, Input, Card } from '@/components/ui';
+import { useLoginMutation } from '@/hooks/mutations/useLoginMutation';
+import { useAuthStore } from '@/stores/authStore';
 
 export default function LoginScreen() {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
+
+  const loginMutation = useLoginMutation();
 
   const validate = () => {
     const newErrors: { email?: string; password?: string } = {};
@@ -36,25 +39,31 @@ export default function LoginScreen() {
 
   const handleLogin = async () => {
     if (!validate()) return;
-    setLoading(true);
 
-    // Mock for Phase 1 UI test: show toast and allow entry
-    setTimeout(() => {
-      setLoading(false);
-      Toast.show({
-        type: 'success',
-        text1: 'Đăng nhập thành công',
-        text2: `Chào mừng ${email}!`,
-      });
-      // Route based on email pattern or default to student
-      if (email.includes('admin')) {
+    try {
+      const response = await loginMutation.mutateAsync({ email: email.trim(), password });
+      // Redirect based on returned role
+      if (response.role === 'ADMIN') {
         router.replace('/(admin)' as any);
-      } else if (email.includes('gv') || email.includes('lecturer')) {
+      } else if (response.role === 'LECTURER') {
         router.replace('/(lecturer)' as any);
       } else {
         router.replace('/(student)' as any);
       }
-    }, 800);
+    } catch (error) {
+      // Login mutation onError already shows toast notification
+    }
+  };
+
+  // Demo shortcut for fast testing without active backend running
+  const handleQuickDemoLogin = (role: 'STUDENT' | 'LECTURER' | 'ADMIN') => {
+    const demoUsers = {
+      STUDENT: { email: 'student@attendance.com', name: 'Nguyễn Văn An' },
+      LECTURER: { email: 'lecturer@attendance.com', name: 'ThS. Nguyễn Văn Giảng' },
+      ADMIN: { email: 'admin@attendance.com', name: 'Quản trị viên Hệ thống' },
+    };
+    setEmail(demoUsers[role].email);
+    setPassword('123456');
   };
 
   return (
@@ -89,7 +98,7 @@ export default function LoginScreen() {
           </View>
 
           {/* Form */}
-          <Card variant="elevated" className="p-6 mb-6">
+          <Card variant="elevated" className="p-6 mb-4">
             <Input
               label="Email hoặc Mã số"
               placeholder="VD: 20012345@iuh.edu.vn"
@@ -119,14 +128,44 @@ export default function LoginScreen() {
               title="Đăng nhập"
               variant="primary"
               size="lg"
-              loading={loading}
+              loading={loginMutation.isPending}
               onPress={handleLogin}
               fullWidth
               className="mt-2"
             />
           </Card>
 
-          {/* Help note */}
+          {/* Quick Fill For Testing */}
+          <View className="bg-white/70 p-3 rounded-2xl border border-gray-200 mb-6">
+            <Text className="text-xs font-semibold text-figma-muted mb-2 text-center">
+              Điền nhanh tài khoản thử nghiệm:
+            </Text>
+            <View className="flex-row justify-between space-x-1">
+              <Button
+                title="SV mẫu"
+                variant="ghost"
+                size="sm"
+                className="flex-1 py-1"
+                onPress={() => handleQuickDemoLogin('STUDENT')}
+              />
+              <Button
+                title="GV mẫu"
+                variant="ghost"
+                size="sm"
+                className="flex-1 py-1"
+                onPress={() => handleQuickDemoLogin('LECTURER')}
+              />
+              <Button
+                title="Admin mẫu"
+                variant="ghost"
+                size="sm"
+                className="flex-1 py-1"
+                onPress={() => handleQuickDemoLogin('ADMIN')}
+              />
+            </View>
+          </View>
+
+          {/* Footer note */}
           <View className="items-center mt-auto">
             <Text className="text-xs text-figma-muted text-center">
               Cổng thông tin điểm danh điện tử IUH Smart Campus

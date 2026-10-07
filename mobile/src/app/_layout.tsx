@@ -7,6 +7,7 @@ import Toast from 'react-native-toast-message';
 import * as SplashScreen from 'expo-splash-screen';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { toastConfig } from '@/utils/toastConfig';
+import { useAuthStore } from '@/stores/authStore';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -20,10 +21,15 @@ const queryClient = new QueryClient({
 });
 
 export default function RootLayout() {
+  const hydrate = useAuthStore((state) => state.hydrate);
+  const isLoading = useAuthStore((state) => state.isLoading);
+
   useEffect(() => {
-    // Hide splash screen once root is mounted
-    SplashScreen.hideAsync().catch(() => {});
-  }, []);
+    // Hydrate saved JWT and user credentials from secure storage
+    hydrate().finally(() => {
+      SplashScreen.hideAsync().catch(() => {});
+    });
+  }, [hydrate]);
 
   return (
     <SafeAreaProvider>

@@ -1,11 +1,34 @@
-import React from 'react';
-import { View, Text, Image } from 'react-native';
+import React, { useEffect } from 'react';
+import { View, Text, ActivityIndicator } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '@/components/ui';
+import { useAuth } from '@/hooks/useAuth';
 
 export default function IndexScreen() {
   const router = useRouter();
+  const { user, isAuthenticated, isLoading } = useAuth();
+
+  useEffect(() => {
+    if (!isLoading && isAuthenticated && user) {
+      if (user.role === 'ADMIN') {
+        router.replace('/(admin)' as any);
+      } else if (user.role === 'LECTURER') {
+        router.replace('/(lecturer)' as any);
+      } else {
+        router.replace('/(student)' as any);
+      }
+    }
+  }, [isLoading, isAuthenticated, user, router]);
+
+  if (isLoading) {
+    return (
+      <SafeAreaView className="flex-1 bg-white items-center justify-center">
+        <ActivityIndicator size="large" color="#0055c9" />
+        <Text className="text-sm text-figma-muted mt-3">Đang khởi tạo IUH Campus...</Text>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView className="flex-1 bg-white items-center justify-between p-6">
@@ -31,7 +54,7 @@ export default function IndexScreen() {
         />
         <View className="mt-4 pt-4 border-t border-gray-100">
           <Text className="text-xs text-center text-gray-400 mb-3">
-            Điều hướng nhanh cho kiểm thử giao diện Phase 1:
+            Điều hướng nhanh cho kiểm thử giao diện:
           </Text>
           <View className="flex-row justify-between space-x-2">
             <Button
