@@ -1,63 +1,37 @@
 import React, { useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { Card, Badge, SearchBar, Button } from '@/components/ui';
-
-interface ClassGroup {
-  id: string;
-  name: string;
-  code: string;
-  courseName: string;
-  studentCount: number;
-  semester: string;
-}
-
-const MOCK_CLASSES: ClassGroup[] = [
-  {
-    id: 'cg1',
-    name: 'DHKTPM16A',
-    code: '420300305101',
-    courseName: 'Lập trình di động nâng cao',
-    studentCount: 45,
-    semester: 'HK1 (2026-2027)',
-  },
-  {
-    id: 'cg2',
-    name: 'DHCNTT17B',
-    code: '420300308202',
-    courseName: 'Kiến trúc phần mềm',
-    studentCount: 50,
-    semester: 'HK1 (2026-2027)',
-  },
-  {
-    id: 'cg3',
-    name: 'DHKTPM16B',
-    code: '420300305102',
-    courseName: 'Lập trình di động nâng cao',
-    studentCount: 45,
-    semester: 'HK1 (2026-2027)',
-  },
-  {
-    id: 'cg4',
-    name: 'DHHTTT16A',
-    code: '420300309101',
-    courseName: 'Hệ quản trị CSDL nâng cao',
-    studentCount: 42,
-    semester: 'HK1 (2026-2027)',
-  },
-];
+import { Card, Badge, SearchBar, Button, EmptyState, Skeleton } from '@/components/ui';
+import { useClassGroupsQuery } from '@/hooks/queries/useClassGroupsQuery';
 
 export default function LecturerClassesScreen() {
   const router = useRouter();
   const [search, setSearch] = useState('');
+  const [selectedSemester, setSelectedSemester] = useState<string>('Tất cả');
 
-  const filtered = MOCK_CLASSES.filter(
-    (c) =>
-      c.name.toLowerCase().includes(search.toLowerCase()) ||
-      c.courseName.toLowerCase().includes(search.toLowerCase())
+  const { data: classGroups, isLoading, refetch, isRefetching } = useClassGroupsQuery();
+
+  // Extract semesters
+  const semesters = Array.from(
+    new Set((classGroups || []).map((cg) => cg.semester).filter((s): s is string => !!s))
   );
+
+  const filtered = (classGroups || []).filter((item) => {
+    const matchesSearch =
+      item.name.toLowerCase().includes(search.toLowerCase()) ||
+      item.courseName.toLowerCase().includes(search.toLowerCase()) ||
+      item.courseCode.toLowerCase().includes(search.toLowerCase());
+
+    if (!matchesSearch) return false;
+
+    if (selectedSemester !== 'Tất cả' && item.semester !== selectedSemester) {
+      return false;
+    }
+
+    return true;
+  });
 
   return (
     <SafeAreaView className="flex-1 bg-iuh-50" edges={['top']}>
@@ -66,54 +40,122 @@ export default function LecturerClassesScreen() {
           Lớp học phần
         </Text>
         <Text className="text-xs text-figma-muted mb-4">
-          Quản lý danh sách sinh viên và bảng điểm chuyên cần
+          Quản lý danh sách sinh viên và bảng điểm chuyên cần lớp
         </Text>
+
         <SearchBar
           value={search}
           onChangeText={setSearch}
           placeholder="Tìm tên lớp hoặc môn học..."
+          className="mb-2.5"
         />
+
+        {/* Semester pills */}
+        {semesters.length > 0 && (
+          <View className="flex-row space-x-1.5">
+            {['Tất cả', ...semesters].map((sem) => (
+              <TouchableOpacity
+                key={sem}
+                onPress={() => setSelectedSemester(sem)}
+                className={`px-3 py-1.5 rounded-full mr-1.5 border ${
+                  selectedSemester === sem
+                    ? 'bg-iuh-500 border-iuh-500'
+                    : 'bg-white border-gray-200'
+                }`}
+              >
+                <Text
+                  className={`text-xs font-semibold ${
+                    selectedSemester === sem ? 'text-white' : 'text-figma-subtext'
+                  }`}
+                >
+                  {sem}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
       </View>
 
-      <FlatList
-        data={filtered}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}
-        renderItem={({ item }) => (
-          <Card className="mb-3.5 p-4">
-            <View className="flex-row items-start justify-between mb-2">
-              <View className="flex-1 mr-2">
-                <Text className="text-base font-bold text-figma-navy">
-                  {item.name} - {item.courseName}
-                </Text>
-                <Text className="text-xs text-figma-muted mt-0.5">
-                  Mã lớp: {item.code} • {item.semester}
-                </Text>
+      {isLoading ? (
+        <View className="px-5 space-y-3">
+          <Skeleton height={120} borderRadius={16} className="mb-3" />
+          <Skeleton height={120} borderRadius={16} className="mb-3" />
+        </View>
+      ) : (
+        <FlatList
+          data={filtered}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefetching}
+              onRefresh={refetch}
+              colors={['#0055c9']}
+            />
+          }
+          ListEmptyComponent={
+            <EmptyState
+              title="Không tìm thấy lớp học phần"
+              description="Chưa có dữ liệu lớp học phù hợp với từ khóa tìm kiếm."
+            />
+          }
+          renderItem={({ item }) => (
+            <Card className="mb-3.5 p-4">
+              <View className="flex-row items-start justify-between mb-2">
+                <View className="flex-1 mr-2">
+                  <Text className="text-base font-bold text-figma-navy">
+                    {item.name} - {item.courseName}
+                  </Text>
+                  <Text className="text-xs text-figma-muted mt-0.5">
+                    Mã HP: {item.courseCode} • {item.semester || 'HK1 (2026-2027)'}
+                  </Text>
+                </View>
+                <Badge
+                  label={item.examBanned ? 'Có SV cấm thi' : 'Bình thường'}
+                  variant={item.examBanned ? 'absent' : 'info'}
+                  size="sm"
+                />
               </View>
-              <Badge label={`${item.studentCount} SV`} variant="info" size="sm" />
-            </View>
 
-            <View className="flex-row space-x-2 mt-3 pt-3 border-t border-gray-100">
-              <Button
-                title="Sinh viên"
-                variant="outline"
-                size="sm"
-                className="flex-1 mr-1"
-                icon={<Ionicons name="people" size={14} color="#0055c9" />}
-                onPress={() => router.push(`/(lecturer)/classes/${item.id}/students` as any)}
-              />
-              <Button
-                title="Điểm số"
-                variant="primary"
-                size="sm"
-                className="flex-1 ml-1"
-                icon={<Ionicons name="bar-chart" size={14} color="#ffffff" />}
-                onPress={() => router.push(`/(lecturer)/classes/${item.id}/scores` as any)}
-              />
-            </View>
-          </Card>
-        )}
-      />
+              <View className="flex-row items-center py-2 border-t border-gray-100 justify-between">
+                <View className="flex-row items-center">
+                  <Ionicons name="people-outline" size={14} color="#64748b" />
+                  <Text className="text-xs text-figma-muted ml-1">Sĩ số: 45 SV</Text>
+                </View>
+                <View className="flex-row items-center">
+                  <Ionicons name="calendar-outline" size={14} color="#64748b" />
+                  <Text className="text-xs text-figma-muted ml-1">
+                    Tổng số tiết: {item.totalSessions || 15} buổi
+                  </Text>
+                </View>
+              </View>
+
+              <View className="flex-row space-x-2 mt-2 pt-2 border-t border-gray-100">
+                <Button
+                  title="DS Sinh viên"
+                  variant="outline"
+                  size="sm"
+                  className="flex-1 mr-1"
+                  icon={<Ionicons name="people" size={14} color="#0055c9" />}
+                  onPress={() =>
+                    router.push(`/(lecturer)/classes/${item.id}/students` as any)
+                  }
+                />
+                <Button
+                  title="Điểm chuyên cần"
+                  variant="primary"
+                  size="sm"
+                  className="flex-1 ml-1"
+                  icon={<Ionicons name="bar-chart" size={14} color="#ffffff" />}
+                  onPress={() =>
+                    router.push(`/(lecturer)/classes/${item.id}/scores` as any)
+                  }
+                />
+              </View>
+            </Card>
+          )}
+        />
+      )}
     </SafeAreaView>
   );
 }

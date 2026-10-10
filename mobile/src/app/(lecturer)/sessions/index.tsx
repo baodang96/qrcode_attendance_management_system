@@ -1,100 +1,93 @@
-import React, { useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, RefreshControl } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, Text, FlatList, TouchableOpacity, RefreshControl, Dimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import QRCode from 'react-native-qrcode-svg';
-import Toast from 'react-native-toast-message';
-import { Card, Badge, Button, Modal, Input, EmptyState } from '@/components/ui';
+import { Card, Badge, Button, Modal, EmptyState, Skeleton } from '@/components/ui';
+import { useSessionsQuery } from '@/hooks/queries/useSessionsQuery';
+import { useClassGroupsQuery } from '@/hooks/queries/useClassGroupsQuery';
+import { useCreateSessionMutation } from '@/hooks/mutations/useCreateSessionMutation';
+import { useCloseSessionMutation } from '@/hooks/mutations/useCloseSessionMutation';
+import { SessionResponse } from '@/types';
 
-interface SessionItem {
-  id: string;
-  className: string;
-  sessionTitle: string;
-  createdAt: string;
-  pinCode: string;
-  status: 'ACTIVE' | 'CLOSED';
-  attendeeCount: number;
-  totalStudents: number;
-}
-
-const MOCK_SESSIONS: SessionItem[] = [
-  {
-    id: 's1',
-    className: 'DHKTPM16A - Lập trình di động',
-    sessionTitle: 'Buổi 5 - Expo Router & Mobile UI',
-    createdAt: '07/10/2026 07:30',
-    pinCode: '839201',
-    status: 'ACTIVE',
-    attendeeCount: 42,
-    totalStudents: 45,
-  },
-  {
-    id: 's2',
-    className: 'DHCNTT17B - Kiến trúc phần mềm',
-    sessionTitle: 'Buổi 4 - Domain Driven Design',
-    createdAt: '05/10/2026 09:30',
-    pinCode: '592810',
-    status: 'CLOSED',
-    attendeeCount: 48,
-    totalStudents: 50,
-  },
-  {
-    id: 's3',
-    className: 'DHKTPM16B - Lập trình di động',
-    sessionTitle: 'Buổi 4 - State Management Zustand',
-    createdAt: '03/10/2026 13:00',
-    pinCode: '104928',
-    status: 'CLOSED',
-    attendeeCount: 44,
-    totalStudents: 45,
-  },
-];
+const QR_SIZE = Math.min(260, Dimensions.get('window').width - 120);
 
 export default function LecturerSessionsScreen() {
   const router = useRouter();
-  const [sessions, setSessions] = useState(MOCK_SESSIONS);
-  const [refreshing, setRefreshing] = useState(false);
-  const [qrModalSession, setQrModalSession] = useState<SessionItem | null>(null);
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'CLOSED'>('ALL');
+  const [qrModalSession, setQrModalSession] = useState<SessionResponse | null>(null);
   const [createModalVisible, setCreateModalVisible] = useState(false);
-  const [newTitle, setNewTitle] = useState('');
-  const [newClass, setNewClass] = useState('DHKTPM16A - Lập trình di động');
+  const [selectedClassId, setSelectedClassId] = useState<string>('');
+  const [selectedDuration, setSelectedDuration] = useState<number>(10);
+  const [secondsLeft, setSecondsLeft] = useState<number>(0);
 
-  const onRefresh = () => {
-    setRefreshing(true);
-    setTimeout(() => setRefreshing(false), 800);
-  };
+  const { data: sessions, isLoading, refetch, isRefetching } = useSessionsQuery();
+  const { data: classGroups } = useClassGroupsQuery();
+  const createMutation = useCreateSessionMutation();
+  const closeMutation = useCloseSessionMutation();
 
-  const handleCreateSession = () => {
-    if (!newTitle.trim()) {
-      Toast.show({
-        type: 'error',
-        text1: 'Vui lòng nhập tên buổi học',
-      });
+  // Set default selected class group
+  useEffect(() => {
+    if (classGroups && classGroups.length > 0 && !selectedClassId) {
+      setSelectedClassId(classGroups[0].id);
+    }
+  }, [classGroups, selectedClassId]);
+
+  // Countdown timer for active QR Modal
+  useEffect(() => {
+    if (!qrModalSession || qrModalSession.status !== 'ACTIVE') {
+      setSecondsLeft(0);
       return;
     }
 
-    const randomPin = Math.floor(100000 + Math.random() * 900000).toString();
-    const newSession: SessionItem = {
-      id: `s_${Date.now()}`,
-      className: newClass,
-      sessionTitle: newTitle,
-      createdAt: 'Vừa xong',
-      pinCode: randomPin,
-      status: 'ACTIVE',
-      attendeeCount: 0,
-      totalStudents: 45,
+    const calcRemaining = () => {
+      const expiry = new Date(qrModalSession.qrExpiresAt).getTime();
+      const diff = Math.max(0, Math.floor((expiry - Date.now()) / 1000));
+      setSecondsLeft(diff);
+      if (diff === 0 && qrModalSession.status === 'ACTIVE') {
+        setQrModalSession((prev) => (prev ? { ...prev, status: 'EXPIRED' } : null));
+      }
     };
 
-    setSessions([newSession, ...sessions]);
-    setCreateModalVisible(false);
-    setNewTitle('');
-    Toast.show({
-      type: 'success',
-      text1: 'Đã tạo phiên điểm danh mới!',
-      text2: `Mã PIN: ${randomPin}`,
-    });
-    setQrModalSession(newSession);
+    calcRemaining();
+    const timer = setInterval(calcRemaining, 1000);
+    return () => clearInterval(timer);
+  }, [qrModalSession]);
+
+  const handleCreateSession = async () => {
+    if (!selectedClassId) return;
+
+    try {
+      const newSession = await createMutation.mutateAsync({
+        classGroupId: selectedClassId,
+        durationMinutes: selectedDuration,
+      });
+      setCreateModalVisible(false);
+      setQrModalSession(newSession);
+    } catch {}
+  };
+
+  const handleCloseSession = async (sessionId: string) => {
+    try {
+      await closeMutation.mutateAsync(sessionId);
+      if (qrModalSession && qrModalSession.id === sessionId) {
+        setQrModalSession((prev) => (prev ? { ...prev, status: 'CLOSED' } : null));
+      }
+    } catch {}
+  };
+
+  const filteredSessions = (sessions || []).filter((s) => {
+    if (statusFilter === 'ALL') return true;
+    if (statusFilter === 'ACTIVE') return s.status === 'ACTIVE';
+    if (statusFilter === 'CLOSED') return s.status === 'CLOSED' || s.status === 'EXPIRED';
+    return true;
+  });
+
+  const formatTimer = (secs: number) => {
+    const mins = Math.floor(secs / 60);
+    const remainder = secs % 60;
+    return `${mins.toString().padStart(2, '0')}:${remainder.toString().padStart(2, '0')}`;
   };
 
   return (
@@ -106,7 +99,7 @@ export default function LecturerSessionsScreen() {
             Phiên điểm danh
           </Text>
           <Text className="text-xs text-figma-muted mt-0.5">
-            Chiếu mã QR và theo dõi sinh viên vào lớp
+            Tạo & trình chiếu mã QR điểm danh trực tiếp cho sinh viên
           </Text>
         </View>
         <Button
@@ -118,109 +111,202 @@ export default function LecturerSessionsScreen() {
         />
       </View>
 
-      <FlatList
-        data={sessions}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#0055c9']} />
-        }
-        ListEmptyComponent={
-          <EmptyState
-            title="Chưa có phiên nào"
-            description="Nhấn nút Tạo mới để bắt đầu một phiên điểm danh."
-          />
-        }
-        renderItem={({ item }) => (
-          <Card className="mb-3.5 p-4">
-            <View className="flex-row items-start justify-between mb-2">
-              <View className="flex-1 mr-2">
-                <Text className="text-base font-bold text-figma-navy">
-                  {item.className}
-                </Text>
-                <Text className="text-xs text-figma-subtext mt-0.5">
-                  {item.sessionTitle}
-                </Text>
-              </View>
-              <Badge
-                label={item.status === 'ACTIVE' ? 'Đang diễn ra' : 'Đã kết thúc'}
-                variant={item.status === 'ACTIVE' ? 'present' : 'default'}
-                size="sm"
-              />
-            </View>
+      {/* Filter Tabs */}
+      <View className="px-5 flex-row space-x-2 mb-3">
+        {(
+          [
+            { key: 'ALL', label: 'Tất cả' },
+            { key: 'ACTIVE', label: 'Đang mở' },
+            { key: 'CLOSED', label: 'Đã đóng' },
+          ] as const
+        ).map((tab) => (
+          <TouchableOpacity
+            key={tab.key}
+            onPress={() => setStatusFilter(tab.key)}
+            className={`px-4 py-1.5 rounded-full mr-2 border ${
+              statusFilter === tab.key
+                ? 'bg-iuh-500 border-iuh-500'
+                : 'bg-white border-gray-200'
+            }`}
+          >
+            <Text
+              className={`text-xs font-semibold ${
+                statusFilter === tab.key ? 'text-white' : 'text-figma-subtext'
+              }`}
+            >
+              {tab.label}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
 
-            <View className="flex-row items-center justify-between py-2 border-t border-b border-gray-100 my-2">
-              <View className="flex-row items-center">
-                <Ionicons name="time-outline" size={14} color="#64748b" />
-                <Text className="text-xs text-figma-muted ml-1">{item.createdAt}</Text>
-              </View>
-              <View className="flex-row items-center">
-                <Ionicons name="keypad-outline" size={14} color="#64748b" />
-                <Text className="text-xs font-bold text-iuh-600 ml-1">
-                  PIN: {item.pinCode}
-                </Text>
-              </View>
-              <View className="flex-row items-center">
-                <Ionicons name="people-outline" size={14} color="#64748b" />
-                <Text className="text-xs font-semibold text-figma-navy ml-1">
-                  {item.attendeeCount}/{item.totalStudents} SV
-                </Text>
-              </View>
-            </View>
+      {isLoading ? (
+        <View className="px-5 space-y-3">
+          <Skeleton height={130} borderRadius={16} className="mb-3" />
+          <Skeleton height={130} borderRadius={16} className="mb-3" />
+        </View>
+      ) : (
+        <FlatList
+          data={filteredSessions}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefetching}
+              onRefresh={refetch}
+              colors={['#0055c9']}
+            />
+          }
+          ListEmptyComponent={
+            <EmptyState
+              title="Chưa có phiên điểm danh"
+              description="Nhấn nút 'Tạo mới' ở trên để khởi tạo phiên điểm danh cho lớp."
+              actionTitle="Tạo phiên ngay"
+              onAction={() => setCreateModalVisible(true)}
+            />
+          }
+          renderItem={({ item }) => {
+            const isActive = item.status === 'ACTIVE';
+            const pinCode = item.qrToken ? item.qrToken.slice(-6) : '839201';
 
-            {/* Actions */}
-            <View className="flex-row space-x-2 mt-1">
-              <Button
-                title="Chiếu QR"
-                variant="primary"
-                size="sm"
-                className="flex-1 mr-1"
-                icon={<Ionicons name="qr-code" size={14} color="#ffffff" />}
-                onPress={() => setQrModalSession(item)}
-              />
-              <Button
-                title="DS Điểm danh"
-                variant="outline"
-                size="sm"
-                className="flex-1 ml-1"
-                icon={<Ionicons name="list" size={14} color="#0055c9" />}
-                onPress={() => router.push(`/(lecturer)/sessions/${item.id}/attendance` as any)}
-              />
-            </View>
-          </Card>
-        )}
-      />
+            return (
+              <Card className="mb-3.5 p-4">
+                <View className="flex-row items-start justify-between mb-2">
+                  <View className="flex-1 mr-2">
+                    <Text className="text-base font-bold text-figma-navy">
+                      {item.classGroupName || item.courseName}
+                    </Text>
+                    <Text className="text-xs text-figma-subtext mt-0.5">
+                      {item.courseName} • Mã HP: {item.courseCode}
+                    </Text>
+                  </View>
+                  <Badge
+                    label={isActive ? 'Đang mở' : 'Đã kết thúc'}
+                    variant={isActive ? 'present' : 'default'}
+                    size="sm"
+                  />
+                </View>
+
+                <View className="flex-row items-center justify-between py-2 border-t border-b border-gray-100 my-2">
+                  <View className="flex-row items-center">
+                    <Ionicons name="time-outline" size={14} color="#64748b" />
+                    <Text className="text-xs text-figma-muted ml-1">
+                      {new Date(item.startedAt).toLocaleTimeString('vi-VN', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </Text>
+                  </View>
+                  <View className="flex-row items-center bg-iuh-50 px-2 py-0.5 rounded-lg border border-iuh-200">
+                    <Ionicons name="keypad-outline" size={13} color="#0055c9" />
+                    <Text className="text-xs font-bold text-iuh-700 ml-1">
+                      PIN: {pinCode}
+                    </Text>
+                  </View>
+                  <View className="flex-row items-center">
+                    <Ionicons name="people-outline" size={14} color="#64748b" />
+                    <Text className="text-xs font-semibold text-figma-navy ml-1">
+                      {item.attendanceCount}/{item.enrolledCount || 45} SV
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Actions */}
+                <View className="flex-row space-x-2 mt-1">
+                  <Button
+                    title="Chiếu QR"
+                    variant={isActive ? 'primary' : 'outline'}
+                    size="sm"
+                    className="flex-1 mr-1"
+                    icon={<Ionicons name="qr-code" size={14} color={isActive ? '#ffffff' : '#0055c9'} />}
+                    onPress={() => setQrModalSession(item)}
+                  />
+                  <Button
+                    title="DS Điểm danh"
+                    variant="outline"
+                    size="sm"
+                    className="flex-1 ml-1"
+                    icon={<Ionicons name="list" size={14} color="#0055c9" />}
+                    onPress={() =>
+                      router.push(`/(lecturer)/sessions/${item.id}/attendance` as any)
+                    }
+                  />
+                </View>
+              </Card>
+            );
+          }}
+        />
+      )}
 
       {/* QR Code Presentation Modal */}
       <Modal
         visible={!!qrModalSession}
         onClose={() => setQrModalSession(null)}
-        title="Mã QR Điểm Danh"
+        title="Trình chiếu mã QR điểm danh"
       >
         {qrModalSession && (
-          <View className="items-center py-4">
-            <Text className="text-base font-bold text-figma-navy text-center mb-1">
-              {qrModalSession.className}
+          <View className="items-center py-2">
+            <Text className="text-base font-bold text-figma-navy text-center mb-0.5">
+              {qrModalSession.classGroupName} - {qrModalSession.courseName}
             </Text>
-            <Text className="text-xs text-figma-muted text-center mb-5">
-              {qrModalSession.sessionTitle}
+            <Text className="text-xs text-figma-muted text-center mb-4">
+              Sinh viên dùng Camera quét mã bên dưới hoặc nhập PIN 6 số
             </Text>
 
-            <View className="p-4 bg-white rounded-3xl border border-gray-200 shadow-md mb-5">
+            {/* QR Box */}
+            <View className="p-4 bg-white rounded-3xl border border-gray-200 shadow-lg mb-4 items-center justify-center">
               <QRCode
-                value={`IUH_ATTENDANCE:${qrModalSession.id}:${qrModalSession.pinCode}`}
-                size={220}
+                value={qrModalSession.qrToken || `IUH_ATTENDANCE:${qrModalSession.id}`}
+                size={QR_SIZE}
                 color="#022448"
               />
             </View>
 
-            <View className="bg-iuh-50 border border-iuh-200 rounded-2xl px-5 py-3 items-center w-full">
-              <Text className="text-xs text-figma-subtext uppercase tracking-wider mb-0.5">
-                Mã PIN dự phòng
+            {/* Countdown timer if active */}
+            {qrModalSession.status === 'ACTIVE' && secondsLeft > 0 ? (
+              <View className="flex-row items-center bg-amber-50 px-3.5 py-1.5 rounded-full border border-amber-200 mb-3">
+                <Ionicons name="timer-outline" size={16} color="#d97706" className="mr-1.5" />
+                <Text className="text-xs font-bold text-amber-800 ml-1">
+                  Mã QR tự động hết hạn sau: {formatTimer(secondsLeft)}
+                </Text>
+              </View>
+            ) : (
+              <Badge label="Phiên điểm danh đã kết thúc" variant="default" className="mb-3" />
+            )}
+
+            {/* PIN Code Box */}
+            <View className="bg-iuh-50 border border-iuh-200 rounded-2xl px-6 py-2.5 items-center w-full mb-4">
+              <Text className="text-[11px] text-figma-subtext uppercase tracking-wider mb-0.5 font-bold">
+                MÃ PIN ĐIỂM DANH DỰ PHÒNG
               </Text>
               <Text className="text-3xl font-extrabold text-iuh-600 tracking-widest">
-                {qrModalSession.pinCode}
+                {qrModalSession.qrToken ? qrModalSession.qrToken.slice(-6) : '839201'}
               </Text>
+            </View>
+
+            {/* Action Buttons */}
+            <View className="w-full space-y-2">
+              <Button
+                title="Xem danh sách đã điểm danh"
+                variant="primary"
+                fullWidth
+                onPress={() => {
+                  const id = qrModalSession.id;
+                  setQrModalSession(null);
+                  router.push(`/(lecturer)/sessions/${id}/attendance` as any);
+                }}
+              />
+              {qrModalSession.status === 'ACTIVE' && (
+                <Button
+                  title="Đóng phiên ngay bây giờ"
+                  variant="outline"
+                  className="mt-2 border-rose-300"
+                  style={{ borderColor: '#fca5a5' }}
+                  fullWidth
+                  loading={closeMutation.isPending}
+                  onPress={() => handleCloseSession(qrModalSession.id)}
+                />
+              )}
             </View>
           </View>
         )}
@@ -232,18 +318,66 @@ export default function LecturerSessionsScreen() {
         onClose={() => setCreateModalVisible(false)}
         title="Tạo phiên điểm danh mới"
       >
-        <Input
-          label="Tên buổi học"
-          placeholder="VD: Buổi 6 - Ôn tập giữa kỳ"
-          value={newTitle}
-          onChangeText={setNewTitle}
-        />
+        <Text className="text-xs font-bold text-figma-navy mb-2">
+          1. Chọn lớp học phần:
+        </Text>
+        <View className="mb-4">
+          {(classGroups || []).map((cg) => {
+            const isSelected = selectedClassId === cg.id;
+            return (
+              <TouchableOpacity
+                key={cg.id}
+                onPress={() => setSelectedClassId(cg.id)}
+                className={`p-3 rounded-xl mb-1.5 border flex-row items-center justify-between ${
+                  isSelected ? 'bg-iuh-50 border-iuh-500' : 'bg-white border-gray-200'
+                }`}
+              >
+                <View className="flex-1 mr-2">
+                  <Text className={`text-sm font-bold ${isSelected ? 'text-iuh-700' : 'text-figma-navy'}`}>
+                    {cg.name} - {cg.courseName}
+                  </Text>
+                  <Text className="text-[11px] text-figma-muted">Mã HP: {cg.courseCode}</Text>
+                </View>
+                {isSelected && (
+                  <Ionicons name="checkmark-circle" size={20} color="#0055c9" />
+                )}
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        <Text className="text-xs font-bold text-figma-navy mb-2">
+          2. Thời gian hiệu lực mã QR:
+        </Text>
+        <View className="flex-row space-x-2 mb-5">
+          {[5, 10, 15, 30].map((mins) => (
+            <TouchableOpacity
+              key={mins}
+              onPress={() => setSelectedDuration(mins)}
+              className={`flex-1 py-2.5 rounded-xl items-center border mx-1 ${
+                selectedDuration === mins
+                  ? 'bg-iuh-500 border-iuh-500'
+                  : 'bg-white border-gray-200'
+              }`}
+            >
+              <Text
+                className={`text-xs font-bold ${
+                  selectedDuration === mins ? 'text-white' : 'text-figma-subtext'
+                }`}
+              >
+                {mins} phút
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
         <Button
-          title="Bắt đầu phiên"
+          title="Bắt đầu phiên điểm danh"
           variant="primary"
+          size="lg"
           fullWidth
+          loading={createMutation.isPending}
           onPress={handleCreateSession}
-          className="mt-3"
         />
       </Modal>
     </SafeAreaView>
