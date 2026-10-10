@@ -1,58 +1,20 @@
 import React from 'react';
-import { View, Text, FlatList } from 'react-native';
+import { View, Text, FlatList, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Card, Badge } from '@/components/ui';
-
-interface CourseScore {
-  id: string;
-  courseName: string;
-  courseCode: string;
-  credits: number;
-  attended: number;
-  total: number;
-  score: number;
-}
-
-const MOCK_SCORES: CourseScore[] = [
-  {
-    id: '1',
-    courseName: 'Lập trình di động nâng cao',
-    courseCode: 'CS421',
-    credits: 3,
-    attended: 14,
-    total: 15,
-    score: 9.3,
-  },
-  {
-    id: '2',
-    courseName: 'Kiến trúc phần mềm',
-    courseCode: 'SE310',
-    credits: 3,
-    attended: 13,
-    total: 15,
-    score: 8.7,
-  },
-  {
-    id: '3',
-    courseName: 'Hệ quản trị CSDL',
-    courseCode: 'DB202',
-    credits: 4,
-    attended: 15,
-    total: 15,
-    score: 10.0,
-  },
-  {
-    id: '4',
-    courseName: 'An toàn mạng máy tính',
-    courseCode: 'NET305',
-    credits: 3,
-    attended: 10,
-    total: 15,
-    score: 6.7,
-  },
-];
+import { Ionicons } from '@expo/vector-icons';
+import { Card, Badge, Skeleton } from '@/components/ui';
+import { useStudentScoresQuery } from '@/hooks/queries/useStudentScoresQuery';
 
 export default function StudentScoresScreen() {
+  const { data, isLoading, refetch, isRefetching } = useStudentScoresQuery();
+
+  const eligibleCount = (data || []).filter((i) => i.isEligible).length;
+  const totalCount = data?.length || 0;
+  const avgScore =
+    totalCount > 0
+      ? (data!.reduce((sum, item) => sum + item.scoreDisplay, 0) / totalCount).toFixed(1)
+      : '0.0';
+
   return (
     <SafeAreaView className="flex-1 bg-iuh-50" edges={['top']}>
       <View className="px-5 pt-4 pb-2">
@@ -60,71 +22,132 @@ export default function StudentScoresScreen() {
           Điểm chuyên cần
         </Text>
         <Text className="text-xs text-figma-muted mb-4">
-          Điểm số chuyên cần tích lũy theo từng học phần
+          Điểm số chuyên cần tích lũy và điều kiện dự thi từng học phần
         </Text>
-      </View>
 
-      <FlatList
-        data={MOCK_SCORES}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}
-        renderItem={({ item }) => {
-          const percentage = Math.round((item.attended / item.total) * 100);
-          const isGood = percentage >= 80;
-
-          return (
-            <Card className="mb-3.5 p-4">
-              <View className="flex-row items-start justify-between mb-2">
-                <View className="flex-1 mr-2">
-                  <Text className="text-base font-bold text-figma-navy">
-                    {item.courseName}
-                  </Text>
-                  <Text className="text-xs text-figma-muted mt-0.5">
-                    Mã HP: {item.courseCode} • {item.credits} tín chỉ
-                  </Text>
-                </View>
-                <View className="items-end">
-                  <Text className="text-xl font-extrabold text-iuh-600">
-                    {item.score.toFixed(1)}
-                  </Text>
-                  <Text className="text-[10px] text-figma-muted">Thang 10</Text>
-                </View>
-              </View>
-
-              {/* Progress bar */}
-              <View className="my-2">
-                <View className="flex-row justify-between mb-1">
-                  <Text className="text-xs text-figma-subtext">
-                    Đã tham gia: {item.attended}/{item.total} buổi
-                  </Text>
-                  <Text className="text-xs font-semibold text-figma-navy">
-                    {percentage}%
-                  </Text>
-                </View>
-                <View className="h-2 bg-gray-100 rounded-full overflow-hidden">
-                  <View
-                    className={`h-full rounded-full ${
-                      isGood ? 'bg-emerald-500' : 'bg-rose-500'
-                    }`}
-                    style={{ width: `${percentage}%` }}
-                  />
-                </View>
-              </View>
-
-              <View className="mt-2 pt-2 border-t border-gray-100 flex-row justify-between items-center">
-                <Badge
-                  label={isGood ? 'Đạt chuẩn' : 'Cảnh báo vắng'}
-                  variant={isGood ? 'present' : 'absent'}
-                  size="sm"
-                />
-                <Text className="text-[11px] text-figma-muted">
-                  {isGood ? 'Được dự thi cuối kỳ' : 'Nguy cơ cấm thi'}
+        {/* Quick Summary Banner */}
+        <Card className="bg-iuh-500 p-4 rounded-2xl mb-3 shadow-sm">
+          <View className="flex-row items-center justify-between">
+            <View>
+              <Text className="text-white/80 text-xs font-semibold uppercase">
+                Điểm trung bình chuyên cần
+              </Text>
+              <Text className="text-white text-3xl font-extrabold mt-0.5">
+                {avgScore} <Text className="text-sm font-normal text-white/80">/ 10</Text>
+              </Text>
+            </View>
+            <View className="items-end">
+              <View className="bg-white/20 px-3 py-1 rounded-full mb-1">
+                <Text className="text-white text-xs font-bold">
+                  {eligibleCount}/{totalCount} Môn đủ điều kiện
                 </Text>
               </View>
-            </Card>
-          );
-        }}
-      />
+              <Text className="text-white/70 text-[10px]">Quy chế học vụ IUH</Text>
+            </View>
+          </View>
+        </Card>
+      </View>
+
+      {isLoading ? (
+        <View className="px-5 py-4 space-y-3">
+          <Skeleton height={110} borderRadius={16} className="mb-3" />
+          <Skeleton height={110} borderRadius={16} className="mb-3" />
+          <Skeleton height={110} borderRadius={16} className="mb-3" />
+        </View>
+      ) : (
+        <FlatList
+          data={data}
+          keyExtractor={(item) => item.classGroup.id}
+          contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefetching}
+              onRefresh={refetch}
+              colors={['#0055c9']}
+            />
+          }
+          ListFooterComponent={
+            <View className="mt-4 p-4 bg-amber-50 rounded-2xl border border-amber-200">
+              <View className="flex-row items-center mb-1">
+                <Ionicons name="alert-circle" size={16} color="#f59e0b" className="mr-1.5" />
+                <Text className="text-xs font-bold text-amber-800 ml-1">
+                  Quy định cấm thi chuyên cần IUH:
+                </Text>
+              </View>
+              <Text className="text-[11px] text-amber-700 leading-4">
+                Sinh viên vắng quá 20% tổng số tiết học phần theo quy chế đào tạo sẽ bị cấm thi kết thúc môn. Hãy đảm bảo tỷ lệ có mặt luôn từ 80% trở lên.
+              </Text>
+            </View>
+          }
+          renderItem={({ item }) => {
+            const isGood = item.isEligible;
+
+            return (
+              <Card className="mb-3 p-4">
+                <View className="flex-row items-start justify-between mb-2">
+                  <View className="flex-1 mr-2">
+                    <Text className="text-base font-bold text-figma-navy">
+                      {item.classGroup.courseName}
+                    </Text>
+                    <Text className="text-xs text-figma-muted mt-0.5">
+                      Mã HP: {item.classGroup.courseCode} • {item.classGroup.name}
+                    </Text>
+                  </View>
+                  <View className="items-end">
+                    <Text
+                      className={`text-2xl font-extrabold ${
+                        item.scoreDisplay >= 8.0
+                          ? 'text-iuh-600'
+                          : item.scoreDisplay >= 5.0
+                          ? 'text-amber-600'
+                          : 'text-rose-600'
+                      }`}
+                    >
+                      {item.scoreDisplay.toFixed(1)}
+                    </Text>
+                    <Text className="text-[10px] text-figma-muted">Thang 10</Text>
+                  </View>
+                </View>
+
+                {/* Progress bar */}
+                <View className="my-2">
+                  <View className="flex-row justify-between mb-1">
+                    <Text className="text-xs text-figma-subtext">
+                      Đã tham gia: {item.attendedSessions}/{item.totalSessions} buổi
+                    </Text>
+                    <Text
+                      className={`text-xs font-bold ${
+                        isGood ? 'text-emerald-600' : 'text-rose-600'
+                      }`}
+                    >
+                      {item.attendancePercent}%
+                    </Text>
+                  </View>
+                  <View className="h-2 bg-gray-100 rounded-full overflow-hidden">
+                    <View
+                      className={`h-full rounded-full ${
+                        isGood ? 'bg-emerald-500' : 'bg-rose-500'
+                      }`}
+                      style={{ width: `${Math.min(100, item.attendancePercent)}%` }}
+                    />
+                  </View>
+                </View>
+
+                <View className="mt-2 pt-2.5 border-t border-gray-100 flex-row justify-between items-center">
+                  <Badge
+                    label={isGood ? 'Đạt chuẩn dự thi' : 'Nguy cơ cấm thi'}
+                    variant={isGood ? 'present' : 'absent'}
+                    size="sm"
+                  />
+                  <Text className="text-[11px] text-figma-muted">
+                    {isGood ? 'Được dự thi cuối kỳ' : 'Vắng quá quy định'}
+                  </Text>
+                </View>
+              </Card>
+            );
+          }}
+        />
+      )}
     </SafeAreaView>
   );
 }

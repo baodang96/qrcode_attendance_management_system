@@ -1,22 +1,37 @@
 import React from 'react';
-import { View, Text, ScrollView, TouchableOpacity } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { Card, StatsCard, Badge, Button } from '@/components/ui';
+import { Card, StatsCard, Badge, Button, Skeleton } from '@/components/ui';
+import { useAuth } from '@/hooks/useAuth';
+import { useLecturerDashboardQuery } from '@/hooks/queries/useLecturerDashboardQuery';
 
 export default function LecturerDashboardScreen() {
   const router = useRouter();
+  const { user } = useAuth();
+  const { data, isLoading, refetch, isRefetching } = useLecturerDashboardQuery();
+
+  const activeSession = data?.activeSessions && data.activeSessions.length > 0 ? data.activeSessions[0] : null;
 
   return (
     <SafeAreaView className="flex-1 bg-iuh-50" edges={['top']}>
-      <ScrollView className="flex-1 px-5 pt-4 pb-8">
+      <ScrollView
+        className="flex-1 px-5 pt-4 pb-8"
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefetching}
+            onRefresh={refetch}
+            colors={['#0055c9']}
+          />
+        }
+      >
         {/* Header */}
-        <View className="flex-row items-center justify-between mb-6">
+        <View className="flex-row items-center justify-between mb-5">
           <View>
             <Text className="text-sm font-medium text-figma-muted">Xin chào 👋</Text>
             <Text className="text-2xl font-extrabold text-figma-navy">
-              ThS. Nguyễn Văn Giảng
+              {user?.name || 'ThS. Nguyễn Văn Giảng'}
             </Text>
           </View>
           <TouchableOpacity
@@ -27,60 +42,110 @@ export default function LecturerDashboardScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* Quick Session Start Banner */}
-        <Card className="bg-iuh-500 p-5 rounded-3xl mb-6 shadow-md shadow-iuh-500/20">
-          <View className="flex-row items-center justify-between">
-            <View className="flex-1 pr-4">
-              <Text className="text-white/80 text-xs font-semibold uppercase tracking-wider mb-1">
-                Tạo nhanh phiên điểm danh
-              </Text>
-              <Text className="text-white text-xl font-bold mb-2">
-                Chiếu QR Code cho lớp
-              </Text>
-              <Text className="text-white/80 text-xs mb-3">
-                Sinh viên có thể quét QR hoặc nhập mã PIN dự phòng
-              </Text>
+        {/* Active Session Alert (If any) */}
+        {activeSession ? (
+          <Card className="bg-emerald-600 p-5 rounded-3xl mb-5 shadow-lg shadow-emerald-600/30">
+            <View className="flex-row items-center justify-between mb-2">
+              <View className="flex-row items-center">
+                <View className="w-2.5 h-2.5 rounded-full bg-white mr-2" />
+                <Text className="text-white text-xs font-bold uppercase tracking-wider">
+                  Phiên đang diễn ra
+                </Text>
+              </View>
+              <Badge label="Đang mở" variant="present" size="sm" className="bg-white/20 border-white/30" />
+            </View>
+
+            <Text className="text-white text-xl font-bold mb-1">
+              {activeSession.classGroupName} - {activeSession.courseName}
+            </Text>
+            <Text className="text-white/80 text-xs mb-4">
+              Đã điểm danh: {activeSession.attendanceCount}/{activeSession.enrolledCount || 45} SV • PIN: {activeSession.qrToken ? activeSession.qrToken.slice(-6) : '839201'}
+            </Text>
+
+            <View className="flex-row space-x-2">
               <Button
-                title="Tạo phiên mới ngay"
+                title="Mở màn hình chiếu QR"
                 variant="secondary"
                 size="sm"
-                icon={<Ionicons name="add-circle" size={16} color="#00419e" />}
+                className="flex-1 mr-1"
+                icon={<Ionicons name="qr-code" size={15} color="#00419e" />}
                 onPress={() => router.push('/(lecturer)/sessions' as any)}
               />
+              <Button
+                title="DS Điểm danh"
+                variant="outline"
+                size="sm"
+                className="flex-1 ml-1 bg-white/10 border-white/30"
+                style={{ borderColor: 'rgba(255,255,255,0.4)' }}
+                icon={<Ionicons name="list" size={15} color="#ffffff" />}
+                onPress={() =>
+                  router.push(`/(lecturer)/sessions/${activeSession.id}/attendance` as any)
+                }
+              />
             </View>
-            <View className="w-16 h-16 rounded-2xl bg-white/20 items-center justify-center">
-              <Ionicons name="qr-code" size={32} color="#ffffff" />
+          </Card>
+        ) : (
+          /* Quick Session Start Banner */
+          <Card className="bg-iuh-500 p-5 rounded-3xl mb-5 shadow-md shadow-iuh-500/20">
+            <View className="flex-row items-center justify-between">
+              <View className="flex-1 pr-4">
+                <Text className="text-white/80 text-xs font-semibold uppercase tracking-wider mb-1">
+                  Điểm danh lớp học
+                </Text>
+                <Text className="text-white text-xl font-bold mb-1.5">
+                  Tạo phiên điểm danh mới
+                </Text>
+                <Text className="text-white/80 text-xs mb-3.5">
+                  Chiếu mã QR và nhận diện sinh viên quét vào lớp tức thì
+                </Text>
+                <Button
+                  title="Tạo phiên ngay"
+                  variant="secondary"
+                  size="sm"
+                  icon={<Ionicons name="add-circle" size={16} color="#00419e" />}
+                  onPress={() => router.push('/(lecturer)/sessions' as any)}
+                />
+              </View>
+              <View className="w-16 h-16 rounded-2xl bg-white/20 items-center justify-center">
+                <Ionicons name="qr-code" size={32} color="#ffffff" />
+              </View>
             </View>
-          </View>
-        </Card>
+          </Card>
+        )}
 
         {/* Stats Row */}
         <Text className="text-base font-bold text-figma-navy mb-3">
           Tổng quan giảng dạy
         </Text>
-        <View className="flex-row space-x-3 mb-6">
-          <View className="flex-1 mr-1.5">
-            <StatsCard
-              label="Lớp học phần"
-              value="4"
-              color="primary"
-              icon={<Ionicons name="book" size={20} color="#0055c9" />}
-            />
+        {isLoading ? (
+          <View className="space-y-3 mb-6">
+            <Skeleton height={80} borderRadius={16} className="mb-2" />
           </View>
-          <View className="flex-1 ml-1.5">
-            <StatsCard
-              label="Tổng sinh viên"
-              value="182"
-              color="accent"
-              icon={<Ionicons name="people" size={20} color="#10b981" />}
-            />
+        ) : (
+          <View className="flex-row space-x-3 mb-5">
+            <View className="flex-1 mr-1.5">
+              <StatsCard
+                label="Lớp học phần"
+                value={data?.totalClasses ?? 0}
+                color="primary"
+                icon={<Ionicons name="book" size={20} color="#0055c9" />}
+              />
+            </View>
+            <View className="flex-1 ml-1.5">
+              <StatsCard
+                label="Tổng sinh viên"
+                value={data?.totalStudents ?? 0}
+                color="accent"
+                icon={<Ionicons name="people" size={20} color="#10b981" />}
+              />
+            </View>
           </View>
-        </View>
+        )}
 
         {/* Recent Sessions */}
         <View className="flex-row items-center justify-between mb-3">
           <Text className="text-base font-bold text-figma-navy">
-            Phiên điểm danh vừa tạo
+            Phiên điểm danh gần đây
           </Text>
           <TouchableOpacity onPress={() => router.push('/(lecturer)/sessions' as any)}>
             <Text className="text-xs font-semibold text-iuh-500">Xem tất cả</Text>
@@ -88,41 +153,36 @@ export default function LecturerDashboardScreen() {
         </View>
 
         <Card className="p-4 mb-6">
-          <View className="py-2.5 border-b border-gray-100">
-            <View className="flex-row items-center justify-between mb-1">
-              <Text className="text-sm font-bold text-figma-navy">
-                DHKTPM16A - Lập trình di động
-              </Text>
-              <Badge label="Đang diễn ra" variant="present" size="sm" />
-            </View>
-            <Text className="text-xs text-figma-muted">
-              Đã điểm danh: 42/45 SV • Mã PIN: 839201
-            </Text>
-          </View>
+          {(data?.recentSessions || []).map((session, idx) => {
+            const isActive = session.status === 'ACTIVE';
 
-          <View className="py-2.5 border-b border-gray-100">
-            <View className="flex-row items-center justify-between mb-1">
-              <Text className="text-sm font-bold text-figma-navy">
-                DHCNTT17B - Kiến trúc phần mềm
-              </Text>
-              <Badge label="Đã kết thúc" variant="default" size="sm" />
-            </View>
-            <Text className="text-xs text-figma-muted">
-              Đã điểm danh: 48/50 SV • Ngày 05/10/2026
-            </Text>
-          </View>
-
-          <View className="py-2.5">
-            <View className="flex-row items-center justify-between mb-1">
-              <Text className="text-sm font-bold text-figma-navy">
-                DHKTPM16B - Lập trình di động
-              </Text>
-              <Badge label="Đã kết thúc" variant="default" size="sm" />
-            </View>
-            <Text className="text-xs text-figma-muted">
-              Đã điểm danh: 44/45 SV • Ngày 03/10/2026
-            </Text>
-          </View>
+            return (
+              <TouchableOpacity
+                key={session.id}
+                onPress={() =>
+                  router.push(`/(lecturer)/sessions/${session.id}/attendance` as any)
+                }
+                className={`py-3 ${idx > 0 ? 'border-t border-gray-100' : ''}`}
+              >
+                <View className="flex-row items-center justify-between mb-1">
+                  <Text className="text-sm font-bold text-figma-navy">
+                    {session.classGroupName} - {session.courseName}
+                  </Text>
+                  <Badge
+                    label={isActive ? 'Đang mở' : 'Đã kết thúc'}
+                    variant={isActive ? 'present' : 'default'}
+                    size="sm"
+                  />
+                </View>
+                <View className="flex-row items-center justify-between">
+                  <Text className="text-xs text-figma-muted">
+                    {new Date(session.startedAt).toLocaleDateString('vi-VN')} • Có mặt: {session.attendanceCount}/{session.enrolledCount || 45} SV
+                  </Text>
+                  <Ionicons name="chevron-forward" size={14} color="#94a3b8" />
+                </View>
+              </TouchableOpacity>
+            );
+          })}
         </Card>
       </ScrollView>
     </SafeAreaView>
