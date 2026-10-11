@@ -50,7 +50,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-sharing',
   ],
   extra: {
-    apiUrl: process.env.EXPO_PUBLIC_API_URL || 'http://10.0.2.2:8080/api',
+    apiUrl: process.env.EXPO_PUBLIC_API_URL || 'http://10.0.2.2:8386/api',
     eas: {
       projectId: '',
     },

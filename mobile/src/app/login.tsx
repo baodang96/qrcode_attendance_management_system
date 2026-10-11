@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -10,10 +10,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import Toast from 'react-native-toast-message';
 import { Button, Input, Card } from '@/components/ui';
 import { useLoginMutation } from '@/hooks/mutations/useLoginMutation';
-import { useAuthStore } from '@/stores/authStore';
+import { biometricService } from '@/services/biometricService';
+import { notificationService } from '@/services/notificationService';
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -21,7 +23,23 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
 
+  // Biometrics State
+  const [biometricsAvailable, setBiometricsAvailable] = useState(false);
+  const [biometricType, setBiometricType] = useState<'FACE' | 'FINGERPRINT' | 'NONE'>('NONE');
+
   const loginMutation = useLoginMutation();
+
+  useEffect(() => {
+    async function checkBiometrics() {
+      const available = await biometricService.isBiometricAvailable();
+      setBiometricsAvailable(available);
+      if (available) {
+        const type = await biometricService.getBiometricType();
+        setBiometricType(type);
+      }
+    }
+    checkBiometrics();
+  }, []);
 
   const validate = () => {
     const newErrors: { email?: string; password?: string } = {};
@@ -38,10 +56,21 @@ export default function LoginScreen() {
   };
 
   const handleLogin = async () => {
-    if (!validate()) return;
+    if (!validate()) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      return;
+    }
 
     try {
       const response = await loginMutation.mutateAsync({ email: email.trim(), password });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+
+      // Save credentials for subsequent biometric logins
+      await biometricService.saveBiometricCredentials(email.trim(), password);
+
+      // Register notifications
+      notificationService.registerForPushNotificationsAsync().catch(() => {});
+
       // Redirect based on returned role
       if (response.role === 'ADMIN') {
         router.replace('/(admin)' as any);
@@ -50,13 +79,50 @@ export default function LoginScreen() {
       } else {
         router.replace('/(student)' as any);
       }
-    } catch (error) {
-      // Login mutation onError already shows toast notification
+    } catch {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+    }
+  };
+
+  // Biometric Login handler
+  const handleBiometricLogin = async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    const authenticated = await biometricService.authenticate(
+      biometricType === 'FACE'
+        ? 'Xác thực Face ID để đăng nhập IUH'
+        : 'Xác thực vân tay để đăng nhập IUH'
+    );
+
+    if (authenticated) {
+      const creds = await biometricService.getStoredCredentials();
+      const loginEmail = creds ? creds.email : (email || 'student@attendance.com');
+      const loginPass = creds ? creds.pass : (password || '123456');
+
+      try {
+        const response = await loginMutation.mutateAsync({ email: loginEmail, password: loginPass });
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        notificationService.registerForPushNotificationsAsync().catch(() => {});
+
+        if (response.role === 'ADMIN') {
+          router.replace('/(admin)' as any);
+        } else if (response.role === 'LECTURER') {
+          router.replace('/(lecturer)' as any);
+        } else {
+          router.replace('/(student)' as any);
+        }
+      } catch {
+        Toast.show({
+          type: 'error',
+          text1: 'Xác thực sinh trắc học',
+          text2: 'Vui lòng đăng nhập lại bằng mật khẩu.',
+        });
+      }
     }
   };
 
   // Demo shortcut for fast testing without active backend running
   const handleQuickDemoLogin = (role: 'STUDENT' | 'LECTURER' | 'ADMIN') => {
+    Haptics.selectionAsync();
     const demoUsers = {
       STUDENT: { email: 'student@attendance.com', name: 'Nguyễn Văn An' },
       LECTURER: { email: 'lecturer@attendance.com', name: 'ThS. Nguyễn Văn Giảng' },
@@ -78,22 +144,15 @@ export default function LoginScreen() {
           className="px-6 py-8"
         >
           {/* Header */}
-          <TouchableOpacity
-            onPress={() => router.back()}
-            className="w-10 h-10 rounded-full bg-white items-center justify-center mb-6 shadow-sm"
-          >
-            <Ionicons name="arrow-back" size={20} color="#022448" />
-          </TouchableOpacity>
-
-          <View className="mb-8">
-            <View className="w-14 h-14 rounded-2xl bg-iuh-500 items-center justify-center mb-4 shadow-md">
-              <Text className="text-white text-xl font-bold">IUH</Text>
+          <View className="mb-8 mt-4">
+            <View className="w-16 h-16 rounded-3xl bg-iuh-500 items-center justify-center mb-4 shadow-md shadow-iuh-500/30">
+              <Text className="text-white text-2xl font-black">IUH</Text>
             </View>
             <Text className="text-3xl font-extrabold text-figma-navy tracking-tight">
               Đăng nhập
             </Text>
             <Text className="text-sm text-figma-subtext mt-1">
-              Sử dụng tài khoản sinh viên hoặc giảng viên IUH
+              Hệ thống điểm danh thông minh IUH Smart Campus
             </Text>
           </View>
 
@@ -133,10 +192,27 @@ export default function LoginScreen() {
               fullWidth
               className="mt-2"
             />
+
+            {/* Biometric Login Button */}
+            {biometricsAvailable && (
+              <TouchableOpacity
+                onPress={handleBiometricLogin}
+                className="mt-3.5 flex-row items-center justify-center py-3 bg-iuh-50 rounded-2xl border border-iuh-200"
+              >
+                <Ionicons
+                  name={biometricType === 'FACE' ? 'scan' : 'finger-print'}
+                  size={20}
+                  color="#0055c9"
+                />
+                <Text className="text-xs font-bold text-iuh-600 ml-2">
+                  Đăng nhập nhanh bằng {biometricType === 'FACE' ? 'Face ID' : 'Vân tay'}
+                </Text>
+              </TouchableOpacity>
+            )}
           </Card>
 
           {/* Quick Fill For Testing */}
-          <View className="bg-white/70 p-3 rounded-2xl border border-gray-200 mb-6">
+          <View className="bg-white/80 p-3 rounded-2xl border border-gray-200 mb-6 shadow-sm">
             <Text className="text-xs font-semibold text-figma-muted mb-2 text-center">
               Điền nhanh tài khoản thử nghiệm:
             </Text>
@@ -166,9 +242,9 @@ export default function LoginScreen() {
           </View>
 
           {/* Footer note */}
-          <View className="items-center mt-auto">
+          <View className="items-center mt-auto pb-4">
             <Text className="text-xs text-figma-muted text-center">
-              Cổng thông tin điểm danh điện tử IUH Smart Campus
+              Trường Đại học Công nghiệp TP.HCM • Phiên bản 1.0.0
             </Text>
           </View>
         </ScrollView>
