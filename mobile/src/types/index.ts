@@ -83,6 +83,7 @@ export interface ClassGroupDto {
   semester?: string;
   examBanned?: boolean;
   totalSessions?: number;
+  studentCount?: number;
 }
 
 export interface SemesterDto {

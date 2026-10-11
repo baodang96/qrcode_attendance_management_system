@@ -120,7 +120,7 @@ export default function LecturerClassesScreen() {
               <View className="flex-row items-center py-2 border-t border-gray-100 justify-between">
                 <View className="flex-row items-center">
                   <Ionicons name="people-outline" size={14} color="#64748b" />
-                  <Text className="text-xs text-figma-muted ml-1">Sĩ số: 45 SV</Text>
+                  <Text className="text-xs text-figma-muted ml-1">Sĩ số: {item.studentCount !== undefined ? `${item.studentCount} SV` : 'Đang tải...'}</Text>
                 </View>
                 <View className="flex-row items-center">
                   <Ionicons name="calendar-outline" size={14} color="#64748b" />

@@ -60,7 +60,7 @@ export default function LecturerDashboardScreen() {
               {activeSession.classGroupName} - {activeSession.courseName}
             </Text>
             <Text className="text-white/80 text-xs mb-4">
-              Đã điểm danh: {activeSession.attendanceCount}/{activeSession.enrolledCount || 45} SV • PIN: {activeSession.qrToken ? activeSession.qrToken.slice(-6) : '839201'}
+              Đã điểm danh: {activeSession.attendanceCount}/{activeSession.enrolledCount ?? 0} SV • PIN: {activeSession.qrToken ? activeSession.qrToken.slice(-6) : '------'}
             </Text>
 
             <View className="flex-row space-x-2">
@@ -195,7 +195,7 @@ export default function LecturerDashboardScreen() {
                 </View>
                 <View className="flex-row items-center justify-between">
                   <Text className="text-xs text-figma-muted">
-                    {new Date(session.startedAt).toLocaleDateString('vi-VN')} • Có mặt: {session.attendanceCount}/{session.enrolledCount || 45} SV
+                    {new Date(session.startedAt).toLocaleDateString('vi-VN')} • Có mặt: {session.attendanceCount}/{session.enrolledCount ?? 0} SV
                   </Text>
                   <Ionicons name="chevron-forward" size={14} color="#94a3b8" />
                 </View>

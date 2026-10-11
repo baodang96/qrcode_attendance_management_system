@@ -117,7 +117,7 @@ export default function SessionAttendanceScreen() {
             <Ionicons name="arrow-back" size={20} color="#022448" />
           </TouchableOpacity>
           <View className="flex-1">
-            <Text className="text-xl font-extrabold text-figma-navy numberOfLines={1}">
+            <Text className="text-xl font-extrabold text-figma-navy" numberOfLines={1}>
               {session?.classGroupName || `Phiên #${sessionId}`}
             </Text>
             <Text className="text-xs text-figma-muted">

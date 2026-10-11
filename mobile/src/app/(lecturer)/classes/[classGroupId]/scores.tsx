@@ -42,7 +42,7 @@ export default function ClassScoresScreen() {
     if (!classGroupId) return;
     setLoading(true);
     try {
-      const [cfg, scoreData] = await Promise.all([
+      const [cfg, scoreData, enrolledStudents] = await Promise.all([
         apiService.getScoreConfig(classGroupId).catch(() => ({
           classGroupId,
           enabled: true,
@@ -52,15 +52,31 @@ export default function ClassScoresScreen() {
           bonusScore: 0,
         })),
         apiService.getClassScores(classGroupId).catch(() => []),
+        apiService.getClassGroupStudents(classGroupId).catch(() => []),
       ]);
 
       setConfig(cfg);
       setDefaultScore(cfg.defaultScore?.toString() || '10');
       setAbsentPenalty(cfg.absentExcusedPenalty?.toString() || '2');
       setUnexcusedPenalty(cfg.absentUnexcusedPenalty?.toString() || '5');
-      setScores(scoreData.length > 0 ? scoreData : getFallbackScores());
+
+      if (scoreData.length > 0) {
+        setScores(scoreData);
+      } else if (enrolledStudents.length > 0) {
+        // Map enrolled students to initial scores based on config default score
+        const mapped: StudentScoreSummary[] = enrolledStudents.map((st) => ({
+          studentId: st.studentId,
+          studentName: st.name,
+          studentEmail: st.email,
+          sessionScores: [],
+          averageScore: cfg.defaultScore || 10.0,
+        }));
+        setScores(mapped);
+      } else {
+        setScores([]);
+      }
     } catch {
-      setScores(getFallbackScores());
+      setScores([]);
     } finally {
       setLoading(false);
     }
@@ -386,14 +402,4 @@ export default function ClassScoresScreen() {
       </Modal>
     </SafeAreaView>
   );
-}
-
-function getFallbackScores(): StudentScoreSummary[] {
-  return [
-    { studentId: '20081234', studentName: 'Nguyễn Văn An', studentEmail: '20081234@student.iuh.edu.vn', sessionScores: [], averageScore: 9.3 },
-    { studentId: '20081235', studentName: 'Trần Thị Bình', studentEmail: '20081235@student.iuh.edu.vn', sessionScores: [], averageScore: 8.7 },
-    { studentId: '20081236', studentName: 'Lê Hoàng Cường', studentEmail: '20081236@student.iuh.edu.vn', sessionScores: [], averageScore: 7.3 },
-    { studentId: '20081237', studentName: 'Phạm Minh Đức', studentEmail: '20081237@student.iuh.edu.vn', sessionScores: [], averageScore: 10.0 },
-    { studentId: '20081238', studentName: 'Hoàng Lan Hương', studentEmail: '20081238@student.iuh.edu.vn', sessionScores: [], averageScore: 5.3 },
-  ];
 }

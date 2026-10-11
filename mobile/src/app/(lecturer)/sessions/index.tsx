@@ -167,7 +167,7 @@ export default function LecturerSessionsScreen() {
           }
           renderItem={({ item }) => {
             const isActive = item.status === 'ACTIVE';
-            const pinCode = item.qrToken ? item.qrToken.slice(-6) : '839201';
+            const pinCode = item.qrToken ? item.qrToken.slice(-6) : '------';
 
             return (
               <Card className="mb-3.5 p-4">
@@ -206,7 +206,7 @@ export default function LecturerSessionsScreen() {
                   <View className="flex-row items-center">
                     <Ionicons name="people-outline" size={14} color="#64748b" />
                     <Text className="text-xs font-semibold text-figma-navy ml-1">
-                      {item.attendanceCount}/{item.enrolledCount || 45} SV
+                      {item.attendanceCount}/{item.enrolledCount ?? 0} SV
                     </Text>
                   </View>
                 </View>

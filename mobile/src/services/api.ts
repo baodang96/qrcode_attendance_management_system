@@ -126,7 +126,24 @@ export async function toggleUserStatusApi(id: string): Promise<void> {
 // --- CLASS GROUPS ---
 export async function getClassGroupsApi(): Promise<ClassGroupDto[]> {
   const res = await api.get<ClassGroupDto[]>('/class-groups');
-  return res.data;
+  const groups = res.data;
+  if (!Array.isArray(groups)) return [];
+
+  // Try enriching with student counts if authorized (lecturer/admin)
+  const enriched = await Promise.all(
+    groups.map(async (cg) => {
+      try {
+        const students = await getClassGroupStudentsApi(cg.id);
+        return {
+          ...cg,
+          studentCount: students.length,
+        };
+      } catch {
+        return cg;
+      }
+    })
+  );
+  return enriched;
 }
 
 export async function createClassGroupApi(
@@ -348,8 +365,13 @@ export async function updateStudentScoreApi(
 }
 
 // --- REPORTS ---
+export async function getAttendanceReportsApi(): Promise<ReportResponse[]> {
+  const res = await api.get<ReportResponse[]>('/reports/attendance');
+  return res.data;
+}
+
 export async function getClassGroupReportApi(classGroupId: string): Promise<ReportResponse> {
-  const res = await api.get<ReportResponse>(`/reports/class-group/${classGroupId}`);
+  const res = await api.get<ReportResponse>(`/reports/attendance/${classGroupId}`);
   return res.data;
 }
 
@@ -582,20 +604,50 @@ export async function getLecturerDashboardApi() {
     getClassGroupsApi().catch(() => []),
   ]);
 
-  const activeSessions = sessions.filter((s) => s.status === 'ACTIVE');
+  // Fetch actual enrolled students for each class group to get true enrolled count
+  const classGroupsWithStudents = await Promise.all(
+    classGroups.map(async (cg) => {
+      try {
+        const students = await getClassGroupStudentsApi(cg.id);
+        return {
+          ...cg,
+          studentCount: students.length,
+          students,
+        };
+      } catch {
+        return {
+          ...cg,
+          studentCount: 0,
+          students: [],
+        };
+      }
+    })
+  );
+
+  const sortedSessions = [...sessions].sort(
+    (a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime()
+  );
+
+  const activeSessions = sortedSessions.filter((s) => s.status === 'ACTIVE');
   const todayStr = new Date().toISOString().split('T')[0];
-  const todaySessions = sessions.filter(
+  const todaySessions = sortedSessions.filter(
     (s) => s.startedAt && s.startedAt.startsWith(todayStr)
   );
 
-  const totalCheckIns = sessions.reduce((acc, s) => acc + (s.attendanceCount || 0), 0);
-  const totalStudents = classGroups.reduce((acc, cg) => acc + (cg.totalSessions || 45), 0);
+  const totalCheckIns = sortedSessions.reduce((acc, s) => acc + (s.attendanceCount || 0), 0);
+  const totalStudents = classGroupsWithStudents.reduce(
+    (acc, cg) => acc + (cg.studentCount || 0),
+    0
+  );
 
   return {
-    sessions,
-    classGroups,
+    sessions: sortedSessions,
+    classGroups: classGroupsWithStudents,
     activeSessions,
     todaySessions,
+    totalStudents,
+    totalClasses: classGroups.length,
+    recentSessions: sortedSessions.slice(0, 5),
     stats: {
       activeSessionsCount: activeSessions.length,
       totalClassesCount: classGroups.length,
@@ -689,6 +741,7 @@ export const apiService = {
   updateStudentScore: updateStudentScoreApi,
 
   // Reports
+  getAttendanceReports: getAttendanceReportsApi,
   getClassGroupReport: getClassGroupReportApi,
   getSessionReport: getSessionReportApi,
   getStudentReport: getStudentReportApi,
