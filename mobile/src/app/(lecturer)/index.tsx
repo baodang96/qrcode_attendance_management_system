@@ -87,36 +87,49 @@ export default function LecturerDashboardScreen() {
           </Card>
         ) : (
           /* Quick Session Start Banner */
-          <LinearGradient
-            colors={['#0055c9', '#022448']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            className="p-5 rounded-3xl mb-5 shadow-md shadow-iuh-500/25"
+          <View
+            style={{
+              borderRadius: 24,
+              overflow: 'hidden',
+              marginBottom: 20,
+              shadowColor: '#0055c9',
+              shadowOffset: { width: 0, height: 4 },
+              shadowOpacity: 0.25,
+              shadowRadius: 12,
+              elevation: 4,
+            }}
           >
-            <View className="flex-row items-center justify-between">
-              <View className="flex-1 pr-4">
-                <Text className="text-white/80 text-xs font-semibold uppercase tracking-wider mb-1">
-                  Điểm danh lớp học
-                </Text>
-                <Text className="text-white text-xl font-bold mb-1.5">
-                  Tạo phiên điểm danh mới
-                </Text>
-                <Text className="text-white/80 text-xs mb-3.5">
-                  Chiếu mã QR và nhận diện sinh viên quét vào lớp tức thì
-                </Text>
-                <Button
-                  title="Tạo phiên ngay"
-                  variant="secondary"
-                  size="sm"
-                  icon={<Ionicons name="add-circle" size={16} color="#00419e" />}
-                  onPress={() => router.push('/(lecturer)/sessions' as any)}
-                />
+            <LinearGradient
+              colors={['#0055c9', '#022448']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={{ padding: 20, paddingBottom: 22, minHeight: 150 }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <View style={{ flex: 1, paddingRight: 16 }}>
+                  <Text style={{ color: 'rgba(255, 255, 255, 0.85)', fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>
+                    Điểm danh lớp học
+                  </Text>
+                  <Text style={{ color: '#ffffff', fontSize: 20, fontWeight: '800', marginBottom: 4 }}>
+                    Tạo phiên điểm danh mới
+                  </Text>
+                  <Text style={{ color: 'rgba(255, 255, 255, 0.85)', fontSize: 12, marginBottom: 14 }}>
+                    Chiếu mã QR và nhận diện sinh viên quét vào lớp tức thì
+                  </Text>
+                  <Button
+                    title="Tạo phiên ngay"
+                    variant="secondary"
+                    size="sm"
+                    icon={<Ionicons name="add-circle" size={16} color="#00419e" />}
+                    onPress={() => router.push('/(lecturer)/sessions' as any)}
+                  />
+                </View>
+                <View style={{ width: 64, height: 64, borderRadius: 18, backgroundColor: 'rgba(255, 255, 255, 0.2)', alignItems: 'center', justifyContent: 'center' }}>
+                  <Ionicons name="qr-code" size={32} color="#ffffff" />
+                </View>
               </View>
-              <View className="w-16 h-16 rounded-2xl bg-white/20 items-center justify-center">
-                <Ionicons name="qr-code" size={32} color="#ffffff" />
-              </View>
-            </View>
-          </LinearGradient>
+            </LinearGradient>
+          </View>
         )}
 
         {/* Stats Row */}

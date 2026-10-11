@@ -241,6 +241,11 @@ export async function closeSessionApi(id: string): Promise<SessionResponse> {
   return res.data;
 }
 
+export async function getSessionsByClassGroupApi(classGroupId: string): Promise<SessionResponse[]> {
+  const res = await api.get<SessionResponse[]>(`/sessions/class-group/${classGroupId}`);
+  return res.data;
+}
+
 // --- ATTENDANCE ---
 export async function submitAttendanceApi(payload: { qrToken: string }): Promise<AttendanceResponse> {
   const res = await api.post<AttendanceResponse>('/attendance', payload);
@@ -378,16 +383,15 @@ export interface StudentScoreItemView {
 }
 
 export async function getStudentScoresViewApi(): Promise<StudentScoreItemView[]> {
-  const [classes, myAttendance, allSessions] = await Promise.all([
+  const [classes, myAttendance] = await Promise.all([
     getClassGroupsApi().catch(() => []),
     getMyAttendanceApi().catch(() => []),
-    getSessionsApi().catch(() => []),
   ]);
 
   const items: StudentScoreItemView[] = [];
 
   for (const cls of classes) {
-    const classSessions = allSessions.filter((s) => s.classGroupId === cls.id);
+    const classSessions = await getSessionsByClassGroupApi(cls.id).catch(() => []);
     const sessionIds = new Set(classSessions.map((s) => s.id));
     const classRecords = myAttendance.filter((r) => sessionIds.has(r.sessionId));
 
@@ -478,74 +482,75 @@ export async function getStudentScoresViewApi(): Promise<StudentScoreItemView[]>
 }
 
 export async function getStudentDashboardApi() {
-  const [enrolledClasses, myAttendanceRecords, allSessions] = await Promise.all([
+  const [enrolledClasses, myAttendanceRecords] = await Promise.all([
     getClassGroupsApi().catch(() => []),
     getMyAttendanceApi().catch(() => []),
-    getSessionsApi().catch(() => []),
   ]);
 
-  const classDetails = enrolledClasses.map((cg) => {
-    const classSessions = allSessions.filter((s) => s.classGroupId === cg.id);
-    const sessionIds = new Set(classSessions.map((s) => s.id));
-    const myClassRecords = myAttendanceRecords.filter((rec) =>
-      sessionIds.has(rec.sessionId)
-    );
+  const classDetails = await Promise.all(
+    enrolledClasses.map(async (cg) => {
+      const classSessions = await getSessionsByClassGroupApi(cg.id).catch(() => []);
+      const sessionIds = new Set(classSessions.map((s) => s.id));
+      const myClassRecords = myAttendanceRecords.filter((rec) =>
+        sessionIds.has(rec.sessionId)
+      );
 
-    const attendedCount = myClassRecords.filter(
-      (r) => r.verificationStatus === 'VERIFIED' || r.verificationStatus === 'EXCUSED'
-    ).length;
+      const attendedCount = myClassRecords.filter(
+        (r) => r.verificationStatus === 'VERIFIED' || r.verificationStatus === 'EXCUSED'
+      ).length;
 
-    const createdSessions = classSessions.length;
-    const courseTotalSessions = cg.totalSessions || 15;
+      const createdSessions = classSessions.length;
+      const courseTotalSessions = cg.totalSessions || 15;
 
-    // % Điểm danh = số lần đã điểm danh thành công / số phiên điểm danh đã tạo của lớp
-    const attendancePercent =
-      createdSessions > 0 ? Math.round((attendedCount / createdSessions) * 100) : 100;
+      // % Điểm danh = số lần đã điểm danh thành công / số phiên điểm danh đã tạo của lớp
+      const attendancePercent =
+        createdSessions > 0 ? Math.round((attendedCount / createdSessions) * 100) : 100;
 
-    // Số buổi vắng = số phiên đã tạo - số lần điểm danh thành công
-    const missedCount = Math.max(0, createdSessions - attendedCount);
+      // Số buổi vắng = số phiên đã tạo - số lần điểm danh thành công
+      const missedCount = Math.max(0, createdSessions - attendedCount);
 
-    // % An toàn = (tổng số tiết môn - số buổi vắng) / tổng số tiết môn * 100%
-    const safetyPercent = Math.max(
-      0,
-      Math.min(
-        100,
-        Math.round(((courseTotalSessions - missedCount) / courseTotalSessions) * 100)
-      )
-    );
+      // % An toàn = (tổng số tiết môn - số buổi vắng) / tổng số tiết môn * 100%
+      const safetyPercent = Math.max(
+        0,
+        Math.min(
+          100,
+          Math.round(((courseTotalSessions - missedCount) / courseTotalSessions) * 100)
+        )
+      );
 
-    let riskStatus: 'SAFE' | 'WARNING' | 'ELIGIBLE_BAN' | 'EXAM_BANNED' = 'SAFE';
-    if (cg.examBanned === true) {
-      riskStatus = 'EXAM_BANNED';
-    } else if (safetyPercent < 80) {
-      riskStatus = 'ELIGIBLE_BAN';
-    } else if (safetyPercent < 85 || (createdSessions >= 2 && missedCount >= 2)) {
-      riskStatus = 'WARNING';
-    } else {
-      riskStatus = 'SAFE';
-    }
+      let riskStatus: 'SAFE' | 'WARNING' | 'ELIGIBLE_BAN' | 'EXAM_BANNED' = 'SAFE';
+      if (cg.examBanned === true) {
+        riskStatus = 'EXAM_BANNED';
+      } else if (safetyPercent < 80) {
+        riskStatus = 'ELIGIBLE_BAN';
+      } else if (safetyPercent < 85 || (createdSessions >= 2 && missedCount >= 2)) {
+        riskStatus = 'WARNING';
+      } else {
+        riskStatus = 'SAFE';
+      }
 
-    return {
-      classGroup: cg,
-      sessions: classSessions,
-      myRecords: myClassRecords,
-      scoreConfig: {
-        classGroupId: cg.id,
-        enabled: true,
-        defaultScore: 10,
-        absentExcusedPenalty: 2,
-        absentUnexcusedPenalty: 5,
-        bonusScore: 0,
-      },
-      totalSessions: createdSessions,
-      courseTotalSessions,
-      attendedCount,
-      missedCount,
-      attendancePercent,
-      safetyPercent,
-      riskStatus,
-    };
-  });
+      return {
+        classGroup: cg,
+        sessions: classSessions,
+        myRecords: myClassRecords,
+        scoreConfig: {
+          classGroupId: cg.id,
+          enabled: true,
+          defaultScore: 10,
+          absentExcusedPenalty: 2,
+          absentUnexcusedPenalty: 5,
+          bonusScore: 0,
+        },
+        totalSessions: createdSessions,
+        courseTotalSessions,
+        attendedCount,
+        missedCount,
+        attendancePercent,
+        safetyPercent,
+        riskStatus,
+      };
+    })
+  );
 
   const totalAttended = myAttendanceRecords.filter(
     (r) => r.verificationStatus === 'VERIFIED' || r.verificationStatus === 'EXCUSED'
@@ -659,6 +664,7 @@ export const apiService = {
 
   // Sessions
   getSessions: getSessionsApi,
+  getSessionsByClassGroup: getSessionsByClassGroupApi,
   createSession: createSessionApi,
   getSessionById: getSessionByIdApi,
   closeSession: closeSessionApi,

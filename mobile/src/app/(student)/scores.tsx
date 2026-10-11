@@ -40,31 +40,44 @@ export default function StudentScoresScreen() {
         </Text>
 
         {/* Quick Summary Banner with LinearGradient */}
-        <LinearGradient
-          colors={['#0055c9', '#022448']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          className="p-4.5 rounded-3xl mb-3 shadow-md shadow-iuh-500/25"
+        <View
+          style={{
+            borderRadius: 22,
+            overflow: 'hidden',
+            marginBottom: 14,
+            shadowColor: '#0055c9',
+            shadowOffset: { width: 0, height: 4 },
+            shadowOpacity: 0.25,
+            shadowRadius: 10,
+            elevation: 4,
+          }}
         >
-          <View className="flex-row items-center justify-between">
-            <View>
-              <Text className="text-white/80 text-xs font-semibold uppercase tracking-wider">
-                Điểm trung bình chuyên cần
-              </Text>
-              <Text className="text-white text-3xl font-extrabold mt-0.5">
-                {avgScore} <Text className="text-sm font-normal text-white/80">/ 10</Text>
-              </Text>
-            </View>
-            <View className="items-end">
-              <View className="bg-white/20 px-3 py-1.5 rounded-full mb-1">
-                <Text className="text-white text-xs font-bold">
-                  {eligibleCount}/{totalCount} Môn đủ điều kiện
+          <LinearGradient
+            colors={['#0055c9', '#022448']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={{ padding: 20, paddingVertical: 20, minHeight: 96 }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <View>
+                <Text style={{ color: 'rgba(255, 255, 255, 0.85)', fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                  Điểm trung bình chuyên cần
+                </Text>
+                <Text style={{ color: '#ffffff', fontSize: 28, fontWeight: '800', marginTop: 4 }}>
+                  {avgScore} <Text style={{ fontSize: 14, fontWeight: '400', color: 'rgba(255, 255, 255, 0.8)' }}>/ 10</Text>
                 </Text>
               </View>
-              <Text className="text-white/70 text-[10px]">Quy chế học vụ IUH</Text>
+              <View style={{ alignItems: 'flex-end' }}>
+                <View style={{ backgroundColor: 'rgba(255, 255, 255, 0.2)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, marginBottom: 4 }}>
+                  <Text style={{ color: '#ffffff', fontSize: 12, fontWeight: '700' }}>
+                    {eligibleCount}/{totalCount} Môn đủ điều kiện
+                  </Text>
+                </View>
+                <Text style={{ color: 'rgba(255, 255, 255, 0.7)', fontSize: 10 }}>Quy chế học vụ IUH</Text>
+              </View>
             </View>
-          </View>
-        </LinearGradient>
+          </LinearGradient>
+        </View>
       </View>
 
       {isLoading ? (
