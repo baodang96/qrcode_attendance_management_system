@@ -129,8 +129,8 @@ export default function StudentDashboardScreen() {
             <Text className="text-base font-bold text-figma-navy mb-3">
               Chỉ số chuyên cần học kỳ
             </Text>
-            <View className="flex-row space-x-3 mb-3">
-              <View className="flex-1 mr-1.5">
+            <View style={{ flexDirection: 'row', gap: 12, marginBottom: 16 }}>
+              <View style={{ flex: 1 }}>
                 <StatsCard
                   label="Tổng buổi có mặt"
                   value={data?.totalAttended ?? 0}
@@ -140,7 +140,7 @@ export default function StudentDashboardScreen() {
                   icon={<Ionicons name="checkmark-done" size={20} color="#10b981" />}
                 />
               </View>
-              <View className="flex-1 ml-1.5">
+              <View style={{ flex: 1 }}>
                 <StatsCard
                   label="Vắng mặt"
                   value={data?.totalMissed ?? 0}

@@ -13,26 +13,30 @@ interface StatsCardProps {
   className?: string;
 }
 
-const colorStyles: Record<StatsCardColor, { bg: string; border: string; valueColor: string }> = {
+const colorStyles: Record<StatsCardColor, { bg: string; border: string; valueColor: string; trendColor: string }> = {
   primary: {
-    bg: 'bg-blue-50',
-    border: 'border-blue-100',
-    valueColor: 'text-iuh-600',
+    bg: '#eff6ff',
+    border: '#dbeafe',
+    valueColor: '#0055c9',
+    trendColor: '#0055c9',
   },
   accent: {
-    bg: 'bg-emerald-50',
-    border: 'border-emerald-100',
-    valueColor: 'text-emerald-600',
+    bg: '#ecfdf5',
+    border: '#d1fae5',
+    valueColor: '#059669',
+    trendColor: '#059669',
   },
   warning: {
-    bg: 'bg-amber-50',
-    border: 'border-amber-100',
-    valueColor: 'text-amber-600',
+    bg: '#fffbeb',
+    border: '#fef3c7',
+    valueColor: '#d97706',
+    trendColor: '#d97706',
   },
   danger: {
-    bg: 'bg-rose-50',
-    border: 'border-rose-100',
-    valueColor: 'text-rose-600',
+    bg: '#fff1f2',
+    border: '#ffe4e6',
+    valueColor: '#e11d48',
+    trendColor: '#e11d48',
   },
 };
 
@@ -49,33 +53,42 @@ export const StatsCard: React.FC<StatsCardProps> = ({
 
   return (
     <View
-      className={`rounded-2xl p-4.5 border ${current.bg} ${current.border} ${className}`}
-      style={styles.card}
+      style={[
+        styles.card,
+        {
+          backgroundColor: current.bg,
+          borderColor: current.border,
+        },
+      ]}
+      className={className}
     >
-      <View className="flex-row items-center justify-between mb-2">
-        <Text className="text-xs font-medium text-figma-subtext uppercase tracking-wider">
+      <View style={styles.headerRow}>
+        <Text style={styles.label} numberOfLines={2}>
           {label}
         </Text>
-        <View className="p-2 rounded-xl bg-white shadow-sm">
+        <View style={styles.iconContainer}>
           {icon}
         </View>
       </View>
 
-      <Text className={`text-2xl font-bold ${current.valueColor}`}>
+      <Text style={[styles.valueText, { color: current.valueColor }]}>
         {value}
       </Text>
 
-      {trend && (
-        <View className="flex-row items-center mt-2">
+      {trend ? (
+        <View style={styles.trendRow}>
           <Text
-            className={`text-xs font-semibold ${
-              trendUp ? 'text-emerald-600' : 'text-rose-600'
-            }`}
+            style={[
+              styles.trendText,
+              { color: trendUp ? '#059669' : '#e11d48' },
+            ]}
           >
             {trendUp ? '↑ ' : '↓ '}
             {trend}
           </Text>
         </View>
+      ) : (
+        <View style={{ height: 18 }} />
       )}
     </View>
   );
@@ -83,10 +96,59 @@ export const StatsCard: React.FC<StatsCardProps> = ({
 
 const styles = StyleSheet.create({
   card: {
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 16,
+    paddingBottom: 16,
+    minHeight: 130,
+    justifyContent: 'space-between',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.04,
     shadowRadius: 6,
     elevation: 2,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  label: {
+    flex: 1,
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#475569',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+    marginRight: 6,
+  },
+  iconContainer: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: '#ffffff',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.06,
+    shadowRadius: 3,
+    elevation: 1,
+  },
+  valueText: {
+    fontSize: 26,
+    fontWeight: '800',
+    marginVertical: 2,
+  },
+  trendRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 2,
+  },
+  trendText: {
+    fontSize: 12,
+    fontWeight: '700',
+    lineHeight: 18,
   },
 });
