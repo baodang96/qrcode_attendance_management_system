@@ -9,6 +9,16 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { toastConfig } from '@/utils/toastConfig';
 import { useAuthStore } from '@/stores/authStore';
 
+import NetInfo from '@react-native-community/netinfo';
+import { onlineManager } from '@tanstack/react-query';
+
+// Sync TanStack Query online status with device network
+onlineManager.setEventListener((setOnline) => {
+  return NetInfo.addEventListener((state) => {
+    setOnline(!!state.isConnected);
+  });
+});
+
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 const queryClient = new QueryClient({
