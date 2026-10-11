@@ -162,7 +162,7 @@ export default function LecturerReportsScreen() {
                   <View className="flex-row items-center bg-rose-50 px-2.5 py-1.5 rounded-xl border border-rose-200 my-2">
                     <Ionicons name="alert-circle" size={14} color="#ba1a1a" className="mr-1" />
                     <Text className="text-xs text-rose-700 font-semibold ml-1">
-                      {item.warningStudentCount} sinh viên nguy cơ cấm thi (vắng &gt; 15%)
+                      {item.warningStudentCount} sinh viên nguy cơ cấm thi (vắng ≥ 15%)
                     </Text>
                   </View>
                 ) : (

@@ -375,11 +375,11 @@ export default function ReportsPage() {
                 {/* Card 3: Exam Ban Warning */}
                 <div className="glass-card p-5 border border-[#ffdad6] bg-[#ffdad6]/30 flex items-center justify-between">
                   <div>
-                    <p className="text-[11px] font-bold uppercase text-[#ba1a1a] tracking-wider">Nguy Cơ Cấm Thi (&gt;20% Vắng)</p>
+                    <p className="text-[11px] font-bold uppercase text-[#ba1a1a] tracking-wider">Nguy Cơ Cấm Thi (Vắng ≥ 15%)</p>
                     <p className="text-3xl font-black text-[#ba1a1a] font-display mt-1">
                       {selectedReport.warningStudentCount} <span className="text-xs font-normal text-[#ba1a1a]">Sinh viên</span>
                     </p>
-                    <p className="text-[11px] text-[#b45309] font-bold mt-1">Cần gửi thông báo gia đình</p>
+                    <p className="text-[11px] text-[#b45309] font-bold mt-1">Vắng ≥ 15% môn học hoặc cấm thi</p>
                   </div>
                   <div className="w-12 h-12 rounded-2xl bg-[#ffdad6] border border-[#ba1a1a]/40 flex items-center justify-center text-[#ba1a1a] animate-pulse">
                     <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -393,10 +393,10 @@ export default function ReportsPage() {
                   <div>
                     <p className="text-[11px] font-bold uppercase text-[#64748b] tracking-wider">Số Buổi Đã Giảng Dạy</p>
                     <p className="text-3xl font-black text-[#022448] font-display mt-1">
-                      {selectedReport.totalSessions} <span className="text-xs font-normal text-slate-500">/ 15 Buổi</span>
+                      {selectedReport.totalSessions} <span className="text-xs font-normal text-slate-500">/ {selectedReport.courseTotalSessions || 15} Buổi</span>
                     </p>
                     <p className="text-[11px] text-[#0055c9] font-bold mt-1">
-                      Tiến độ chương trình đạt {Math.round((selectedReport.totalSessions / 15) * 100)}%
+                      Tiến độ chương trình đạt {Math.min(100, Math.round((selectedReport.totalSessions / (selectedReport.courseTotalSessions || 15)) * 100))}%
                     </p>
                   </div>
                   <div className="w-12 h-12 rounded-2xl bg-[#e5eeff] border border-[#adc8f5] flex items-center justify-center text-[#0055c9]">

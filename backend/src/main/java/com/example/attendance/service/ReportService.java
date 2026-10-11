@@ -57,12 +57,25 @@ public class ReportService {
 
         var enrollments = enrollmentRepository.findByClassGroupId(classGroupId);
         long warningCount = 0;
-        if (!sessions.isEmpty() && !enrollments.isEmpty()) {
-            final long totalSess = sessions.size();
+        int courseTotalSessions = (classGroup.getCourse() != null && classGroup.getCourse().getTotalSessions() != null && classGroup.getCourse().getTotalSessions() > 0)
+                ? classGroup.getCourse().getTotalSessions()
+                : 15;
+
+        if (!enrollments.isEmpty()) {
+            final long totalConductedSessions = sessions.size();
             warningCount = enrollments.stream().filter(e -> {
+                if (Boolean.TRUE.equals(e.getExamBanned())) {
+                    return true;
+                }
+                if (totalConductedSessions == 0) {
+                    return false;
+                }
                 long studentAttended = attendanceRecordRepository.countVerifiedByStudentIdAndClassGroupId(e.getStudent().getId(), classGroupId);
-                double rate = (studentAttended * 100.0) / totalSess;
-                return rate < 80.0;
+                long missedSessions = Math.max(0, totalConductedSessions - studentAttended);
+                // % vắng = (Tổng số phiên đã diễn ra - Số phiên đã điểm danh) / Tổng số session của môn học
+                double absentRate = (missedSessions * 100.0) / courseTotalSessions;
+                // Nguy cơ cấm thi khi vắng từ 15% tổng số buổi trở lên (dưới 85% an toàn)
+                return absentRate >= 15.0;
             }).count();
         }
 
@@ -75,6 +88,7 @@ public class ReportService {
             report.setSemester(classGroup.getCourse().getSemester().getName());
         }
         report.setTotalSessions(sessions.size());
+        report.setCourseTotalSessions(courseTotalSessions);
         report.setTotalEnrolled(enrolledCount);
         report.setWarningStudentCount(warningCount);
         report.setAverageAttendancePercent(Math.round(averagePercent * 100.0) / 100.0);

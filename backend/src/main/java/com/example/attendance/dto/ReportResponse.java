@@ -9,6 +9,7 @@ public class ReportResponse {
     private String courseCode;
     private String semester;
     private long totalSessions;
+    private long courseTotalSessions;
     private long totalEnrolled;
     private long warningStudentCount;
     private double averageAttendancePercent;
@@ -33,6 +34,9 @@ public class ReportResponse {
 
     public long getTotalSessions() { return totalSessions; }
     public void setTotalSessions(long totalSessions) { this.totalSessions = totalSessions; }
+
+    public long getCourseTotalSessions() { return courseTotalSessions; }
+    public void setCourseTotalSessions(long courseTotalSessions) { this.courseTotalSessions = courseTotalSessions; }
 
     public long getTotalEnrolled() { return totalEnrolled; }
     public void setTotalEnrolled(long totalEnrolled) { this.totalEnrolled = totalEnrolled; }
