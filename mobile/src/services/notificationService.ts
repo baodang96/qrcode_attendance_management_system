@@ -1,23 +1,43 @@
-import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
+import Toast from 'react-native-toast-message';
 
-// Set default notification handler
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-    shouldShowBanner: true,
-    shouldShowList: true,
-    priority: Notifications.AndroidNotificationPriority.HIGH,
-  }),
-});
+// In Expo Go on Android (SDK 53+), expo-notifications throws an error when imported
+// because push notifications were removed from Expo Go. Development builds are recommended for full push support.
+const isAndroidExpoGo =
+  Platform.OS === 'android' &&
+  Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+
+let Notifications: any = null;
+
+if (!isAndroidExpoGo) {
+  try {
+    Notifications = require('expo-notifications');
+    Notifications?.setNotificationHandler({
+      handleNotification: async () => ({
+        shouldShowAlert: true,
+        shouldPlaySound: true,
+        shouldSetBadge: true,
+        shouldShowBanner: true,
+        shouldShowList: true,
+        priority: Notifications.AndroidNotificationPriority?.HIGH,
+      }),
+    });
+  } catch (err) {
+    console.warn('expo-notifications cannot be loaded in this environment:', err);
+    Notifications = null;
+  }
+}
 
 export const notificationService = {
   /**
    * Request push notification permissions and get device push token
    */
   async registerForPushNotificationsAsync(): Promise<string | null> {
+    if (!Notifications) {
+      return 'expo-go-mock-token';
+    }
+
     try {
       const { status: existingStatus } = await Notifications.getPermissionsAsync();
       let finalStatus = existingStatus;
@@ -40,7 +60,6 @@ export const notificationService = {
         });
       }
 
-      // Try get push token (may fail on emulator without Google Play Services or projectId, handle gracefully)
       try {
         const tokenData = await Notifications.getExpoPushTokenAsync();
         return tokenData.data;
@@ -57,6 +76,15 @@ export const notificationService = {
    * Send a local instant notification
    */
   async sendLocalNotification(title: string, body: string, data: Record<string, any> = {}): Promise<void> {
+    if (!Notifications) {
+      Toast.show({
+        type: 'info',
+        text1: title,
+        text2: body,
+      });
+      return;
+    }
+
     try {
       await Notifications.scheduleNotificationAsync({
         content: {
@@ -67,8 +95,12 @@ export const notificationService = {
         },
         trigger: null, // immediate
       });
-    } catch (e) {
-      console.warn('Could not trigger local notification', e);
+    } catch {
+      Toast.show({
+        type: 'info',
+        text1: title,
+        text2: body,
+      });
     }
   },
 
@@ -76,6 +108,10 @@ export const notificationService = {
    * Schedule a reminder notification
    */
   async scheduleSessionReminder(title: string, body: string, secondsFromNow: number): Promise<string | null> {
+    if (!Notifications) {
+      return null;
+    }
+
     try {
       const id = await Notifications.scheduleNotificationAsync({
         content: {
