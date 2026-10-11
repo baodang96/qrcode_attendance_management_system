@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import Toast from 'react-native-toast-message';
-import { sessionService } from '@/services/sessionService';
+import { apiService } from '@/services/api';
 import { SessionResponse } from '@/types';
 
 export function useCreateSessionMutation() {
@@ -12,7 +12,7 @@ export function useCreateSessionMutation() {
     { classGroupId: string; durationMinutes: number }
   >({
     mutationFn: async ({ classGroupId, durationMinutes }) => {
-      return await sessionService.createSession(classGroupId, durationMinutes);
+      return await apiService.createSession({ classGroupId, durationMinutes });
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['sessions'] });

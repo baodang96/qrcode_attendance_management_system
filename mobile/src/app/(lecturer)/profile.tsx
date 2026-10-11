@@ -9,7 +9,7 @@ import { Card, Button, Modal, Input } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { biometricService } from '@/services/biometricService';
 import { notificationService } from '@/services/notificationService';
-import api from '@/services/api';
+import { apiService } from '@/services/api';
 
 export default function LecturerProfileScreen() {
   const router = useRouter();
@@ -110,7 +110,7 @@ export default function LecturerProfileScreen() {
 
     setIsChangingPassword(true);
     try {
-      await api.put('/users/profile/password', {
+      await apiService.changePassword({
         oldPassword: oldPassword.trim(),
         newPassword: newPassword.trim(),
       });

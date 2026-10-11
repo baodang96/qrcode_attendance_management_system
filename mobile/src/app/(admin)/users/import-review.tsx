@@ -12,7 +12,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
 import Toast from 'react-native-toast-message';
 import { Card, Button, Badge, Modal, Input } from '@/components/ui';
-import { classService } from '@/services/classService';
+import { apiService } from '@/services/api';
 import { ClassGroupDto } from '@/types';
 import {
   ParsedStudent,
@@ -53,7 +53,7 @@ export default function AdminImportReviewScreen() {
   useEffect(() => {
     async function loadData() {
       try {
-        const groups = await classService.getClassGroups();
+        const groups = await apiService.getClassGroups();
         setClassGroups(groups);
         if (groups.length > 0) {
           setSelectedClassId(groups[0].id);
@@ -234,7 +234,7 @@ export default function AdminImportReviewScreen() {
 
     setIsValidating(true);
     try {
-      const existingRoster = await classService.getClassGroupStudents(selectedClassId).catch(() => []);
+      const existingRoster = await apiService.getClassGroupStudents(selectedClassId).catch(() => []);
       const existingIds = new Set(existingRoster.map((s) => s.studentId?.toLowerCase().trim()));
       const seenImportIds = new Set<string>();
 
@@ -280,7 +280,7 @@ export default function AdminImportReviewScreen() {
     const selectedGroup = classGroups.find((g) => g.id === selectedClassId);
 
     try {
-      await classService.addStudentsToClassGroup(selectedClassId, validStudents);
+      await apiService.addStudentsToClassGroup(selectedClassId, validStudents);
       setShowValidationModal(false);
       setStudents([]);
       setValidationResults([]);

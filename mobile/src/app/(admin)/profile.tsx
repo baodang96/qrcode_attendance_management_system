@@ -6,7 +6,7 @@ import { useRouter } from 'expo-router';
 import Toast from 'react-native-toast-message';
 import { Card, Button, Modal, Input } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
-import api from '@/services/api';
+import { apiService } from '@/services/api';
 
 export default function AdminProfileScreen() {
   const router = useRouter();
@@ -56,7 +56,7 @@ export default function AdminProfileScreen() {
 
     setIsChangingPassword(true);
     try {
-      await api.put('/users/profile/password', {
+      await apiService.changePassword({
         oldPassword: oldPassword.trim(),
         newPassword: newPassword.trim(),
       });

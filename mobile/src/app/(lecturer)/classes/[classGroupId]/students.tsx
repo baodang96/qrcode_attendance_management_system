@@ -6,7 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { Card, SearchBar, Badge, Button, Modal, Input, EmptyState, Skeleton } from '@/components/ui';
 import { useClassGroupStudentsQuery } from '@/hooks/queries/useClassGroupsQuery';
-import { classService } from '@/services/classService';
+import { apiService } from '@/services/api';
 import { StudentDto } from '@/types';
 
 export default function ClassStudentsScreen() {
@@ -34,7 +34,7 @@ export default function ClassStudentsScreen() {
 
     setSavingEdit(true);
     try {
-      await classService.updateStudentInClass(classGroupId, editingStudent.studentId, {
+      await apiService.updateStudentInClass(classGroupId, editingStudent.studentId, {
         name: editName.trim(),
         email: editEmail.trim(),
         examBanned: editExamBanned,

@@ -120,16 +120,16 @@ export default function LoginScreen() {
     }
   };
 
-  // Demo shortcut for fast testing without active backend running
+  // Demo shortcut for fast testing with real backend database seeded accounts
   const handleQuickDemoLogin = (role: 'STUDENT' | 'LECTURER' | 'ADMIN') => {
     Haptics.selectionAsync();
     const demoUsers = {
-      STUDENT: { email: 'student@attendance.com', name: 'Nguyễn Văn An' },
-      LECTURER: { email: 'lecturer@attendance.com', name: 'ThS. Nguyễn Văn Giảng' },
-      ADMIN: { email: 'admin@attendance.com', name: 'Quản trị viên Hệ thống' },
+      STUDENT: { email: 'student1@attendance.com', password: 'student123' },
+      LECTURER: { email: 'lecturer@attendance.com', password: 'lecturer123' },
+      ADMIN: { email: 'admin@attendance.com', password: 'admin123' },
     };
     setEmail(demoUsers[role].email);
-    setPassword('123456');
+    setPassword(demoUsers[role].password);
   };
 
   return (

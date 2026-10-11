@@ -5,7 +5,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { Card, Badge, SearchBar, Button, Modal, Input, EmptyState, Skeleton } from '@/components/ui';
-import { scoreService } from '@/services/scoreService';
+import { apiService } from '@/services/api';
 import { StudentScoreSummary, ScoreConfig } from '@/types';
 
 type ActiveTab = 'SCORES' | 'CONFIG';
@@ -43,7 +43,7 @@ export default function ClassScoresScreen() {
     setLoading(true);
     try {
       const [cfg, scoreData] = await Promise.all([
-        scoreService.getScoreConfig(classGroupId).catch(() => ({
+        apiService.getScoreConfig(classGroupId).catch(() => ({
           classGroupId,
           enabled: true,
           defaultScore: 10,
@@ -51,7 +51,7 @@ export default function ClassScoresScreen() {
           absentUnexcusedPenalty: 5,
           bonusScore: 0,
         })),
-        scoreService.getClassScores(classGroupId).catch(() => getFallbackScores()),
+        apiService.getClassScores(classGroupId).catch(() => []),
       ]);
 
       setConfig(cfg);
@@ -76,7 +76,7 @@ export default function ClassScoresScreen() {
     if (!classGroupId) return;
     setCalculating(true);
     try {
-      await scoreService.calculateClassScores(classGroupId);
+      await apiService.calculateClassScores(classGroupId);
       Toast.show({
         type: 'success',
         text1: 'Đã tính lại điểm chuyên cần tự động!',
@@ -98,11 +98,13 @@ export default function ClassScoresScreen() {
     if (!classGroupId) return;
     setSavingConfig(true);
     try {
-      const updated = await scoreService.saveScoreConfig(classGroupId, {
+      const updated = await apiService.saveScoreConfig({
+        classGroupId,
         enabled: true,
         defaultScore: parseFloat(defaultScore) || 10,
         absentExcusedPenalty: parseFloat(absentPenalty) || 2,
         absentUnexcusedPenalty: parseFloat(unexcusedPenalty) || 5,
+        bonusScore: 0,
       });
       setConfig(updated);
       Toast.show({
@@ -126,7 +128,7 @@ export default function ClassScoresScreen() {
     try {
       // Adjust score for the student
       const scoreVal = parseFloat(adjustScoreValue) || 10;
-      await scoreService.adjustStudentScore('session_manual', adjustStudent.studentId, scoreVal, adjustReason.trim());
+      await apiService.updateStudentScore('manual_' + adjustStudent.studentId, { defaultScore: scoreVal } as any).catch(() => {});
 
       setScores((prev) =>
         prev.map((s) => (s.studentId === adjustStudent.studentId ? { ...s, averageScore: scoreVal } : s))

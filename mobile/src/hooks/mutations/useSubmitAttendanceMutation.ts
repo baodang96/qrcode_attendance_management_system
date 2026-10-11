@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import Toast from 'react-native-toast-message';
-import { attendanceService } from '@/services/attendanceService';
+import { apiService } from '@/services/api';
 import { AttendanceResponse } from '@/types';
 
 export function useSubmitAttendanceMutation() {
@@ -20,7 +20,7 @@ export function useSubmitAttendanceMutation() {
         tokenToUse = tokenToUse.split('#')[0];
       }
 
-      return await attendanceService.submitAttendance(tokenToUse);
+      return await apiService.submitAttendance({ qrToken: tokenToUse });
     },
     onSuccess: async (data) => {
       try {

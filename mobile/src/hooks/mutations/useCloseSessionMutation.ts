@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import Toast from 'react-native-toast-message';
-import { sessionService } from '@/services/sessionService';
+import { apiService } from '@/services/api';
 import { SessionResponse } from '@/types';
 
 export function useCloseSessionMutation() {
@@ -8,7 +8,7 @@ export function useCloseSessionMutation() {
 
   return useMutation<SessionResponse, Error, string>({
     mutationFn: async (sessionId: string) => {
-      return await sessionService.closeSession(sessionId);
+      return await apiService.closeSession(sessionId);
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['sessions'] });

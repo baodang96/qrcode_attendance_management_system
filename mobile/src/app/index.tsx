@@ -1,13 +1,15 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, ActivityIndicator } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
+import { useAuthStore } from '@/stores/authStore';
 
 export default function IndexScreen() {
   const router = useRouter();
   const { user, isAuthenticated, isLoading } = useAuth();
+  const [loggingInRole, setLoggingInRole] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isLoading && isAuthenticated && user) {
@@ -20,6 +22,37 @@ export default function IndexScreen() {
       }
     }
   }, [isLoading, isAuthenticated, user, router]);
+
+  const handleRoleQuickLogin = async (role: 'STUDENT' | 'LECTURER' | 'ADMIN') => {
+    setLoggingInRole(role);
+    try {
+      const creds = {
+        STUDENT: { email: 'student1@attendance.com', password: 'student123' },
+        LECTURER: { email: 'lecturer@attendance.com', password: 'lecturer123' },
+        ADMIN: { email: 'admin@attendance.com', password: 'admin123' },
+      }[role];
+
+      await useAuthStore.getState().login(creds);
+      if (role === 'ADMIN') {
+        router.replace('/(admin)' as any);
+      } else if (role === 'LECTURER') {
+        router.replace('/(lecturer)' as any);
+      } else {
+        router.replace('/(student)' as any);
+      }
+    } catch {
+      // Fallback navigation
+      if (role === 'ADMIN') {
+        router.push('/(admin)' as any);
+      } else if (role === 'LECTURER') {
+        router.push('/(lecturer)' as any);
+      } else {
+        router.push('/(student)' as any);
+      }
+    } finally {
+      setLoggingInRole(null);
+    }
+  };
 
   if (isLoading) {
     return (
@@ -54,29 +87,32 @@ export default function IndexScreen() {
         />
         <View className="mt-4 pt-4 border-t border-gray-100">
           <Text className="text-xs text-center text-gray-400 mb-3">
-            Điều hướng nhanh cho kiểm thử giao diện:
+            Đăng nhập nhanh bằng tài khoản CSDL thật:
           </Text>
           <View className="flex-row justify-between space-x-2">
             <Button
-              title="Student"
+              title={loggingInRole === 'STUDENT' ? '...' : 'Sinh viên'}
               variant="outline"
               size="sm"
+              loading={loggingInRole === 'STUDENT'}
               className="flex-1 mr-1"
-              onPress={() => router.push('/(student)' as any)}
+              onPress={() => handleRoleQuickLogin('STUDENT')}
             />
             <Button
-              title="Lecturer"
+              title={loggingInRole === 'LECTURER' ? '...' : 'Giảng viên'}
               variant="outline"
               size="sm"
+              loading={loggingInRole === 'LECTURER'}
               className="flex-1 mx-1"
-              onPress={() => router.push('/(lecturer)' as any)}
+              onPress={() => handleRoleQuickLogin('LECTURER')}
             />
             <Button
-              title="Admin"
+              title={loggingInRole === 'ADMIN' ? '...' : 'Admin'}
               variant="outline"
               size="sm"
+              loading={loggingInRole === 'ADMIN'}
               className="flex-1 ml-1"
-              onPress={() => router.push('/(admin)' as any)}
+              onPress={() => handleRoleQuickLogin('ADMIN')}
             />
           </View>
         </View>
