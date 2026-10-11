@@ -272,27 +272,65 @@ export async function updateAttendanceStatusApi(
 
 // --- SCORES ---
 export async function getClassScoresApi(classGroupId: string): Promise<StudentScoreSummary[]> {
-  const res = await api.get<StudentScoreSummary[]>(`/scores/class-group/${classGroupId}`);
+  const res = await api.get<StudentScoreSummary[]>(`/classes/${classGroupId}/scores`);
   return res.data;
 }
 
 export async function getScoreConfigApi(classGroupId: string): Promise<ScoreConfig> {
-  const res = await api.get<ScoreConfig>(`/scores/config/${classGroupId}`);
+  const res = await api.get<ScoreConfig>(`/classes/${classGroupId}/score-config`);
   return res.data;
 }
 
-export async function saveScoreConfigApi(config: ScoreConfig): Promise<ScoreConfig> {
-  const res = await api.post<ScoreConfig>('/scores/config', config);
+export async function saveScoreConfigApi(
+  classGroupIdOrConfig: string | ScoreConfig,
+  maybeConfig?: Partial<ScoreConfig>
+): Promise<ScoreConfig> {
+  let classGroupId: string;
+  let config: Partial<ScoreConfig>;
+
+  if (typeof classGroupIdOrConfig === 'string') {
+    classGroupId = classGroupIdOrConfig;
+    config = maybeConfig || {};
+  } else {
+    classGroupId = classGroupIdOrConfig.classGroupId;
+    config = classGroupIdOrConfig;
+  }
+
+  const res = await api.put<ScoreConfig>(`/classes/${classGroupId}/score-config`, config);
   return res.data;
 }
 
-export async function getStudentScoresApi(studentId: string): Promise<StudentScoreSummary[]> {
-  const res = await api.get<StudentScoreSummary[]>(`/scores/student/${studentId}`);
+export async function getStudentScoresApi(studentId?: string): Promise<StudentScoreSummary[]> {
+  const res = await api.get<StudentScoreSummary[]>('/scores/my');
   return res.data;
 }
 
-export async function calculateClassScoresApi(classGroupId: string): Promise<ClassScoreStatistics> {
-  const res = await api.post<ClassScoreStatistics>(`/scores/calculate/${classGroupId}`);
+export async function getMyScoreInClassApi(classGroupId: string): Promise<StudentScoreSummary> {
+  const res = await api.get<StudentScoreSummary>(`/scores/my/${classGroupId}`);
+  return res.data;
+}
+
+export async function getMyAllScoresApi(): Promise<StudentScoreSummary[]> {
+  const res = await api.get<StudentScoreSummary[]>('/scores/my');
+  return res.data;
+}
+
+export async function calculateClassScoresApi(classGroupId: string): Promise<void> {
+  await api.post(`/classes/${classGroupId}/scores/calculate`);
+}
+
+export async function adjustStudentScoreApi(
+  sessionId: string,
+  studentId: string,
+  score: number,
+  reason?: string
+): Promise<AttendanceScore> {
+  const res = await api.put<AttendanceScore>(`/sessions/${sessionId}/scores/${studentId}`, { score, reason });
+  return res.data;
+}
+
+export async function getClassStatisticsApi(classGroupId: string): Promise<ClassScoreStatistics> {
+  const res = await api.get<ClassScoreStatistics>(`/classes/${classGroupId}/scores/statistics`);
   return res.data;
 }
 
@@ -324,6 +362,121 @@ export async function getStudentReportApi(studentId: string): Promise<ReportResp
 // 3. DASHBOARDS AGGREGATION (REAL BACKEND DATA)
 // ==========================================
 
+export interface StudentScoreItemView {
+  classGroup: ClassGroupDto;
+  config: ScoreConfig;
+  scoreSummary?: StudentScoreSummary;
+  attendancePercent: number; // % điểm danh = số lần điểm danh thành công / số phiên đã tạo của lớp
+  attendedSessions: number;  // số lần điểm danh thành công
+  createdSessions: number;   // số phiên điểm danh đã tạo của lớp
+  totalSessions: number;     // tổng số tiết học của môn học (mặc định 15)
+  missedSessions: number;    // số buổi vắng
+  safetyPercent: number;     // % an toàn = (tổng số tiết môn - số buổi vắng) / tổng số tiết môn * 100%
+  isEligible: boolean;       // đủ điều kiện dự thi: !examBanned && safetyPercent >= 80
+  riskStatus: 'SAFE' | 'WARNING' | 'ELIGIBLE_BAN' | 'EXAM_BANNED';
+  scoreDisplay: number;      // thang 10
+}
+
+export async function getStudentScoresViewApi(): Promise<StudentScoreItemView[]> {
+  const [classes, myAttendance, allSessions] = await Promise.all([
+    getClassGroupsApi().catch(() => []),
+    getMyAttendanceApi().catch(() => []),
+    getSessionsApi().catch(() => []),
+  ]);
+
+  const items: StudentScoreItemView[] = [];
+
+  for (const cls of classes) {
+    const classSessions = allSessions.filter((s) => s.classGroupId === cls.id);
+    const sessionIds = new Set(classSessions.map((s) => s.id));
+    const classRecords = myAttendance.filter((r) => sessionIds.has(r.sessionId));
+
+    const attended = classRecords.filter(
+      (r) => r.verificationStatus === 'VERIFIED' || r.verificationStatus === 'EXCUSED'
+    ).length;
+
+    // Số phiên đã tạo của lớp
+    const createdSessions = classSessions.length;
+    // Tổng số tiết/buổi của môn học (mặc định 15)
+    const courseTotalSessions = cls.totalSessions || 15;
+
+    // % Điểm danh = số lần đã điểm danh thành công / số phiên điểm danh đã tạo của lớp
+    const attendancePercent =
+      createdSessions > 0 ? Math.round((attended / createdSessions) * 100) : 100;
+
+    // Số buổi vắng = số phiên đã tạo - số lần điểm danh thành công
+    const missedSessions = Math.max(0, createdSessions - attended);
+
+    // % An toàn = (tổng số tiết môn - số buổi vắng) / tổng số tiết môn * 100%
+    const safetyPercent = Math.max(
+      0,
+      Math.min(
+        100,
+        Math.round(((courseTotalSessions - missedSessions) / courseTotalSessions) * 100)
+      )
+    );
+
+    // Quy định cấm thi IUH:
+    // Dưới 85%: nguy cơ cấm thi
+    // Dưới 80%: đủ điều kiện cấm thi
+    let riskStatus: 'SAFE' | 'WARNING' | 'ELIGIBLE_BAN' | 'EXAM_BANNED' = 'SAFE';
+    if (cls.examBanned === true) {
+      riskStatus = 'EXAM_BANNED';
+    } else if (safetyPercent < 80) {
+      riskStatus = 'ELIGIBLE_BAN';
+    } else if (safetyPercent < 85 || (createdSessions >= 2 && missedSessions >= 2)) {
+      riskStatus = 'WARNING';
+    } else {
+      riskStatus = 'SAFE';
+    }
+
+    const isEligible = !cls.examBanned && safetyPercent >= 80;
+
+    let config: ScoreConfig = {
+      classGroupId: cls.id,
+      enabled: true,
+      defaultScore: 10,
+      absentExcusedPenalty: 2,
+      absentUnexcusedPenalty: 5,
+      bonusScore: 0,
+    };
+    let scoreSummary: StudentScoreSummary | undefined = undefined;
+
+    try {
+      config = await getScoreConfigApi(cls.id);
+      if (config.enabled) {
+        scoreSummary = await getMyScoreInClassApi(cls.id);
+      }
+    } catch {}
+
+    // Tính điểm hiển thị thang 10:
+    let scoreDisplay = 10.0;
+    if (scoreSummary && typeof scoreSummary.averageScore === 'number' && scoreSummary.averageScore > 0) {
+      scoreDisplay = scoreSummary.averageScore;
+    } else {
+      // Dựa trên độ an toàn
+      scoreDisplay = Math.max(0, Math.min(10, Math.round((safetyPercent / 10) * 10) / 10));
+    }
+
+    items.push({
+      classGroup: cls,
+      config,
+      scoreSummary,
+      attendancePercent,
+      attendedSessions: attended,
+      createdSessions,
+      totalSessions: courseTotalSessions,
+      missedSessions,
+      safetyPercent,
+      isEligible,
+      riskStatus,
+      scoreDisplay,
+    });
+  }
+
+  return items;
+}
+
 export async function getStudentDashboardApi() {
   const [enrolledClasses, myAttendanceRecords, allSessions] = await Promise.all([
     getClassGroupsApi().catch(() => []),
@@ -333,26 +486,43 @@ export async function getStudentDashboardApi() {
 
   const classDetails = enrolledClasses.map((cg) => {
     const classSessions = allSessions.filter((s) => s.classGroupId === cg.id);
+    const sessionIds = new Set(classSessions.map((s) => s.id));
     const myClassRecords = myAttendanceRecords.filter((rec) =>
-      classSessions.some((s) => s.id === rec.sessionId)
+      sessionIds.has(rec.sessionId)
     );
 
     const attendedCount = myClassRecords.filter(
       (r) => r.verificationStatus === 'VERIFIED' || r.verificationStatus === 'EXCUSED'
     ).length;
 
-    const totalSessions = classSessions.length > 0 ? classSessions.length : (cg.totalSessions || 15);
-    const missedCount = Math.max(0, classSessions.length - attendedCount);
+    const createdSessions = classSessions.length;
+    const courseTotalSessions = cg.totalSessions || 15;
+
+    // % Điểm danh = số lần đã điểm danh thành công / số phiên điểm danh đã tạo của lớp
     const attendancePercent =
-      classSessions.length > 0 ? Math.round((attendedCount / classSessions.length) * 100) : 100;
+      createdSessions > 0 ? Math.round((attendedCount / createdSessions) * 100) : 100;
+
+    // Số buổi vắng = số phiên đã tạo - số lần điểm danh thành công
+    const missedCount = Math.max(0, createdSessions - attendedCount);
+
+    // % An toàn = (tổng số tiết môn - số buổi vắng) / tổng số tiết môn * 100%
+    const safetyPercent = Math.max(
+      0,
+      Math.min(
+        100,
+        Math.round(((courseTotalSessions - missedCount) / courseTotalSessions) * 100)
+      )
+    );
 
     let riskStatus: 'SAFE' | 'WARNING' | 'ELIGIBLE_BAN' | 'EXAM_BANNED' = 'SAFE';
-    if (cg.examBanned) {
+    if (cg.examBanned === true) {
       riskStatus = 'EXAM_BANNED';
-    } else if (attendancePercent < 75) {
+    } else if (safetyPercent < 80) {
       riskStatus = 'ELIGIBLE_BAN';
-    } else if (attendancePercent < 85) {
+    } else if (safetyPercent < 85 || (createdSessions >= 2 && missedCount >= 2)) {
       riskStatus = 'WARNING';
+    } else {
+      riskStatus = 'SAFE';
     }
 
     return {
@@ -367,10 +537,12 @@ export async function getStudentDashboardApi() {
         absentUnexcusedPenalty: 5,
         bonusScore: 0,
       },
-      totalSessions,
+      totalSessions: createdSessions,
+      courseTotalSessions,
       attendedCount,
       missedCount,
       attendancePercent,
+      safetyPercent,
       riskStatus,
     };
   });
@@ -379,9 +551,11 @@ export async function getStudentDashboardApi() {
     (r) => r.verificationStatus === 'VERIFIED' || r.verificationStatus === 'EXCUSED'
   ).length;
 
-  const totalSessionsSum = classDetails.reduce((sum, c) => sum + c.sessions.length, 0);
+  const totalCreatedSessionsSum = classDetails.reduce((sum, c) => sum + c.totalSessions, 0);
+  const totalMissed = classDetails.reduce((sum, c) => sum + c.missedCount, 0);
+
   const overallPercent =
-    totalSessionsSum > 0 ? Math.round((totalAttended / totalSessionsSum) * 100) : 100;
+    totalCreatedSessionsSum > 0 ? Math.round((totalAttended / totalCreatedSessionsSum) * 100) : 100;
 
   const warningCount = classDetails.filter(
     (c) => c.riskStatus === 'WARNING' || c.riskStatus === 'ELIGIBLE_BAN' || c.riskStatus === 'EXAM_BANNED'
@@ -390,7 +564,7 @@ export async function getStudentDashboardApi() {
   return {
     classDetails,
     totalAttended,
-    totalMissed: Math.max(0, totalSessionsSum - totalAttended),
+    totalMissed,
     overallPercent,
     warningCount,
     recentRecords: myAttendanceRecords.slice(0, 5),
@@ -499,8 +673,13 @@ export const apiService = {
   getClassScores: getClassScoresApi,
   getScoreConfig: getScoreConfigApi,
   saveScoreConfig: saveScoreConfigApi,
+  getMyScoreInClass: getMyScoreInClassApi,
+  getMyAllScores: getMyAllScoresApi,
   getStudentScores: getStudentScoresApi,
+  getStudentScoresView: getStudentScoresViewApi,
   calculateClassScores: calculateClassScoresApi,
+  adjustStudentScore: adjustStudentScoreApi,
+  getClassStatistics: getClassStatisticsApi,
   updateStudentScore: updateStudentScoreApi,
 
   // Reports

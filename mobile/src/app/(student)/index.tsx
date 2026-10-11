@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, ScrollView, TouchableOpacity, RefreshControl, Dimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { BarChart } from 'react-native-gifted-charts';
@@ -20,9 +21,9 @@ export default function StudentDashboardScreen() {
       case 'SAFE':
         return { label: 'Đạt chuẩn', variant: 'present' as const };
       case 'WARNING':
-        return { label: 'Cảnh báo vắng', variant: 'late' as const };
+        return { label: 'Nguy cơ cấm thi', variant: 'late' as const };
       case 'ELIGIBLE_BAN':
-        return { label: 'Nguy cơ cấm thi', variant: 'absent' as const };
+        return { label: 'Đủ điều kiện cấm thi', variant: 'absent' as const };
       case 'EXAM_BANNED':
         return { label: 'Đã cấm thi', variant: 'absent' as const };
     }
@@ -68,8 +69,13 @@ export default function StudentDashboardScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* Quick QR Check-in Banner */}
-        <Card className="bg-iuh-500 p-5 rounded-3xl mb-5 shadow-md shadow-iuh-500/20">
+        {/* Quick QR Check-in Banner with LinearGradient */}
+        <LinearGradient
+          colors={['#0055c9', '#022448']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          className="p-5 rounded-3xl mb-5 shadow-md shadow-iuh-500/25"
+        >
           <View className="flex-row items-center justify-between">
             <View className="flex-1 pr-4">
               <View className="flex-row items-center mb-1">
@@ -96,7 +102,7 @@ export default function StudentDashboardScreen() {
               <Ionicons name="camera" size={32} color="#ffffff" />
             </View>
           </View>
-        </Card>
+        </LinearGradient>
 
         {/* Loading state skeleton */}
         {isLoading ? (
@@ -135,7 +141,7 @@ export default function StudentDashboardScreen() {
 
             {/* Attendance Chart Card */}
             {chartData.length > 0 && (
-              <Card className="p-4 mb-5">
+              <Card className="p-4 mb-5 overflow-hidden">
                 <View className="flex-row items-center justify-between mb-3">
                   <View>
                     <Text className="text-sm font-bold text-figma-navy">
@@ -151,22 +157,23 @@ export default function StudentDashboardScreen() {
                   </View>
                 </View>
 
-                <View className="items-center py-2">
+                <View className="items-center py-2 overflow-hidden">
                   <BarChart
                     data={chartData}
-                    barWidth={32}
-                    spacing={24}
+                    barWidth={36}
+                    spacing={30}
                     roundedTop
                     roundedBottom
                     hideRules
                     xAxisThickness={1}
                     yAxisThickness={0}
+                    xAxisColor="#e2e8f0"
                     yAxisTextStyle={{ color: '#94a3b8', fontSize: 10 }}
                     xAxisLabelTextStyle={{ color: '#43474e', fontSize: 10, fontWeight: '600' }}
                     maxValue={100}
                     noOfSections={4}
-                    height={140}
-                    width={SCREEN_WIDTH - 90}
+                    height={130}
+                    width={SCREEN_WIDTH - 100}
                   />
                 </View>
               </Card>
@@ -199,25 +206,34 @@ export default function StudentDashboardScreen() {
                       <Badge label={badge.label} variant={badge.variant} size="sm" />
                     </View>
 
-                    {/* Progress Bar */}
-                    <View className="my-1.5">
-                      <View className="flex-row justify-between mb-1">
-                        <Text className="text-[11px] text-figma-subtext">
-                          Điểm danh: {item.attendedCount}/{item.totalSessions} buổi
-                        </Text>
-                        <Text className="text-[11px] font-bold text-figma-navy">
-                          {item.attendancePercent}%
-                        </Text>
-                      </View>
-                      <View className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
-                        <View
-                          className={`h-full rounded-full ${
-                            item.attendancePercent >= 80 ? 'bg-emerald-500' : 'bg-rose-500'
-                          }`}
-                          style={{ width: `${item.attendancePercent}%` }}
-                        />
-                      </View>
-                    </View>
+                    {/* Progress Bar & Details */}
+                    {(() => {
+                      const safety = item.safetyPercent ?? 100;
+                      return (
+                        <View className="my-1.5">
+                          <View className="flex-row justify-between mb-1">
+                            <Text className="text-[11px] text-figma-subtext">
+                              Điểm danh: {item.attendedCount}/{item.totalSessions} buổi • Vắng: {item.missedCount}/{item.courseTotalSessions || 15}
+                            </Text>
+                            <Text className="text-[11px] font-bold text-figma-navy">
+                              {item.attendancePercent}% (An toàn: {safety}%)
+                            </Text>
+                          </View>
+                          <View className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                            <View
+                              className={`h-full rounded-full ${
+                                safety >= 85
+                                  ? 'bg-emerald-500'
+                                  : safety >= 80
+                                  ? 'bg-amber-500'
+                                  : 'bg-rose-500'
+                              }`}
+                              style={{ width: `${Math.min(100, Math.max(0, safety))}%` }}
+                            />
+                          </View>
+                        </View>
+                      );
+                    })()}
                   </Card>
                 );
               })}

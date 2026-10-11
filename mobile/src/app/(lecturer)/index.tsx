@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, ScrollView, TouchableOpacity, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { Card, StatsCard, Badge, Button, Skeleton } from '@/components/ui';
@@ -86,7 +87,12 @@ export default function LecturerDashboardScreen() {
           </Card>
         ) : (
           /* Quick Session Start Banner */
-          <Card className="bg-iuh-500 p-5 rounded-3xl mb-5 shadow-md shadow-iuh-500/20">
+          <LinearGradient
+            colors={['#0055c9', '#022448']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            className="p-5 rounded-3xl mb-5 shadow-md shadow-iuh-500/25"
+          >
             <View className="flex-row items-center justify-between">
               <View className="flex-1 pr-4">
                 <Text className="text-white/80 text-xs font-semibold uppercase tracking-wider mb-1">
@@ -110,7 +116,7 @@ export default function LecturerDashboardScreen() {
                 <Ionicons name="qr-code" size={32} color="#ffffff" />
               </View>
             </View>
-          </Card>
+          </LinearGradient>
         )}
 
         {/* Stats Row */}

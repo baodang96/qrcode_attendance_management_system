@@ -15,9 +15,11 @@ export interface StudentClassDetail {
   scoreConfig: ScoreConfig;
   scoreSummary?: StudentScoreSummary;
   totalSessions: number;
+  courseTotalSessions: number;
   attendedCount: number;
   missedCount: number;
   attendancePercent: number;
+  safetyPercent: number;
   riskStatus: 'SAFE' | 'WARNING' | 'ELIGIBLE_BAN' | 'EXAM_BANNED';
 }
 
