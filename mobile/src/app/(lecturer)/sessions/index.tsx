@@ -9,6 +9,7 @@ import { useSessionsQuery } from '@/hooks/queries/useSessionsQuery';
 import { useClassGroupsQuery } from '@/hooks/queries/useClassGroupsQuery';
 import { useCreateSessionMutation } from '@/hooks/mutations/useCreateSessionMutation';
 import { useCloseSessionMutation } from '@/hooks/mutations/useCloseSessionMutation';
+import { generatePinFromToken } from '@/services/api';
 import { SessionResponse } from '@/types';
 
 const QR_SIZE = Math.min(260, Dimensions.get('window').width - 120);
@@ -167,7 +168,7 @@ export default function LecturerSessionsScreen() {
           }
           renderItem={({ item }) => {
             const isActive = item.status === 'ACTIVE';
-            const pinCode = item.qrToken ? item.qrToken.slice(-6) : '------';
+            const pinCode = generatePinFromToken(item.qrToken);
 
             return (
               <Card className="mb-3.5 p-4">
@@ -280,7 +281,10 @@ export default function LecturerSessionsScreen() {
                 MÃ PIN ĐIỂM DANH DỰ PHÒNG
               </Text>
               <Text className="text-3xl font-extrabold text-iuh-600 tracking-widest">
-                {qrModalSession.qrToken ? qrModalSession.qrToken.slice(-6) : '839201'}
+                {(() => {
+                  const pin = generatePinFromToken(qrModalSession.qrToken);
+                  return `${pin.slice(0, 3)} ${pin.slice(3, 6)}`;
+                })()}
               </Text>
             </View>
 

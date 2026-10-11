@@ -7,6 +7,7 @@ import { useRouter } from 'expo-router';
 import { Card, StatsCard, Badge, Button, Skeleton } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { useLecturerDashboardQuery } from '@/hooks/queries/useLecturerDashboardQuery';
+import { generatePinFromToken } from '@/services/api';
 
 export default function LecturerDashboardScreen() {
   const router = useRouter();
@@ -60,7 +61,7 @@ export default function LecturerDashboardScreen() {
               {activeSession.classGroupName} - {activeSession.courseName}
             </Text>
             <Text className="text-white/80 text-xs mb-4">
-              Đã điểm danh: {activeSession.attendanceCount}/{activeSession.enrolledCount ?? 0} SV • PIN: {activeSession.qrToken ? activeSession.qrToken.slice(-6) : '------'}
+              Đã điểm danh: {activeSession.attendanceCount}/{activeSession.enrolledCount ?? 0} SV • PIN: {generatePinFromToken(activeSession.qrToken)}
             </Text>
 
             <View className="flex-row space-x-2">

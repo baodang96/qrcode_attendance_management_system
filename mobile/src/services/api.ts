@@ -263,6 +263,19 @@ export async function getSessionsByClassGroupApi(classGroupId: string): Promise<
   return res.data;
 }
 
+/**
+ * Generates a 6-digit numeric PIN from a session QR token.
+ * Matches backend com.example.attendance.service.SessionService.generatePinFromToken.
+ */
+export function generatePinFromToken(token?: string): string {
+  if (!token) return '000000';
+  let hash = 0;
+  for (let i = 0; i < token.length; i++) {
+    hash = (hash * 31 + token.charCodeAt(i)) % 1000000;
+  }
+  return hash.toString().padStart(6, '0');
+}
+
 // --- ATTENDANCE ---
 export async function submitAttendanceApi(payload: { qrToken: string }): Promise<AttendanceResponse> {
   const res = await api.post<AttendanceResponse>('/attendance', payload);
@@ -720,6 +733,7 @@ export const apiService = {
   createSession: createSessionApi,
   getSessionById: getSessionByIdApi,
   closeSession: closeSessionApi,
+  generatePinFromToken: generatePinFromToken,
 
   // Attendance
   submitAttendance: submitAttendanceApi,

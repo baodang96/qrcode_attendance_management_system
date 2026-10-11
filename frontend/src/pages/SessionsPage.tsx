@@ -194,7 +194,7 @@ export default function SessionsPage() {
     for (let i = 0; i < token.length; i++) {
       hash = (hash * 31 + token.charCodeAt(i)) % 1000000;
     }
-    const pinStr = hash.toString().padStart(6, '849201');
+    const pinStr = hash.toString().padStart(6, '0');
     return `${pinStr.slice(0, 3)} ${pinStr.slice(3, 6)}`;
   };
 

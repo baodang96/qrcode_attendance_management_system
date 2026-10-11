@@ -20,7 +20,7 @@ export function useCreateSessionMutation() {
       Toast.show({
         type: 'success',
         text1: 'Đã tạo phiên điểm danh thành công! 🎉',
-        text2: `Mã PIN: ${data.qrToken ? data.qrToken.slice(-6) : '839201'}`,
+        text2: `Mã PIN: ${apiService.generatePinFromToken(data.qrToken)}`,
       });
     },
     onError: (error: any) => {
