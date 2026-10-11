@@ -8,6 +8,27 @@ export interface UserInfo {
   dob?: string;
 }
 
+export interface UserData {
+  id: string;
+  name: string;
+  email: string;
+  role: 'STUDENT' | 'LECTURER' | 'ADMIN' | string;
+  gender?: string;
+  phone?: string;
+  dob?: string;
+  status?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ParsedStudent {
+  studentId: string;
+  name: string;
+  email: string;
+  gender?: string;
+  classGroupName?: string;
+}
+
 export interface LoginRequest {
   email: string;
   password: string;

@@ -1,85 +1,452 @@
 import React, { useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, RefreshControl, Switch, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { Card, Badge, SearchBar } from '@/components/ui';
+import { Card, Badge, SearchBar, Button, Modal, Input, EmptyState, Skeleton } from '@/components/ui';
+import { useUsersQuery } from '@/hooks/queries/useUsersQuery';
+import {
+  useCreateUserMutation,
+  useUpdateUserMutation,
+  useDeleteUserMutation,
+} from '@/hooks/mutations/useUserMutations';
+import { UserData } from '@/types';
 
-interface UserAccount {
-  id: string;
-  name: string;
-  email: string;
-  role: 'STUDENT' | 'LECTURER' | 'ADMIN';
-  status: 'ACTIVE' | 'LOCKED';
-}
-
-const MOCK_USERS: UserAccount[] = [
-  { id: '1', name: 'Nguyễn Văn An', email: '20081234@student.iuh.edu.vn', role: 'STUDENT', status: 'ACTIVE' },
-  { id: '2', name: 'Trần Thị Bình', email: '20081235@student.iuh.edu.vn', role: 'STUDENT', status: 'ACTIVE' },
-  { id: '3', name: 'ThS. Nguyễn Văn Giảng', email: 'nguyenvangiang@iuh.edu.vn', role: 'LECTURER', status: 'ACTIVE' },
-  { id: '4', name: 'TS. Lê Hoàng Minh', email: 'lehoangminh@iuh.edu.vn', role: 'LECTURER', status: 'ACTIVE' },
-  { id: '5', name: 'Quản trị viên Hệ thống', email: 'admin@iuh.edu.vn', role: 'ADMIN', status: 'ACTIVE' },
-];
+type RoleFilter = 'ALL' | 'STUDENT' | 'LECTURER' | 'ADMIN' | 'ACTIVE' | 'LOCKED';
 
 export default function AdminUsersScreen() {
   const [search, setSearch] = useState('');
+  const [selectedFilter, setSelectedFilter] = useState<RoleFilter>('ALL');
 
-  const filtered = MOCK_USERS.filter(
-    (u) =>
+  // Create User Modal
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [createName, setCreateName] = useState('');
+  const [createEmail, setCreateEmail] = useState('');
+  const [createPassword, setCreatePassword] = useState('1111');
+  const [createRole, setCreateRole] = useState<'STUDENT' | 'LECTURER' | 'ADMIN'>('STUDENT');
+  const [createGender, setCreateGender] = useState('Nam');
+  const [createPhone, setCreatePhone] = useState('');
+
+  // Edit User Modal
+  const [editingUser, setEditingUser] = useState<UserData | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [editRole, setEditRole] = useState<'STUDENT' | 'LECTURER' | 'ADMIN'>('STUDENT');
+  const [editGender, setEditGender] = useState('Nam');
+  const [editPhone, setEditPhone] = useState('');
+  const [editStatus, setEditStatus] = useState(true);
+
+  const { data: users, isLoading, refetch, isRefetching } = useUsersQuery();
+  const createMutation = useCreateUserMutation();
+  const updateMutation = useUpdateUserMutation();
+  const deleteMutation = useDeleteUserMutation();
+
+  const handleOpenCreate = () => {
+    setCreateName('');
+    setCreateEmail('');
+    setCreatePassword('1111');
+    setCreateRole('STUDENT');
+    setCreateGender('Nam');
+    setCreatePhone('');
+    setShowCreateModal(true);
+  };
+
+  const handleCreateSubmit = async () => {
+    if (!createName.trim() || !createEmail.trim()) return;
+
+    try {
+      await createMutation.mutateAsync({
+        name: createName.trim(),
+        email: createEmail.trim(),
+        password: createPassword.trim() || '1111',
+        role: createRole,
+        gender: createGender,
+        phone: createPhone.trim(),
+      });
+      setShowCreateModal(false);
+    } catch {}
+  };
+
+  const handleOpenEdit = (user: UserData) => {
+    setEditingUser(user);
+    setEditName(user.name);
+    setEditEmail(user.email);
+    setEditRole((user.role as any) || 'STUDENT');
+    setEditGender(user.gender || 'Nam');
+    setEditPhone(user.phone || '');
+    setEditStatus(user.status !== false);
+  };
+
+  const handleEditSubmit = async () => {
+    if (!editingUser || !editName.trim() || !editEmail.trim()) return;
+
+    try {
+      await updateMutation.mutateAsync({
+        id: editingUser.id,
+        payload: {
+          name: editName.trim(),
+          email: editEmail.trim(),
+          role: editRole,
+          gender: editGender,
+          phone: editPhone.trim(),
+          status: editStatus,
+        },
+      });
+      setEditingUser(null);
+    } catch {}
+  };
+
+  const handleDeleteUser = (user: UserData) => {
+    Alert.alert(
+      'Xác nhận vô hiệu hóa',
+      `Bạn có chắc chắn muốn chuyển tài khoản "${user.name}" sang trạng thái dừng hoạt động?`,
+      [
+        { text: 'Hủy', style: 'cancel' },
+        {
+          text: 'Vô hiệu hóa',
+          style: 'destructive',
+          onPress: () => deleteMutation.mutate({ id: user.id, name: user.name }),
+        },
+      ]
+    );
+  };
+
+  const filtered = (users || []).filter((u) => {
+    const matchesSearch =
       u.name.toLowerCase().includes(search.toLowerCase()) ||
-      u.email.toLowerCase().includes(search.toLowerCase())
-  );
+      u.email.toLowerCase().includes(search.toLowerCase());
 
-  const getRoleBadge = (role: UserAccount['role']) => {
+    if (!matchesSearch) return false;
+
+    if (selectedFilter === 'ALL') return true;
+    if (selectedFilter === 'STUDENT') return u.role === 'STUDENT';
+    if (selectedFilter === 'LECTURER') return u.role === 'LECTURER';
+    if (selectedFilter === 'ADMIN') return u.role === 'ADMIN';
+    if (selectedFilter === 'ACTIVE') return u.status !== false;
+    if (selectedFilter === 'LOCKED') return u.status === false;
+
+    return true;
+  });
+
+  const getRoleBadge = (role: string) => {
     switch (role) {
-      case 'ADMIN': return { label: 'Admin', variant: 'present' as const };
-      case 'LECTURER': return { label: 'Giảng viên', variant: 'info' as const };
-      case 'STUDENT': return { label: 'Sinh viên', variant: 'default' as const };
+      case 'ADMIN':
+        return { label: 'Admin', variant: 'present' as const };
+      case 'LECTURER':
+        return { label: 'Giảng viên', variant: 'info' as const };
+      case 'STUDENT':
+      default:
+        return { label: 'Sinh viên', variant: 'default' as const };
     }
   };
 
   return (
     <SafeAreaView className="flex-1 bg-iuh-50" edges={['top']}>
-      <View className="px-5 pt-4 pb-3">
-        <Text className="text-2xl font-extrabold text-figma-navy mb-1">
-          Quản lý người dùng
-        </Text>
-        <Text className="text-xs text-figma-muted mb-4">
-          Danh sách tài khoản sinh viên, giảng viên và quản trị viên
-        </Text>
+      {/* Header */}
+      <View className="px-5 pt-4 pb-3 flex-row items-center justify-between">
+        <View>
+          <Text className="text-2xl font-extrabold text-figma-navy">
+            Quản lý người dùng
+          </Text>
+          <Text className="text-xs text-figma-muted mt-0.5">
+            Quản trị tài khoản sinh viên, giảng viên và quản trị viên
+          </Text>
+        </View>
+        <Button
+          title="Tạo mới"
+          variant="primary"
+          size="sm"
+          icon={<Ionicons name="person-add" size={15} color="#ffffff" />}
+          onPress={handleOpenCreate}
+        />
+      </View>
+
+      {/* Search Bar & Filter Pills */}
+      <View className="px-5 mb-2.5">
         <SearchBar
           value={search}
           onChangeText={setSearch}
           placeholder="Tìm theo tên hoặc email..."
+          className="mb-2"
         />
+
+        <View className="flex-row space-x-1.5 flex-wrap">
+          {(
+            [
+              { key: 'ALL', label: 'Tất cả' },
+              { key: 'STUDENT', label: 'Sinh viên' },
+              { key: 'LECTURER', label: 'Giảng viên' },
+              { key: 'ADMIN', label: 'Admin' },
+              { key: 'ACTIVE', label: 'Hoạt động' },
+            ] as const
+          ).map((tab) => (
+            <TouchableOpacity
+              key={tab.key}
+              onPress={() => setSelectedFilter(tab.key)}
+              className={`px-3 py-1.5 rounded-full mr-1.5 mb-1.5 border ${
+                selectedFilter === tab.key
+                  ? 'bg-iuh-500 border-iuh-500'
+                  : 'bg-white border-gray-200'
+              }`}
+            >
+              <Text
+                className={`text-xs font-semibold ${
+                  selectedFilter === tab.key ? 'text-white' : 'text-figma-subtext'
+                }`}
+              >
+                {tab.label}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
       </View>
 
-      <FlatList
-        data={filtered}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}
-        renderItem={({ item }) => {
-          const badge = getRoleBadge(item.role);
+      {isLoading ? (
+        <View className="px-5 space-y-2.5">
+          <Skeleton height={75} borderRadius={16} className="mb-2" />
+          <Skeleton height={75} borderRadius={16} className="mb-2" />
+          <Skeleton height={75} borderRadius={16} className="mb-2" />
+        </View>
+      ) : (
+        <FlatList
+          data={filtered}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefetching}
+              onRefresh={refetch}
+              colors={['#0055c9']}
+            />
+          }
+          ListEmptyComponent={
+            <EmptyState
+              title="Không tìm thấy người dùng"
+              description="Không có tài khoản nào phù hợp với bộ lọc hiện tại."
+            />
+          }
+          renderItem={({ item }) => {
+            const roleBadge = getRoleBadge(item.role);
+            const isActive = item.status !== false;
 
-          return (
-            <Card className="mb-2.5 p-3.5 flex-row items-center justify-between">
-              <View className="flex-row items-center flex-1 mr-2">
-                <View className="w-10 h-10 rounded-full bg-iuh-100 items-center justify-center mr-3">
-                  <Text className="text-xs font-bold text-iuh-700">
-                    {item.name.slice(0, 2).toUpperCase()}
-                  </Text>
+            return (
+              <Card className="mb-2.5 p-3.5 flex-row items-center justify-between">
+                <View className="flex-row items-center flex-1 mr-2">
+                  <View
+                    className={`w-11 h-11 rounded-full items-center justify-center mr-3 ${
+                      item.role === 'ADMIN'
+                        ? 'bg-emerald-100'
+                        : item.role === 'LECTURER'
+                        ? 'bg-blue-100'
+                        : 'bg-gray-100'
+                    }`}
+                  >
+                    <Ionicons
+                      name={
+                        item.role === 'ADMIN'
+                          ? 'shield-checkmark'
+                          : item.role === 'LECTURER'
+                          ? 'school'
+                          : 'person'
+                      }
+                      size={20}
+                      color={
+                        item.role === 'ADMIN'
+                          ? '#10b981'
+                          : item.role === 'LECTURER'
+                          ? '#0055c9'
+                          : '#64748b'
+                      }
+                    />
+                  </View>
+                  <View className="flex-1">
+                    <Text className="text-sm font-bold text-figma-navy numberOfLines={1}">
+                      {item.name}
+                    </Text>
+                    <Text className="text-xs text-figma-muted mt-0.5 numberOfLines={1}">
+                      {item.email}
+                    </Text>
+                    <View className="flex-row items-center mt-1">
+                      <View
+                        className={`w-1.5 h-1.5 rounded-full mr-1.5 ${
+                          isActive ? 'bg-emerald-500' : 'bg-rose-500'
+                        }`}
+                      />
+                      <Text className="text-[10px] text-figma-subtext">
+                        {isActive ? 'Đang hoạt động' : 'Đã vô hiệu'}
+                      </Text>
+                    </View>
+                  </View>
                 </View>
-                <View className="flex-1">
-                  <Text className="text-sm font-bold text-figma-navy">
-                    {item.name}
-                  </Text>
-                  <Text className="text-xs text-figma-muted">{item.email}</Text>
+
+                <View className="items-end space-y-1">
+                  <Badge label={roleBadge.label} variant={roleBadge.variant} size="sm" />
+                  <View className="flex-row space-x-1 mt-1.5">
+                    <TouchableOpacity
+                      onPress={() => handleOpenEdit(item)}
+                      className="p-1.5 rounded-lg bg-gray-100 mr-1"
+                    >
+                      <Ionicons name="pencil" size={14} color="#0055c9" />
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => handleDeleteUser(item)}
+                      className="p-1.5 rounded-lg bg-rose-50"
+                    >
+                      <Ionicons name="trash-outline" size={14} color="#ba1a1a" />
+                    </TouchableOpacity>
+                  </View>
                 </View>
+              </Card>
+            );
+          }}
+        />
+      )}
+
+      {/* Create User Modal */}
+      <Modal
+        visible={showCreateModal}
+        onClose={() => setShowCreateModal(false)}
+        title="Khởi tạo tài khoản mới"
+      >
+        <Input
+          label="Họ và tên"
+          placeholder="VD: Nguyễn Văn An"
+          value={createName}
+          onChangeText={setCreateName}
+        />
+        <Input
+          label="Email trường IUH"
+          placeholder="VD: an.nguyen@student.iuh.edu.vn"
+          value={createEmail}
+          onChangeText={setCreateEmail}
+          keyboardType="email-address"
+          autoCapitalize="none"
+        />
+        <Input
+          label="Mật khẩu mặc định"
+          value={createPassword}
+          onChangeText={setCreatePassword}
+          helperText="Mặc định: 1111 (người dùng có thể đổi sau)"
+        />
+
+        {/* Role Selector */}
+        <Text className="text-xs font-bold text-figma-navy mb-1.5">Vai trò:</Text>
+        <View className="flex-row space-x-2 mb-3">
+          {(['STUDENT', 'LECTURER', 'ADMIN'] as const).map((r) => (
+            <TouchableOpacity
+              key={r}
+              onPress={() => setCreateRole(r)}
+              className={`flex-1 py-2 rounded-xl items-center border mx-0.5 ${
+                createRole === r ? 'bg-iuh-500 border-iuh-500' : 'bg-white border-gray-200'
+              }`}
+            >
+              <Text
+                className={`text-[11px] font-bold ${
+                  createRole === r ? 'text-white' : 'text-figma-subtext'
+                }`}
+              >
+                {r === 'STUDENT' ? 'Sinh viên' : r === 'LECTURER' ? 'Giảng viên' : 'Admin'}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        <Input
+          label="Số điện thoại liên hệ"
+          placeholder="VD: 0901234567"
+          value={createPhone}
+          onChangeText={setCreatePhone}
+          keyboardType="phone-pad"
+        />
+
+        <Button
+          title="Tạo tài khoản"
+          variant="primary"
+          size="lg"
+          fullWidth
+          loading={createMutation.isPending}
+          onPress={handleCreateSubmit}
+          className="mt-2"
+        />
+      </Modal>
+
+      {/* Edit User Modal */}
+      <Modal
+        visible={!!editingUser}
+        onClose={() => setEditingUser(null)}
+        title="Chỉnh sửa tài khoản"
+      >
+        {editingUser && (
+          <View>
+            <Input
+              label="Họ và tên"
+              value={editName}
+              onChangeText={setEditName}
+            />
+            <Input
+              label="Email"
+              value={editEmail}
+              onChangeText={setEditEmail}
+              keyboardType="email-address"
+              autoCapitalize="none"
+            />
+
+            {/* Role Selector */}
+            <Text className="text-xs font-bold text-figma-navy mb-1.5">Vai trò:</Text>
+            <View className="flex-row space-x-2 mb-3">
+              {(['STUDENT', 'LECTURER', 'ADMIN'] as const).map((r) => (
+                <TouchableOpacity
+                  key={r}
+                  onPress={() => setEditRole(r)}
+                  className={`flex-1 py-2 rounded-xl items-center border mx-0.5 ${
+                    editRole === r ? 'bg-iuh-500 border-iuh-500' : 'bg-white border-gray-200'
+                  }`}
+                >
+                  <Text
+                    className={`text-[11px] font-bold ${
+                      editRole === r ? 'text-white' : 'text-figma-subtext'
+                    }`}
+                  >
+                    {r === 'STUDENT' ? 'Sinh viên' : r === 'LECTURER' ? 'Giảng viên' : 'Admin'}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Input
+              label="Số điện thoại"
+              value={editPhone}
+              onChangeText={setEditPhone}
+              keyboardType="phone-pad"
+            />
+
+            {/* Active Status Switch */}
+            <View className="flex-row items-center justify-between p-3.5 bg-gray-50 rounded-2xl border border-gray-200 my-2">
+              <View className="flex-1 mr-3">
+                <Text className="text-xs font-bold text-figma-navy">Trạng thái tài khoản:</Text>
+                <Text className="text-[11px] text-figma-muted">
+                  {editStatus ? 'Đang hoạt động (có thể đăng nhập)' : 'Đã vô hiệu hóa (khóa)'}
+                </Text>
               </View>
-              <Badge label={badge.label} variant={badge.variant} size="sm" />
-            </Card>
-          );
-        }}
-      />
+              <Switch
+                value={editStatus}
+                onValueChange={setEditStatus}
+                trackColor={{ false: '#cbd5e1', true: '#10b981' }}
+                thumbColor="#ffffff"
+              />
+            </View>
+
+            <Button
+              title="Lưu thay đổi"
+              variant="primary"
+              size="lg"
+              fullWidth
+              loading={updateMutation.isPending}
+              onPress={handleEditSubmit}
+              className="mt-3"
+            />
+          </View>
+        )}
+      </Modal>
     </SafeAreaView>
   );
 }
