@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
 import { Button, Input, Modal, Card, Badge } from '@/components/ui';
 import { useSubmitAttendanceMutation } from '@/hooks/mutations/useSubmitAttendanceMutation';
@@ -9,6 +10,7 @@ import { AttendanceResponse } from '@/types';
 
 export default function StudentScanScreen() {
   const [permission, requestPermission] = useCameraPermissions();
+  const [gpsGranted, setGpsGranted] = useState<boolean | null>(null);
   const [scanned, setScanned] = useState(false);
   const [facing, setFacing] = useState<'back' | 'front'>('back');
   const [torchEnabled, setTorchEnabled] = useState(false);
@@ -18,6 +20,12 @@ export default function StudentScanScreen() {
 
   const submitMutation = useSubmitAttendanceMutation();
 
+  useEffect(() => {
+    Location.requestForegroundPermissionsAsync()
+      .then(({ status }) => setGpsGranted(status === 'granted'))
+      .catch(() => setGpsGranted(false));
+  }, []);
+
   const handleBarcodeScanned = async ({ data }: { data: string }) => {
     if (scanned || submitMutation.isPending) return;
     setScanned(true);
@@ -26,7 +34,10 @@ export default function StudentScanScreen() {
       const result = await submitMutation.mutateAsync(data);
       setLastResult(result);
     } catch {
-      // Error handled by mutation hook
+      // Error handled by mutation hook - cho phép quét lại sau 2.5s
+      setTimeout(() => {
+        setScanned(false);
+      }, 2500);
     }
   };
 
@@ -103,10 +114,23 @@ export default function StudentScanScreen() {
       <SafeAreaView className="flex-1 justify-between p-6">
         {/* Top Controls */}
         <View className="flex-row items-center justify-between">
-          <View className="bg-black/60 px-4 py-2 rounded-full border border-white/20">
-            <Text className="text-white text-xs font-semibold">
-              Quét mã QR điểm danh IUH
-            </Text>
+          <View className="flex-row items-center space-x-2">
+            <View className="bg-black/60 px-3.5 py-2 rounded-full border border-white/20 mr-2">
+              <Text className="text-white text-xs font-semibold">
+                Quét mã QR IUH
+              </Text>
+            </View>
+
+            <View className="bg-black/60 px-3 py-2 rounded-full border border-white/20 flex-row items-center">
+              <Ionicons
+                name={gpsGranted ? 'location' : 'location-outline'}
+                size={13}
+                color={gpsGranted ? '#34d399' : '#fbbf24'}
+              />
+              <Text className="text-white text-[11px] font-medium ml-1">
+                {gpsGranted ? 'GPS Bật' : 'Chưa bật GPS'}
+              </Text>
+            </View>
           </View>
 
           <View className="flex-row space-x-2">
@@ -159,6 +183,14 @@ export default function StudentScanScreen() {
                   <Text className="text-xs text-figma-subtext">Trạng thái:</Text>
                   <Badge label="Có mặt" variant="present" size="sm" />
                 </View>
+                {lastResult.distanceMeters != null && (
+                  <View className="flex-row justify-between mt-1 pt-1 border-t border-gray-100">
+                    <Text className="text-xs text-figma-subtext">Khoảng cách:</Text>
+                    <Text className="text-xs font-semibold text-emerald-600">
+                      ~{Math.round(lastResult.distanceMeters)}m (Hợp lệ)
+                    </Text>
+                  </View>
+                )}
               </View>
 
               <Button

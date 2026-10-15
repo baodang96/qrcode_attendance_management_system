@@ -9,7 +9,7 @@ import { Card, Button, Modal, Input } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { biometricService } from '@/services/biometricService';
 import { notificationService } from '@/services/notificationService';
-import api from '@/services/api';
+import { apiService } from '@/services/api';
 
 export default function StudentProfileScreen() {
   const router = useRouter();
@@ -110,7 +110,7 @@ export default function StudentProfileScreen() {
 
     setIsChangingPassword(true);
     try {
-      await api.put('/users/profile/password', {
+      await apiService.changePassword({
         oldPassword: oldPassword.trim(),
         newPassword: newPassword.trim(),
       });
@@ -195,8 +195,10 @@ export default function StudentProfileScreen() {
           </View>
 
           <View className="flex-row items-center justify-between py-2.5 border-b border-gray-100">
-            <Text className="text-xs text-figma-muted">Lớp học</Text>
-            <Text className="text-xs font-semibold text-figma-navy">DHKTPM16A</Text>
+            <Text className="text-xs text-figma-muted">Lớp danh nghĩa</Text>
+            <Text className="text-xs font-semibold text-figma-navy">
+              {user?.classGroupName || 'Chưa cập nhật'}
+            </Text>
           </View>
 
           <View className="flex-row items-center justify-between py-2.5">

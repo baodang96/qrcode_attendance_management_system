@@ -5,8 +5,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { Card, SearchBar, Badge, Button, Modal, Input, EmptyState, Skeleton } from '@/components/ui';
-import { useClassGroupStudentsQuery } from '@/hooks/queries/useClassGroupsQuery';
-import { classService } from '@/services/classService';
+import { useClassGroupStudentsQuery, useClassGroupsQuery } from '@/hooks/queries/useClassGroupsQuery';
+import { apiService } from '@/services/api';
 import { StudentDto } from '@/types';
 
 export default function ClassStudentsScreen() {
@@ -21,8 +21,19 @@ export default function ClassStudentsScreen() {
   const [savingEdit, setSavingEdit] = useState(false);
 
   const { data: students, isLoading, refetch, isRefetching } = useClassGroupStudentsQuery(classGroupId);
+  const { data: classGroups } = useClassGroupsQuery();
+  const currentClassGroup = (classGroups || []).find((c) => c.id === classGroupId);
+  const isExpired = currentClassGroup?.isActive === false;
 
   const handleOpenEdit = (student: StudentDto) => {
+    if (isExpired) {
+      Toast.show({
+        type: 'error',
+        text1: 'Học kỳ đã kết thúc',
+        text2: 'Không thể thay đổi trạng thái cấm thi hoặc thông tin sinh viên.',
+      });
+      return;
+    }
     setEditingStudent(student);
     setEditName(student.name);
     setEditEmail(student.email);
@@ -32,9 +43,18 @@ export default function ClassStudentsScreen() {
   const handleSaveEdit = async () => {
     if (!editingStudent || !classGroupId) return;
 
+    if (isExpired) {
+      Toast.show({
+        type: 'error',
+        text1: 'Học kỳ đã kết thúc',
+        text2: 'Giảng viên không có quyền chỉnh sửa học kỳ đã kết thúc.',
+      });
+      return;
+    }
+
     setSavingEdit(true);
     try {
-      await classService.updateStudentInClass(classGroupId, editingStudent.studentId, {
+      await apiService.updateStudentInClass(classGroupId, editingStudent.studentId, {
         name: editName.trim(),
         email: editEmail.trim(),
         examBanned: editExamBanned,
@@ -47,11 +67,12 @@ export default function ClassStudentsScreen() {
       });
       setEditingStudent(null);
       refetch();
-    } catch {
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || err?.message || 'Không thể cập nhật thông tin sinh viên.';
       Toast.show({
         type: 'error',
         text1: 'Lỗi cập nhật',
-        text2: 'Không thể cập nhật thông tin sinh viên.',
+        text2: msg,
       });
     } finally {
       setSavingEdit(false);
@@ -65,10 +86,18 @@ export default function ClassStudentsScreen() {
       s.email.toLowerCase().includes(search.toLowerCase())
   );
 
+  const courseTotalSessions = 15;
+  const warningCount = (students || []).filter((s) => {
+    if (s.examBanned) return true;
+    const missed = Math.max(0, (s.totalSessions || 0) - (s.attendedCount || 0));
+    const rate = Math.max(0, Math.round(((courseTotalSessions - missed) / courseTotalSessions) * 100));
+    return rate < 85;
+  }).length;
+
   return (
     <SafeAreaView className="flex-1 bg-iuh-50" edges={['top']}>
       {/* Header */}
-      <View className="px-5 pt-4 pb-3 flex-row items-center">
+      <View className="px-5 pt-4 pb-2 flex-row items-center">
         <TouchableOpacity
           onPress={() => router.back()}
           className="w-10 h-10 rounded-full bg-white items-center justify-center mr-3 shadow-sm border border-gray-100"
@@ -82,6 +111,46 @@ export default function ClassStudentsScreen() {
           <Text className="text-xs text-figma-muted">
             Lớp #{classGroupId} • {students?.length || 0} sinh viên đăng ký
           </Text>
+        </View>
+      </View>
+
+      {/* Expired Class Locked Notice Banner */}
+      {isExpired && (
+        <View className="mx-5 mb-2.5 p-3 bg-amber-50 rounded-xl border border-amber-300 flex-row items-center">
+          <Ionicons name="lock-closed" size={18} color="#d97706" />
+          <View className="ml-2.5 flex-1">
+            <Text className="text-xs font-bold text-amber-900">
+              Học kỳ đã kết thúc (Đã khóa)
+            </Text>
+            <Text className="text-[11px] text-amber-700 mt-0.5 font-medium leading-tight">
+              Giảng viên không thể thay đổi thông tin hoặc trạng thái cấm thi của sinh viên.
+            </Text>
+          </View>
+        </View>
+      )}
+
+      {/* Warning Summary Banner */}
+      <View className="px-5 mb-2.5">
+        <View className="flex-row items-center justify-between bg-white px-3.5 py-2.5 rounded-xl border border-gray-100 shadow-sm">
+          <View className="flex-row items-center">
+            <Ionicons name="shield-checkmark" size={16} color="#0055c9" />
+            <Text className="text-xs font-bold text-figma-navy ml-1.5">
+              Chuẩn chuyên cần IUH (15 buổi)
+            </Text>
+          </View>
+          {warningCount > 0 ? (
+            <View className="flex-row items-center bg-rose-50 px-2 py-0.5 rounded-md border border-rose-200">
+              <Text className="text-[11px] font-extrabold text-[#ba1a1a]">
+                {warningCount} SV nguy cơ (&lt; 85%)
+              </Text>
+            </View>
+          ) : (
+            <View className="flex-row items-center bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
+              <Text className="text-[11px] font-extrabold text-[#10b981]">
+                100% An toàn
+              </Text>
+            </View>
+          )}
         </View>
       </View>
 
@@ -118,7 +187,17 @@ export default function ClassStudentsScreen() {
             />
           }
           renderItem={({ item }) => {
-            const isBanned = !!item.examBanned;
+            const courseTotal = courseTotalSessions;
+            const sessionsHeld = item.totalSessions || 0;
+            const attended = item.attendedCount || 0;
+            const missedCount = Math.max(0, sessionsHeld - attended);
+            const safetyPercent = Math.max(
+              0,
+              Math.min(100, Math.round(((courseTotal - missedCount) / courseTotal) * 100))
+            );
+            const isExamBanned = !!item.examBanned;
+            const isEligibleBan = safetyPercent < 80;
+            const isWarning = safetyPercent < 85;
 
             return (
               <TouchableOpacity
@@ -137,17 +216,50 @@ export default function ClassStudentsScreen() {
                         {item.name}
                       </Text>
                       <Text className="text-xs text-figma-muted">
-                        MSSV: {item.studentId} • {item.email}
+                        MSSV: {item.studentId}
+                      </Text>
+                      <Text className="text-[11px] font-medium text-slate-500 mt-0.5">
+                        An toàn:{' '}
+                        <Text
+                          className={`font-bold ${
+                            isEligibleBan
+                              ? 'text-rose-600'
+                              : isWarning
+                              ? 'text-amber-600'
+                              : 'text-emerald-600'
+                          }`}
+                        >
+                          {safetyPercent}%
+                        </Text>{' '}
+                        • Vắng {missedCount}/{courseTotal} ({attended}/{sessionsHeld} buổi)
                       </Text>
                     </View>
                   </View>
                   <View className="items-end">
                     <Badge
-                      label={isBanned ? 'Cấm thi' : 'Đủ điều kiện'}
-                      variant={isBanned ? 'absent' : 'present'}
+                      label={
+                        isExamBanned
+                          ? 'Cấm thi'
+                          : isEligibleBan
+                          ? 'Đủ đ/k cấm'
+                          : isWarning
+                          ? 'Nguy cơ'
+                          : 'Đủ điều kiện'
+                      }
+                      variant={
+                        isExamBanned || isEligibleBan
+                          ? 'absent'
+                          : isWarning
+                          ? 'late'
+                          : 'present'
+                      }
                       size="sm"
                     />
-                    <Text className="text-[10px] text-figma-muted mt-1">Chạm để sửa</Text>
+                    {!isExpired ? (
+                      <Text className="text-[10px] text-figma-muted mt-1">Chạm để sửa</Text>
+                    ) : (
+                      <Text className="text-[10px] text-slate-400 mt-1 font-semibold">🔒 Đã khóa</Text>
+                    )}
                   </View>
                 </Card>
               </TouchableOpacity>

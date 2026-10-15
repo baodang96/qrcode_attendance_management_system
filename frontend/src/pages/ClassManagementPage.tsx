@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { classService, ClassGroupDto, StudentDto } from '../services/classService';
+import { classService, ClassGroupDto, StudentDto, SemesterDto } from '../services/classService';
 import { generateMock48Students } from '../utils/fileUtils';
 import { NotificationModal } from '../components/NotificationModal';
 
@@ -9,6 +9,7 @@ export default function ClassManagementPage() {
   const { user } = useAuth();
 
   const [classGroups, setClassGroups] = useState<ClassGroupDto[]>([]);
+  const [semestersList, setSemestersList] = useState<SemesterDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [semesterFilter, setSemesterFilter] = useState('ALL');
@@ -59,10 +60,19 @@ export default function ClassManagementPage() {
 
   const fetchClassGroups = () => {
     setLoading(true);
-    classService
-      .getClassGroups()
-      .then((data) => {
+    Promise.all([
+      classService.getClassGroups(),
+      classService.getSemesters().catch(() => []),
+    ])
+      .then(([data, sems]) => {
         setClassGroups(data);
+        setSemestersList(sems);
+        const current = sems.find((s) => s.isCurrent);
+        if (current) {
+          setSemesterFilter(current.name);
+        } else if (sems.length > 0) {
+          setSemesterFilter(sems[0].name);
+        }
       })
       .catch((err) => {
         console.error('Lỗi tải danh sách lớp học:', err);
@@ -105,6 +115,19 @@ export default function ClassManagementPage() {
   // Toggle Exam Ban Status (Lecturer & Admin)
   const handleToggleExamBan = async (st: StudentDto) => {
     if (!selectedClass) return;
+
+    // Chặn nếu học kỳ đã kết thúc và người dùng không phải Quản trị viên
+    if (selectedClass.isActive === false && !isAdmin) {
+      setModalNotification({
+        isOpen: true,
+        type: 'error',
+        title: 'Học Kỳ Đã Kết Thúc',
+        message: 'Không thể thay đổi trạng thái cấm thi',
+        subMessage: 'Lớp học phần này thuộc học kỳ đã kết thúc. Giảng viên không được phép thay đổi trạng thái cấm thi hay chỉnh sửa thông tin sinh viên.',
+      });
+      return;
+    }
+
     const courseTotal = selectedClass.totalSessions || 15;
     const sessionsHeld = st.totalSessions ?? 0;
     const attended = st.attendedCount ?? 0;
@@ -139,16 +162,17 @@ export default function ClassManagementPage() {
           message: 'Đã cấm thi',
           subMessage: `Đã xác nhận cấm thi sinh viên ${st.name} (MSSV: ${st.studentId}) do tỉ lệ an toàn chỉ còn ${safetyRate}% (< 80%), đã vắng ${missedCount}/${courseTotal} buổi học.`,
         });
-      } catch (err) {
-        setStudents((prev) =>
-          prev.map((s) => (s.id === st.id || s.studentId === st.studentId ? { ...s, examBanned: true } : s))
-        );
+      } catch (err: any) {
+        const errorMsg =
+          err?.response?.data?.message ||
+          err?.message ||
+          'Có lỗi xảy ra khi cập nhật trạng thái cấm thi.';
         setModalNotification({
           isOpen: true,
-          type: 'success',
-          title: 'Cấm Thi Thành Công',
-          message: 'Đã cấm thi',
-          subMessage: `Đã xác nhận cấm thi sinh viên ${st.name} (MSSV: ${st.studentId}) do tỉ lệ an toàn chỉ còn ${safetyRate}% (< 80%), đã vắng ${missedCount}/${courseTotal} buổi học.`,
+          type: 'error',
+          title: 'Thao Tác Thất Bại',
+          message: 'Không thể cấm thi sinh viên',
+          subMessage: errorMsg,
         });
       }
     } else {
@@ -167,16 +191,17 @@ export default function ClassManagementPage() {
           message: 'Đã hủy cấm thi',
           subMessage: `Đã hủy cấm thi và khôi phục quyền dự thi cho sinh viên ${st.name} (MSSV: ${st.studentId}).`,
         });
-      } catch (err) {
-        setStudents((prev) =>
-          prev.map((s) => (s.id === st.id || s.studentId === st.studentId ? { ...s, examBanned: false } : s))
-        );
+      } catch (err: any) {
+        const errorMsg =
+          err?.response?.data?.message ||
+          err?.message ||
+          'Có lỗi xảy ra khi hủy trạng thái cấm thi.';
         setModalNotification({
           isOpen: true,
-          type: 'info',
-          title: 'Hủy Trạng Thái Cấm Thi',
-          message: 'Đã hủy cấm thi',
-          subMessage: `Đã hủy cấm thi và khôi phục quyền dự thi cho sinh viên ${st.name} (MSSV: ${st.studentId}).`,
+          type: 'error',
+          title: 'Thao Tác Thất Bại',
+          message: 'Không thể hủy cấm thi sinh viên',
+          subMessage: errorMsg,
         });
       }
     }
@@ -250,10 +275,18 @@ export default function ClassManagementPage() {
     }
   };
 
-  // Extract unique semesters list
-  const semesters = Array.from(
-    new Set(classGroups.map((cg) => cg.semester || 'HK2 (2025-2026)'))
-  ).sort().reverse();
+  // Combine all semesters from API and class groups
+  const allSemesters = useMemo(() => {
+    const list = [...semestersList];
+    const existingNames = new Set(list.map((s) => s.name));
+    classGroups.forEach((cg) => {
+      if (cg.semester && !existingNames.has(cg.semester)) {
+        list.push({ id: 0, name: cg.semester, isCurrent: false });
+        existingNames.add(cg.semester);
+      }
+    });
+    return list;
+  }, [semestersList, classGroups]);
 
   // Search & Semester Filtering for Class Groups
   const filteredClasses = classGroups.filter((cg) => {
@@ -365,9 +398,9 @@ export default function ClassManagementPage() {
                 className="text-xs font-bold bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 focus:outline-none focus:border-[#0055c9] shadow-sm cursor-pointer"
               >
                 <option value="ALL">Học kỳ: Tất cả</option>
-                {semesters.map((sem) => (
-                  <option key={sem} value={sem}>
-                    📅 {sem}
+                {allSemesters.map((sem) => (
+                  <option key={sem.id || sem.name} value={sem.name}>
+                    📅 {sem.name} {sem.isCurrent ? ' (Học kỳ hiện tại)' : ''}
                   </option>
                 ))}
               </select>
@@ -470,6 +503,26 @@ export default function ClassManagementPage() {
               </span>
             </div>
           </div>
+
+          {/* Expired Class Notice Banner */}
+          {selectedClass.isActive === false && (
+            <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 flex items-start gap-3.5 shadow-sm">
+              <div className="w-8 h-8 rounded-xl bg-amber-200/80 flex items-center justify-center text-amber-800 font-black text-sm shrink-0">
+                ⚠️
+              </div>
+              <div className="text-xs">
+                <div className="font-extrabold text-amber-950 text-sm flex items-center gap-2">
+                  <span>Học kỳ của lớp học phần này đã kết thúc!</span>
+                  <span className="px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 text-[10px] font-bold">
+                    Chế độ chỉ xem
+                  </span>
+                </div>
+                <p className="mt-1 text-amber-800 font-medium leading-relaxed">
+                  Lớp học phần này thuộc học kỳ đã qua. Giảng viên chỉ có quyền xem danh sách và bảng điểm, các nút tương tác cấm thi đã bị ẩn để bảo toàn dữ liệu học vụ.
+                </p>
+              </div>
+            </div>
+          )}
 
           {/* Table Controls: Search Students & Multi-Filters */}
           <div className="glass-card overflow-hidden">
@@ -628,17 +681,26 @@ export default function ClassManagementPage() {
                         <td className="px-6 py-4">
                           <div className="flex items-center justify-center gap-2">
                             {/* Toggle Exam Ban Button (Lecturer & Admin) */}
-                            <button
-                              onClick={() => handleToggleExamBan(st)}
-                              className={`px-3 py-1.5 rounded-xl font-bold text-xs transition-all flex items-center gap-1 shadow-sm ${
-                                st.examBanned
-                                  ? 'bg-[#d1fae5] text-[#065f46] border border-[#a7f3d0] hover:bg-[#10b981] hover:text-white'
-                                  : 'bg-[#ffdad6] text-[#ba1a1a] border border-[#ba1a1a]/30 hover:bg-[#ba1a1a] hover:text-white'
-                              }`}
-                              title={st.examBanned ? 'Hủy cấm thi cho SV này' : 'Xét cấm thi SV này khi tỉ lệ an toàn < 80%'}
-                            >
-                              {st.examBanned ? 'Hủy Cấm Thi' : 'Cấm Thi'}
-                            </button>
+                            {selectedClass?.isActive === false && !isAdmin ? (
+                              <span
+                                className="px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-400 font-bold text-xs flex items-center gap-1 select-none"
+                                title="Học kỳ đã kết thúc, giảng viên không thể thay đổi trạng thái"
+                              >
+                                🔒 Đã kết thúc
+                              </span>
+                            ) : (
+                              <button
+                                onClick={() => handleToggleExamBan(st)}
+                                className={`px-3 py-1.5 rounded-xl font-bold text-xs transition-all flex items-center gap-1 shadow-sm ${
+                                  st.examBanned
+                                    ? 'bg-[#d1fae5] text-[#065f46] border border-[#a7f3d0] hover:bg-[#10b981] hover:text-white'
+                                    : 'bg-[#ffdad6] text-[#ba1a1a] border border-[#ba1a1a]/30 hover:bg-[#ba1a1a] hover:text-white'
+                                }`}
+                                title={st.examBanned ? 'Hủy cấm thi cho SV này' : 'Xét cấm thi SV này khi tỉ lệ an toàn < 80%'}
+                              >
+                                {st.examBanned ? 'Hủy Cấm Thi' : 'Cấm Thi'}
+                              </button>
+                            )}
 
 
                             {/* Delete Student Button (ADMIN ONLY) */}

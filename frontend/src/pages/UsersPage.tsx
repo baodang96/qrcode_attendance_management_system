@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
+import { classService, NominalClassDto } from '../services/classService';
 
 interface UserData {
   id: string;
@@ -11,6 +12,8 @@ interface UserData {
   gender?: string;
   phone?: string;
   dob?: string;
+  classGroupId?: string;
+  classGroupName?: string;
   status?: boolean;
   createdAt?: string;
   updatedAt?: string;
@@ -21,6 +24,7 @@ export default function UsersPage() {
   const isAdmin = currentUser?.role === 'ADMIN';
 
   const [users, setUsers] = useState<UserData[]>([]);
+  const [nominalClasses, setNominalClasses] = useState<NominalClassDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
@@ -35,6 +39,7 @@ export default function UsersPage() {
   const [createGender, setCreateGender] = useState('Nam');
   const [createPhone, setCreatePhone] = useState('');
   const [createDob, setCreateDob] = useState('');
+  const [createClassGroupId, setCreateClassGroupId] = useState('');
   const [creating, setCreating] = useState(false);
 
   // Edit Modal State
@@ -46,14 +51,21 @@ export default function UsersPage() {
   const [editGender, setEditGender] = useState('Nam');
   const [editPhone, setEditPhone] = useState('');
   const [editDob, setEditDob] = useState('');
+  const [editClassGroupId, setEditClassGroupId] = useState('');
   const [editStatus, setEditStatus] = useState(true);
   const [updating, setUpdating] = useState(false);
 
   const fetchUsers = () => {
     setLoading(true);
-    api.get<UserData[]>('/admin/users')
-      .then((res) => setUsers(res.data))
-      .catch((err) => console.error('Lỗi khi lấy danh sách người dùng:', err))
+    Promise.all([
+      api.get<UserData[]>('/admin/users'),
+      classService.getNominalClasses().catch(() => []),
+    ])
+      .then(([usersRes, nomRes]) => {
+        setUsers(usersRes.data);
+        setNominalClasses(nomRes);
+      })
+      .catch((err) => console.error('Lỗi khi lấy dữ liệu người dùng:', err))
       .finally(() => setLoading(false));
   };
 
@@ -78,6 +90,7 @@ export default function UsersPage() {
         gender: createGender,
         phone: createPhone.trim(),
         dob: createDob,
+        classGroupId: createRole === 'STUDENT' ? (createClassGroupId || null) : null,
       });
 
       alert(`Khởi tạo tài khoản thành công cho: ${createName.trim()} (Mật khẩu mặc định: ${createPassword.trim() || '1111'})`);
@@ -89,6 +102,7 @@ export default function UsersPage() {
       setCreateGender('Nam');
       setCreatePhone('');
       setCreateDob('');
+      setCreateClassGroupId('');
       fetchUsers();
     } catch (err: any) {
       console.error('Lỗi tạo người dùng:', err);
@@ -106,6 +120,7 @@ export default function UsersPage() {
     setEditGender(u.gender || 'Nam');
     setEditPhone(u.phone || '');
     setEditDob(u.dob || '');
+    setEditClassGroupId(u.classGroupId || '');
     setEditStatus(u.status !== false);
     setShowEditModal(true);
   };
@@ -128,6 +143,7 @@ export default function UsersPage() {
         phone: editPhone.trim(),
         dob: editDob,
         status: editStatus,
+        classGroupId: editRole === 'STUDENT' ? (editClassGroupId || null) : null,
       });
 
       alert(`Đã cập nhật thông tin thành công cho: ${editName.trim()}`);
@@ -270,6 +286,7 @@ export default function UsersPage() {
                 <th className="px-5 py-3.5">Email Hệ Thống</th>
                 <th className="px-4 py-3.5 text-center">Giới Tính</th>
                 <th className="px-4 py-3.5 text-center">Vai Trò (Role)</th>
+                <th className="px-4 py-3.5 text-center">Lớp Danh Nghĩa</th>
                 <th className="px-4 py-3.5 text-center">Trạng Thái</th>
                 <th className="px-4 py-3.5 text-center">Cập Nhật Cuối</th>
                 <th className="px-5 py-3.5 text-right">Quản Lý</th>
@@ -278,7 +295,7 @@ export default function UsersPage() {
             <tbody className="divide-y divide-iuh-100 font-medium">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-6 py-8 text-center text-slate-400">
+                  <td colSpan={8} className="px-6 py-8 text-center text-slate-400">
                     Không tìm thấy người dùng nào phù hợp.
                   </td>
                 </tr>
@@ -312,6 +329,19 @@ export default function UsersPage() {
                         }`}>
                           {u.role}
                         </span>
+                      </td>
+                      <td className="px-4 py-3.5 text-center">
+                        {u.role === 'STUDENT' ? (
+                          u.classGroupName ? (
+                            <span className="font-bold text-[#0055c9] bg-blue-50 px-2 py-0.5 rounded-lg border border-blue-200">
+                              🏫 {u.classGroupName}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400 italic">Chưa gán</span>
+                          )
+                        ) : (
+                          <span className="text-slate-300">-</span>
+                        )}
                       </td>
                       <td className="px-4 py-3.5 text-center">
                         {isActive ? (
@@ -485,6 +515,26 @@ export default function UsersPage() {
                 </div>
               </div>
 
+              {createRole === 'STUDENT' && (
+                <div>
+                  <label className="block text-xs font-extrabold text-[#022448] mb-1">
+                    Lớp Danh Nghĩa (Lớp sinh hoạt cố định)
+                  </label>
+                  <select
+                    value={createClassGroupId}
+                    onChange={(e) => setCreateClassGroupId(e.target.value)}
+                    className="input-field font-bold bg-[#f8fafc] cursor-pointer"
+                  >
+                    <option value="">-- Chọn hoặc để trống --</option>
+                    {nominalClasses.map((nc) => (
+                      <option key={nc.id} value={nc.id}>
+                        🏫 {nc.name} {nc.departmentName ? `(${nc.departmentName})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div className="flex gap-3 pt-4 border-t border-iuh-100">
                 <button
                   type="button"
@@ -609,6 +659,26 @@ export default function UsersPage() {
                   </select>
                 </div>
               </div>
+
+              {editRole === 'STUDENT' && (
+                <div>
+                  <label className="block text-xs font-extrabold text-[#022448] mb-1">
+                    Lớp Danh Nghĩa (Lớp sinh hoạt cố định)
+                  </label>
+                  <select
+                    value={editClassGroupId}
+                    onChange={(e) => setEditClassGroupId(e.target.value)}
+                    className="input-field font-bold bg-[#f8fafc] cursor-pointer"
+                  >
+                    <option value="">-- Chọn hoặc để trống --</option>
+                    {nominalClasses.map((nc) => (
+                      <option key={nc.id} value={nc.id}>
+                        🏫 {nc.name} {nc.departmentName ? `(${nc.departmentName})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-extrabold text-[#022448] mb-1">

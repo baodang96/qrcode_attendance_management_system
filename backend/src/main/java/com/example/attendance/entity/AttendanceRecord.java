@@ -30,6 +30,15 @@ public class AttendanceRecord {
     @Column
     private String note;
 
+    @Column(name = "latitude")
+    private Double latitude;
+
+    @Column(name = "longitude")
+    private Double longitude;
+
+    @Column(name = "distance_meters")
+    private Double distanceMeters;
+
     @Column(name = "updated_at")
     private Instant updatedAt;
 
@@ -74,6 +83,15 @@ public class AttendanceRecord {
 
     public String getNote() { return note; }
     public void setNote(String note) { this.note = note; }
+
+    public Double getLatitude() { return latitude; }
+    public void setLatitude(Double latitude) { this.latitude = latitude; }
+
+    public Double getLongitude() { return longitude; }
+    public void setLongitude(Double longitude) { this.longitude = longitude; }
+
+    public Double getDistanceMeters() { return distanceMeters; }
+    public void setDistanceMeters(Double distanceMeters) { this.distanceMeters = distanceMeters; }
 
     public Instant getUpdatedAt() { return updatedAt != null ? updatedAt : scannedAt; }
     public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }

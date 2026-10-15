@@ -15,6 +15,10 @@ export interface SessionResponse {
   status: 'ACTIVE' | 'EXPIRED' | 'CLOSED';
   attendanceCount: number;
   enrolledCount: number;
+  latitude?: number;
+  longitude?: number;
+  maxRadiusMeters?: number;
+  geofencingEnabled?: boolean;
 }
 
 export interface ClassGroup {
@@ -27,8 +31,20 @@ export interface ClassGroup {
 }
 
 export const sessionService = {
-  async createSession(classGroupId: string, durationMinutes: number = 10): Promise<SessionResponse> {
-    const response = await api.post<SessionResponse>('/sessions', { classGroupId, durationMinutes });
+  async createSession(
+    classGroupId: string,
+    durationMinutes: number = 10,
+    latitude?: number,
+    longitude?: number,
+    maxRadiusMeters?: number
+  ): Promise<SessionResponse> {
+    const payload: Record<string, any> = { classGroupId, durationMinutes };
+    if (latitude != null && longitude != null) {
+      payload.latitude = latitude;
+      payload.longitude = longitude;
+      payload.maxRadiusMeters = maxRadiusMeters ?? 100;
+    }
+    const response = await api.post<SessionResponse>('/sessions', payload);
     return response.data;
   },
 

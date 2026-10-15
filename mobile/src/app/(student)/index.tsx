@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, ScrollView, TouchableOpacity, RefreshControl, Dimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { BarChart } from 'react-native-gifted-charts';
@@ -20,9 +21,9 @@ export default function StudentDashboardScreen() {
       case 'SAFE':
         return { label: 'Đạt chuẩn', variant: 'present' as const };
       case 'WARNING':
-        return { label: 'Cảnh báo vắng', variant: 'late' as const };
+        return { label: 'Nguy cơ cấm thi', variant: 'late' as const };
       case 'ELIGIBLE_BAN':
-        return { label: 'Nguy cơ cấm thi', variant: 'absent' as const };
+        return { label: 'Đủ điều kiện cấm thi', variant: 'absent' as const };
       case 'EXAM_BANNED':
         return { label: 'Đã cấm thi', variant: 'absent' as const };
     }
@@ -39,6 +40,19 @@ export default function StudentDashboardScreen() {
       </Text>
     ),
   }));
+
+  const activeSessionsForStudent = (data?.classDetails || []).flatMap((cd) => {
+    return (cd.sessions || [])
+      .filter((s) => s.status === 'ACTIVE')
+      .map((s) => ({
+        session: s,
+        classGroup: cd.classGroup,
+        hasAttended: (cd.myRecords || []).some(
+          (r) => r.sessionId === s.id && r.verificationStatus === 'VERIFIED'
+        ),
+      }))
+      .filter((item) => !item.hasAttended);
+  });
 
   return (
     <SafeAreaView className="flex-1 bg-iuh-50" edges={['top']}>
@@ -68,35 +82,112 @@ export default function StudentDashboardScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* Quick QR Check-in Banner */}
-        <Card className="bg-iuh-500 p-5 rounded-3xl mb-5 shadow-md shadow-iuh-500/20">
-          <View className="flex-row items-center justify-between">
-            <View className="flex-1 pr-4">
-              <View className="flex-row items-center mb-1">
-                <View className="w-2 h-2 rounded-full bg-emerald-400 mr-2" />
-                <Text className="text-white/80 text-xs font-semibold uppercase tracking-wider">
-                  Điểm danh thông minh
-                </Text>
+        {/* Active Live Session Alert Banner for Student */}
+        {activeSessionsForStudent.length > 0 && (
+          <View className="mb-4">
+            {activeSessionsForStudent.map(({ session, classGroup }) => (
+              <View
+                key={session.id}
+                style={{
+                  borderRadius: 24,
+                  overflow: 'hidden',
+                  borderWidth: 2,
+                  borderColor: '#10b981',
+                  shadowColor: '#10b981',
+                  shadowOffset: { width: 0, height: 4 },
+                  shadowOpacity: 0.35,
+                  shadowRadius: 10,
+                  elevation: 5,
+                  marginBottom: 12,
+                }}
+              >
+                <LinearGradient
+                  colors={['#059669', '#022448']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={{ padding: 18 }}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
+                    <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#34d399', marginRight: 8 }} />
+                    <Text style={{ color: '#ffffff', fontSize: 11, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                      ĐANG CÓ PHIÊN ĐIỂM DANH MỞ (LIVE)
+                    </Text>
+                    {session.geofencingEnabled && (
+                      <View style={{ marginLeft: 'auto', backgroundColor: 'rgba(255,255,255,0.2)', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8 }}>
+                        <Text style={{ color: '#ffffff', fontSize: 10, fontWeight: '700' }}>
+                          GPS ({session.maxRadiusMeters || 100}m)
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+
+                  <Text style={{ color: '#ffffff', fontSize: 18, fontWeight: '900', marginBottom: 2 }}>
+                    {classGroup.name} - {classGroup.courseName}
+                  </Text>
+                  <Text style={{ color: 'rgba(255, 255, 255, 0.85)', fontSize: 12, marginBottom: 14 }}>
+                    GV: {classGroup.lecturerName} • Bắt đầu lúc {new Date(session.startedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                  </Text>
+
+                  <Button
+                    title="Quét QR Điểm Danh Ngay"
+                    variant="secondary"
+                    size="md"
+                    icon={<Ionicons name="camera" size={18} color="#065f46" />}
+                    onPress={() => router.push('/(student)/scan' as any)}
+                  />
+                </LinearGradient>
               </View>
-              <Text className="text-white text-xl font-bold mb-1.5">
-                Quét mã QR trong lớp
-              </Text>
-              <Text className="text-white/80 text-xs mb-3.5">
-                Hỗ trợ Camera AI hoặc nhập mã PIN 6 số dự phòng
-              </Text>
-              <Button
-                title="Mở máy quét ngay"
-                variant="secondary"
-                size="sm"
-                icon={<Ionicons name="qr-code" size={16} color="#00419e" />}
-                onPress={() => router.push('/(student)/scan' as any)}
-              />
-            </View>
-            <View className="w-16 h-16 rounded-2xl bg-white/20 items-center justify-center">
-              <Ionicons name="camera" size={32} color="#ffffff" />
-            </View>
+            ))}
           </View>
-        </Card>
+        )}
+
+        {/* Quick QR Check-in Banner with LinearGradient */}
+        <View
+          style={{
+            borderRadius: 24,
+            overflow: 'hidden',
+            marginBottom: 20,
+            shadowColor: '#0055c9',
+            shadowOffset: { width: 0, height: 4 },
+            shadowOpacity: 0.25,
+            shadowRadius: 12,
+            elevation: 4,
+          }}
+        >
+          <LinearGradient
+            colors={['#0055c9', '#022448']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={{ padding: 20, paddingBottom: 22, minHeight: 150 }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <View style={{ flex: 1, paddingRight: 16 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
+                  <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#34d399', marginRight: 8 }} />
+                  <Text style={{ color: 'rgba(255, 255, 255, 0.85)', fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                    Điểm danh thông minh
+                  </Text>
+                </View>
+                <Text style={{ color: '#ffffff', fontSize: 20, fontWeight: '800', marginBottom: 4 }}>
+                  Quét mã QR trong lớp
+                </Text>
+                <Text style={{ color: 'rgba(255, 255, 255, 0.85)', fontSize: 12, marginBottom: 14 }}>
+                  Hỗ trợ Camera AI hoặc nhập mã PIN 6 số dự phòng
+                </Text>
+                <Button
+                  title="Mở máy quét ngay"
+                  variant="secondary"
+                  size="sm"
+                  icon={<Ionicons name="qr-code" size={16} color="#00419e" />}
+                  onPress={() => router.push('/(student)/scan' as any)}
+                />
+              </View>
+              <View style={{ width: 64, height: 64, borderRadius: 18, backgroundColor: 'rgba(255, 255, 255, 0.2)', alignItems: 'center', justifyContent: 'center' }}>
+                <Ionicons name="camera" size={32} color="#ffffff" />
+              </View>
+            </View>
+          </LinearGradient>
+        </View>
 
         {/* Loading state skeleton */}
         {isLoading ? (
@@ -110,8 +201,8 @@ export default function StudentDashboardScreen() {
             <Text className="text-base font-bold text-figma-navy mb-3">
               Chỉ số chuyên cần học kỳ
             </Text>
-            <View className="flex-row space-x-3 mb-3">
-              <View className="flex-1 mr-1.5">
+            <View style={{ flexDirection: 'row', gap: 12, marginBottom: 16 }}>
+              <View style={{ flex: 1 }}>
                 <StatsCard
                   label="Tổng buổi có mặt"
                   value={data?.totalAttended ?? 0}
@@ -121,7 +212,7 @@ export default function StudentDashboardScreen() {
                   icon={<Ionicons name="checkmark-done" size={20} color="#10b981" />}
                 />
               </View>
-              <View className="flex-1 ml-1.5">
+              <View style={{ flex: 1 }}>
                 <StatsCard
                   label="Vắng mặt"
                   value={data?.totalMissed ?? 0}
@@ -135,7 +226,7 @@ export default function StudentDashboardScreen() {
 
             {/* Attendance Chart Card */}
             {chartData.length > 0 && (
-              <Card className="p-4 mb-5">
+              <Card className="p-4 mb-5 overflow-hidden">
                 <View className="flex-row items-center justify-between mb-3">
                   <View>
                     <Text className="text-sm font-bold text-figma-navy">
@@ -151,22 +242,23 @@ export default function StudentDashboardScreen() {
                   </View>
                 </View>
 
-                <View className="items-center py-2">
+                <View className="items-center py-2 overflow-hidden">
                   <BarChart
                     data={chartData}
-                    barWidth={32}
-                    spacing={24}
+                    barWidth={36}
+                    spacing={30}
                     roundedTop
                     roundedBottom
                     hideRules
                     xAxisThickness={1}
                     yAxisThickness={0}
+                    xAxisColor="#e2e8f0"
                     yAxisTextStyle={{ color: '#94a3b8', fontSize: 10 }}
                     xAxisLabelTextStyle={{ color: '#43474e', fontSize: 10, fontWeight: '600' }}
                     maxValue={100}
                     noOfSections={4}
-                    height={140}
-                    width={SCREEN_WIDTH - 90}
+                    height={130}
+                    width={SCREEN_WIDTH - 100}
                   />
                 </View>
               </Card>
@@ -199,25 +291,34 @@ export default function StudentDashboardScreen() {
                       <Badge label={badge.label} variant={badge.variant} size="sm" />
                     </View>
 
-                    {/* Progress Bar */}
-                    <View className="my-1.5">
-                      <View className="flex-row justify-between mb-1">
-                        <Text className="text-[11px] text-figma-subtext">
-                          Điểm danh: {item.attendedCount}/{item.totalSessions} buổi
-                        </Text>
-                        <Text className="text-[11px] font-bold text-figma-navy">
-                          {item.attendancePercent}%
-                        </Text>
-                      </View>
-                      <View className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
-                        <View
-                          className={`h-full rounded-full ${
-                            item.attendancePercent >= 80 ? 'bg-emerald-500' : 'bg-rose-500'
-                          }`}
-                          style={{ width: `${item.attendancePercent}%` }}
-                        />
-                      </View>
-                    </View>
+                    {/* Progress Bar & Details */}
+                    {(() => {
+                      const safety = item.safetyPercent ?? 100;
+                      return (
+                        <View className="my-1.5">
+                          <View className="flex-row justify-between mb-1">
+                            <Text className="text-[11px] text-figma-subtext">
+                              Điểm danh: {item.attendedCount}/{item.totalSessions} buổi • Vắng: {item.missedCount}/{item.courseTotalSessions || 15}
+                            </Text>
+                            <Text className="text-[11px] font-bold text-figma-navy">
+                              {item.attendancePercent}% (An toàn: {safety}%)
+                            </Text>
+                          </View>
+                          <View className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                            <View
+                              className={`h-full rounded-full ${
+                                safety >= 85
+                                  ? 'bg-emerald-500'
+                                  : safety >= 80
+                                  ? 'bg-amber-500'
+                                  : 'bg-rose-500'
+                              }`}
+                              style={{ width: `${Math.min(100, Math.max(0, safety))}%` }}
+                            />
+                          </View>
+                        </View>
+                      );
+                    })()}
                   </Card>
                 );
               })}

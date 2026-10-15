@@ -9,8 +9,7 @@ import java.util.Optional;
 
 @Repository
 public interface ClassGroupRepository extends JpaRepository<ClassGroup, String> {
-    List<ClassGroup> findByLecturerId(String lecturerId);
-    List<ClassGroup> findByCourseId(String courseId);
     Optional<ClassGroup> findByName(String name);
+    boolean existsByName(String name);
+    List<ClassGroup> findByDepartmentId(String departmentId);
 }
-

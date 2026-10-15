@@ -1,5 +1,6 @@
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\repository\ClassGroupRepository.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\exception\SessionExpiredException.java
+D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\repository\SubjectRepository.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\controller\ReportController.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\controller\AuthController.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\repository\SemesterRepository.java
@@ -8,6 +9,7 @@ D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\ex
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\dto\LoginResponse.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\controller\UserController.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\dto\AttendanceRequest.java
+D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\repository\DepartmentRepository.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\repository\CourseRepository.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\entity\ClassSession.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\controller\AttendanceController.java
@@ -20,6 +22,7 @@ D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\ex
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\service\AttendanceScoreService.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\dto\StudentScoreSummary.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\dto\ClassScoreStatistics.java
+D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\entity\Subject.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\entity\Role.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\controller\SessionController.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\entity\ClassGroup.java
@@ -56,5 +59,7 @@ D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\ex
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\service\AuthService.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\entity\AttendanceScore.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\service\ReportService.java
+D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\entity\Department.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\repository\AttendanceRecordRepository.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\repository\StudentEnrollmentRepository.java
+D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\util\GeoUtils.java

@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import Toast from 'react-native-toast-message';
-import { attendanceService } from '@/services/attendanceService';
+import { apiService } from '@/services/api';
 import { AttendanceResponse } from '@/types';
 
 export function useUpdateAttendanceStatusMutation() {
@@ -12,7 +12,7 @@ export function useUpdateAttendanceStatusMutation() {
     { sessionId: string; studentId: string; verificationStatus: string; note?: string }
   >({
     mutationFn: async ({ sessionId, studentId, verificationStatus, note }) => {
-      return await attendanceService.updateStudentAttendance(
+      return await apiService.updateAttendanceStatus(
         sessionId,
         studentId,
         verificationStatus,

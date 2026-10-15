@@ -1,14 +1,14 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import Toast from 'react-native-toast-message';
-import { userService, CreateUserPayload, UpdateUserPayload } from '@/services/userService';
+import { apiService } from '@/services/api';
 import { UserData } from '@/types';
 
 export function useCreateUserMutation() {
   const queryClient = useQueryClient();
 
-  return useMutation<UserData, Error, CreateUserPayload>({
+  return useMutation<UserData, Error, Partial<UserData> & { password?: string }>({
     mutationFn: async (payload) => {
-      return await userService.createUser(payload);
+      return await apiService.createUser(payload);
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['admin-users'] });
@@ -33,9 +33,9 @@ export function useCreateUserMutation() {
 export function useUpdateUserMutation() {
   const queryClient = useQueryClient();
 
-  return useMutation<UserData, Error, { id: string; payload: UpdateUserPayload }>({
+  return useMutation<UserData, Error, { id: string; payload: Partial<UserData> }>({
     mutationFn: async ({ id, payload }) => {
-      return await userService.updateUser(id, payload);
+      return await apiService.updateUser(id, payload);
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['admin-users'] });
@@ -59,9 +59,9 @@ export function useUpdateUserMutation() {
 export function useDeleteUserMutation() {
   const queryClient = useQueryClient();
 
-  return useMutation<void, Error, { id: string; name: string }>({
+  return useMutation<any, Error, { id: string; name: string }>({
     mutationFn: async ({ id }) => {
-      return await userService.deleteUser(id);
+      return await apiService.deleteUser(id);
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['admin-users'] });

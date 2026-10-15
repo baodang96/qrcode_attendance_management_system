@@ -1,14 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, FlatList, TouchableOpacity, RefreshControl, Dimensions } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, RefreshControl, Dimensions, Switch } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import * as Location from 'expo-location';
 import QRCode from 'react-native-qrcode-svg';
 import { Card, Badge, Button, Modal, EmptyState, Skeleton } from '@/components/ui';
 import { useSessionsQuery } from '@/hooks/queries/useSessionsQuery';
 import { useClassGroupsQuery } from '@/hooks/queries/useClassGroupsQuery';
 import { useCreateSessionMutation } from '@/hooks/mutations/useCreateSessionMutation';
 import { useCloseSessionMutation } from '@/hooks/mutations/useCloseSessionMutation';
+import { generatePinFromToken, apiService } from '@/services/api';
 import { SessionResponse } from '@/types';
 
 const QR_SIZE = Math.min(260, Dimensions.get('window').width - 120);
@@ -22,10 +24,42 @@ export default function LecturerSessionsScreen() {
   const [selectedDuration, setSelectedDuration] = useState<number>(10);
   const [secondsLeft, setSecondsLeft] = useState<number>(0);
 
+  // GPS Geofencing States
+  const [enableGeofencing, setEnableGeofencing] = useState(true);
+  const [maxRadius, setMaxRadius] = useState<number>(100);
+  const [gpsCoords, setGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [gettingLocation, setGettingLocation] = useState(false);
+
   const { data: sessions, isLoading, refetch, isRefetching } = useSessionsQuery();
   const { data: classGroups } = useClassGroupsQuery();
   const createMutation = useCreateSessionMutation();
   const closeMutation = useCloseSessionMutation();
+
+  const fetchLocation = async () => {
+    setGettingLocation(true);
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status === 'granted') {
+        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+        setGpsCoords({
+          lat: Number(loc.coords.latitude.toFixed(6)),
+          lng: Number(loc.coords.longitude.toFixed(6)),
+        });
+      } else {
+        setGpsCoords({ lat: 10.822159, lng: 106.687497 });
+      }
+    } catch {
+      setGpsCoords({ lat: 10.822159, lng: 106.687497 });
+    } finally {
+      setGettingLocation(false);
+    }
+  };
+
+  useEffect(() => {
+    if (createModalVisible && enableGeofencing && !gpsCoords) {
+      fetchLocation();
+    }
+  }, [createModalVisible, enableGeofencing]);
 
   // Set default selected class group
   useEffect(() => {
@@ -33,6 +67,17 @@ export default function LecturerSessionsScreen() {
       setSelectedClassId(classGroups[0].id);
     }
   }, [classGroups, selectedClassId]);
+
+  // Real-time polling attendance count every 3s while QR modal is active
+  useEffect(() => {
+    if (!qrModalSession || qrModalSession.status !== 'ACTIVE') return;
+    const interval = setInterval(() => {
+      apiService.getSessionById(qrModalSession.id).then((updated) => {
+        setQrModalSession(updated);
+      }).catch(() => {});
+    }, 3000);
+    return () => clearInterval(interval);
+  }, [qrModalSession?.id, qrModalSession?.status]);
 
   // Countdown timer for active QR Modal
   useEffect(() => {
@@ -62,6 +107,9 @@ export default function LecturerSessionsScreen() {
       const newSession = await createMutation.mutateAsync({
         classGroupId: selectedClassId,
         durationMinutes: selectedDuration,
+        latitude: enableGeofencing && gpsCoords ? gpsCoords.lat : undefined,
+        longitude: enableGeofencing && gpsCoords ? gpsCoords.lng : undefined,
+        maxRadiusMeters: enableGeofencing ? maxRadius : undefined,
       });
       setCreateModalVisible(false);
       setQrModalSession(newSession);
@@ -167,7 +215,7 @@ export default function LecturerSessionsScreen() {
           }
           renderItem={({ item }) => {
             const isActive = item.status === 'ACTIVE';
-            const pinCode = item.qrToken ? item.qrToken.slice(-6) : '839201';
+            const pinCode = generatePinFromToken(item.qrToken);
 
             return (
               <Card className="mb-3.5 p-4">
@@ -180,11 +228,21 @@ export default function LecturerSessionsScreen() {
                       {item.courseName} • Mã HP: {item.courseCode}
                     </Text>
                   </View>
-                  <Badge
-                    label={isActive ? 'Đang mở' : 'Đã kết thúc'}
-                    variant={isActive ? 'present' : 'default'}
-                    size="sm"
-                  />
+                  <View className="flex-row items-center">
+                    {item.geofencingEnabled ? (
+                      <View className="flex-row items-center bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 mr-1.5">
+                        <Ionicons name="location" size={11} color="#059669" />
+                        <Text className="text-[10px] font-bold text-emerald-700 ml-0.5">
+                          GPS ({item.maxRadiusMeters || 100}m)
+                        </Text>
+                      </View>
+                    ) : null}
+                    <Badge
+                      label={isActive ? 'Đang mở' : 'Đã kết thúc'}
+                      variant={isActive ? 'present' : 'default'}
+                      size="sm"
+                    />
+                  </View>
                 </View>
 
                 <View className="flex-row items-center justify-between py-2 border-t border-b border-gray-100 my-2">
@@ -206,7 +264,7 @@ export default function LecturerSessionsScreen() {
                   <View className="flex-row items-center">
                     <Ionicons name="people-outline" size={14} color="#64748b" />
                     <Text className="text-xs font-semibold text-figma-navy ml-1">
-                      {item.attendanceCount}/{item.enrolledCount || 45} SV
+                      {item.attendanceCount}/{item.enrolledCount ?? 0} SV
                     </Text>
                   </View>
                 </View>
@@ -254,12 +312,37 @@ export default function LecturerSessionsScreen() {
             </Text>
 
             {/* QR Box */}
-            <View className="p-4 bg-white rounded-3xl border border-gray-200 shadow-lg mb-4 items-center justify-center">
+            <View className="p-4 bg-white rounded-3xl border border-gray-200 shadow-lg mb-3 items-center justify-center">
               <QRCode
                 value={qrModalSession.qrToken || `IUH_ATTENDANCE:${qrModalSession.id}`}
                 size={QR_SIZE}
                 color="#022448"
               />
+            </View>
+
+            {/* Geofencing Status & Live Count */}
+            <View className="flex-row items-center justify-center space-x-2 mb-3">
+              {qrModalSession.geofencingEnabled ? (
+                <View className="flex-row items-center bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200 mr-2">
+                  <Ionicons name="location" size={12} color="#059669" />
+                  <Text className="text-[11px] font-bold text-emerald-700 ml-1">
+                    GPS ({qrModalSession.maxRadiusMeters || 100}m)
+                  </Text>
+                </View>
+              ) : (
+                <View className="flex-row items-center bg-blue-50 px-2.5 py-1 rounded-full border border-blue-200 mr-2">
+                  <Ionicons name="globe-outline" size={12} color="#0055c9" />
+                  <Text className="text-[11px] font-bold text-iuh-700 ml-1">
+                    Toàn quốc
+                  </Text>
+                </View>
+              )}
+              <View className="flex-row items-center bg-iuh-50 px-2.5 py-1 rounded-full border border-iuh-200">
+                <Ionicons name="people" size={12} color="#0055c9" />
+                <Text className="text-[11px] font-bold text-iuh-700 ml-1">
+                  Đã quét: {qrModalSession.attendanceCount || 0}/{qrModalSession.enrolledCount || 0} SV
+                </Text>
+              </View>
             </View>
 
             {/* Countdown timer if active */}
@@ -280,7 +363,10 @@ export default function LecturerSessionsScreen() {
                 MÃ PIN ĐIỂM DANH DỰ PHÒNG
               </Text>
               <Text className="text-3xl font-extrabold text-iuh-600 tracking-widest">
-                {qrModalSession.qrToken ? qrModalSession.qrToken.slice(-6) : '839201'}
+                {(() => {
+                  const pin = generatePinFromToken(qrModalSession.qrToken);
+                  return `${pin.slice(0, 3)} ${pin.slice(3, 6)}`;
+                })()}
               </Text>
             </View>
 
@@ -349,7 +435,7 @@ export default function LecturerSessionsScreen() {
         <Text className="text-xs font-bold text-figma-navy mb-2">
           2. Thời gian hiệu lực mã QR:
         </Text>
-        <View className="flex-row space-x-2 mb-5">
+        <View className="flex-row space-x-2 mb-4">
           {[5, 10, 15, 30].map((mins) => (
             <TouchableOpacity
               key={mins}
@@ -369,6 +455,70 @@ export default function LecturerSessionsScreen() {
               </Text>
             </TouchableOpacity>
           ))}
+        </View>
+
+        {/* 3. Geofencing GPS Setting */}
+        <View className="mb-5 p-3.5 bg-gray-50 rounded-2xl border border-gray-200">
+          <View className="flex-row items-center justify-between mb-2">
+            <View className="flex-1 mr-2">
+              <Text className="text-xs font-bold text-figma-navy">
+                Bật định vị GPS phòng học
+              </Text>
+              <Text className="text-[11px] text-figma-muted">
+                Bắt buộc sinh viên ở trong bán kính để quét mã
+              </Text>
+            </View>
+            <Switch
+              value={enableGeofencing}
+              onValueChange={setEnableGeofencing}
+              trackColor={{ false: '#cbd5e1', true: '#0055c9' }}
+              thumbColor={enableGeofencing ? '#ffffff' : '#f8fafc'}
+            />
+          </View>
+
+          {enableGeofencing && (
+            <View className="mt-2 pt-2 border-t border-gray-200">
+              <Text className="text-[11px] font-bold text-figma-subtext mb-1.5">
+                Bán kính cho phép:
+              </Text>
+              <View className="flex-row space-x-1.5 mb-2.5">
+                {[50, 100, 200, 500].map((r) => (
+                  <TouchableOpacity
+                    key={r}
+                    onPress={() => setMaxRadius(r)}
+                    className={`flex-1 py-1.5 rounded-lg items-center border mx-1 ${
+                      maxRadius === r
+                        ? 'bg-iuh-500 border-iuh-500'
+                        : 'bg-white border-gray-200'
+                    }`}
+                  >
+                    <Text
+                      className={`text-[11px] font-bold ${
+                        maxRadius === r ? 'text-white' : 'text-figma-subtext'
+                      }`}
+                    >
+                      {r}m
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <View className="flex-row items-center justify-between">
+                <Text className="text-[10px] text-figma-muted">
+                  {gettingLocation
+                    ? 'Đang lấy vị trí thiết bị...'
+                    : gpsCoords
+                    ? `📍 Tọa độ: ${gpsCoords.lat.toFixed(4)}, ${gpsCoords.lng.toFixed(4)}`
+                    : 'Chưa có tọa độ GPS'}
+                </Text>
+                <TouchableOpacity onPress={fetchLocation} disabled={gettingLocation}>
+                  <Text className="text-[11px] font-bold text-iuh-600">
+                    {gettingLocation ? '...' : 'Cập nhật lại'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
         </View>
 
         <Button

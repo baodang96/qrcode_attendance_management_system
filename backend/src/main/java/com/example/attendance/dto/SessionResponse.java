@@ -17,6 +17,10 @@ public class SessionResponse {
     private String status;
     private long attendanceCount;
     private long enrolledCount;
+    private Double latitude;
+    private Double longitude;
+    private Double maxRadiusMeters;
+    private boolean geofencingEnabled;
 
     public SessionResponse() {}
 
@@ -61,4 +65,16 @@ public class SessionResponse {
 
     public long getEnrolledCount() { return enrolledCount; }
     public void setEnrolledCount(long enrolledCount) { this.enrolledCount = enrolledCount; }
+
+    public Double getLatitude() { return latitude; }
+    public void setLatitude(Double latitude) { this.latitude = latitude; }
+
+    public Double getLongitude() { return longitude; }
+    public void setLongitude(Double longitude) { this.longitude = longitude; }
+
+    public Double getMaxRadiusMeters() { return maxRadiusMeters; }
+    public void setMaxRadiusMeters(Double maxRadiusMeters) { this.maxRadiusMeters = maxRadiusMeters; }
+
+    public boolean isGeofencingEnabled() { return geofencingEnabled; }
+    public void setGeofencingEnabled(boolean geofencingEnabled) { this.geofencingEnabled = geofencingEnabled; }
 }

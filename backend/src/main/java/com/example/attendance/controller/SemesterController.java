@@ -20,8 +20,37 @@ public class SemesterController {
     }
 
     @GetMapping
-    public ResponseEntity<List<Semester>> getAllSemesters() {
-        return ResponseEntity.ok(semesterRepository.findAllByOrderByIdAsc());
+    public ResponseEntity<List<Map<String, Object>>> getAllSemesters() {
+        List<Semester> list = semesterRepository.findAllByOrderByIdAsc();
+        java.time.LocalDate today = java.time.LocalDate.now();
+
+        // Find active semester matching today
+        Semester activeMatch = list.stream()
+                .filter(s -> s.getStartDate() != null && s.getEndDate() != null
+                        && !today.isBefore(s.getStartDate()) && !today.isAfter(s.getEndDate()))
+                .findFirst().orElse(null);
+
+        // Fallback: if none matches today, pick the last non-expired one or the latest one
+        if (activeMatch == null && !list.isEmpty()) {
+            activeMatch = list.stream()
+                    .filter(s -> s.getEndDate() != null && !today.isAfter(s.getEndDate()))
+                    .findFirst()
+                    .orElse(list.get(list.size() - 1));
+        }
+
+        final Long currentId = activeMatch != null ? activeMatch.getId() : null;
+
+        List<Map<String, Object>> result = list.stream().map(s -> {
+            Map<String, Object> map = new java.util.HashMap<>();
+            map.put("id", s.getId());
+            map.put("name", s.getName());
+            map.put("startDate", s.getStartDate());
+            map.put("endDate", s.getEndDate());
+            map.put("isCurrent", currentId != null && currentId.equals(s.getId()));
+            return map;
+        }).collect(java.util.stream.Collectors.toList());
+
+        return ResponseEntity.ok(result);
     }
 
     @PostMapping

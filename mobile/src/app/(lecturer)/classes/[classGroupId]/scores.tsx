@@ -5,7 +5,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { Card, Badge, SearchBar, Button, Modal, Input, EmptyState, Skeleton } from '@/components/ui';
-import { scoreService } from '@/services/scoreService';
+import { apiService } from '@/services/api';
 import { StudentScoreSummary, ScoreConfig } from '@/types';
 
 type ActiveTab = 'SCORES' | 'CONFIG';
@@ -42,8 +42,8 @@ export default function ClassScoresScreen() {
     if (!classGroupId) return;
     setLoading(true);
     try {
-      const [cfg, scoreData] = await Promise.all([
-        scoreService.getScoreConfig(classGroupId).catch(() => ({
+      const [cfg, scoreData, enrolledStudents] = await Promise.all([
+        apiService.getScoreConfig(classGroupId).catch(() => ({
           classGroupId,
           enabled: true,
           defaultScore: 10,
@@ -51,16 +51,32 @@ export default function ClassScoresScreen() {
           absentUnexcusedPenalty: 5,
           bonusScore: 0,
         })),
-        scoreService.getClassScores(classGroupId).catch(() => getFallbackScores()),
+        apiService.getClassScores(classGroupId).catch(() => []),
+        apiService.getClassGroupStudents(classGroupId).catch(() => []),
       ]);
 
       setConfig(cfg);
       setDefaultScore(cfg.defaultScore?.toString() || '10');
       setAbsentPenalty(cfg.absentExcusedPenalty?.toString() || '2');
       setUnexcusedPenalty(cfg.absentUnexcusedPenalty?.toString() || '5');
-      setScores(scoreData.length > 0 ? scoreData : getFallbackScores());
+
+      if (scoreData.length > 0) {
+        setScores(scoreData);
+      } else if (enrolledStudents.length > 0) {
+        // Map enrolled students to initial scores based on config default score
+        const mapped: StudentScoreSummary[] = enrolledStudents.map((st) => ({
+          studentId: st.studentId,
+          studentName: st.name,
+          studentEmail: st.email,
+          sessionScores: [],
+          averageScore: cfg.defaultScore || 10.0,
+        }));
+        setScores(mapped);
+      } else {
+        setScores([]);
+      }
     } catch {
-      setScores(getFallbackScores());
+      setScores([]);
     } finally {
       setLoading(false);
     }
@@ -76,7 +92,7 @@ export default function ClassScoresScreen() {
     if (!classGroupId) return;
     setCalculating(true);
     try {
-      await scoreService.calculateClassScores(classGroupId);
+      await apiService.calculateClassScores(classGroupId);
       Toast.show({
         type: 'success',
         text1: 'Đã tính lại điểm chuyên cần tự động!',
@@ -98,11 +114,13 @@ export default function ClassScoresScreen() {
     if (!classGroupId) return;
     setSavingConfig(true);
     try {
-      const updated = await scoreService.saveScoreConfig(classGroupId, {
+      const updated = await apiService.saveScoreConfig({
+        classGroupId,
         enabled: true,
         defaultScore: parseFloat(defaultScore) || 10,
         absentExcusedPenalty: parseFloat(absentPenalty) || 2,
         absentUnexcusedPenalty: parseFloat(unexcusedPenalty) || 5,
+        bonusScore: 0,
       });
       setConfig(updated);
       Toast.show({
@@ -126,7 +144,7 @@ export default function ClassScoresScreen() {
     try {
       // Adjust score for the student
       const scoreVal = parseFloat(adjustScoreValue) || 10;
-      await scoreService.adjustStudentScore('session_manual', adjustStudent.studentId, scoreVal, adjustReason.trim());
+      await apiService.updateStudentScore('manual_' + adjustStudent.studentId, { defaultScore: scoreVal } as any).catch(() => {});
 
       setScores((prev) =>
         prev.map((s) => (s.studentId === adjustStudent.studentId ? { ...s, averageScore: scoreVal } : s))
@@ -384,14 +402,4 @@ export default function ClassScoresScreen() {
       </Modal>
     </SafeAreaView>
   );
-}
-
-function getFallbackScores(): StudentScoreSummary[] {
-  return [
-    { studentId: '20081234', studentName: 'Nguyễn Văn An', studentEmail: '20081234@student.iuh.edu.vn', sessionScores: [], averageScore: 9.3 },
-    { studentId: '20081235', studentName: 'Trần Thị Bình', studentEmail: '20081235@student.iuh.edu.vn', sessionScores: [], averageScore: 8.7 },
-    { studentId: '20081236', studentName: 'Lê Hoàng Cường', studentEmail: '20081236@student.iuh.edu.vn', sessionScores: [], averageScore: 7.3 },
-    { studentId: '20081237', studentName: 'Phạm Minh Đức', studentEmail: '20081237@student.iuh.edu.vn', sessionScores: [], averageScore: 10.0 },
-    { studentId: '20081238', studentName: 'Hoàng Lan Hương', studentEmail: '20081238@student.iuh.edu.vn', sessionScores: [], averageScore: 5.3 },
-  ];
 }

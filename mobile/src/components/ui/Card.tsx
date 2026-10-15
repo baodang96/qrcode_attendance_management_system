@@ -14,7 +14,11 @@ export const Card: React.FC<CardProps> = ({
   style,
   ...rest
 }) => {
+  const hasCustomBg = className.includes('bg-');
+  const hasCustomPadding = className.includes('p-');
+
   const getVariantClass = () => {
+    if (hasCustomBg) return '';
     switch (variant) {
       case 'outlined':
         return 'bg-white border border-gray-200';
@@ -26,9 +30,11 @@ export const Card: React.FC<CardProps> = ({
     }
   };
 
+  const paddingClass = hasCustomPadding ? '' : 'p-4.5';
+
   return (
     <View
-      className={`rounded-2xl p-4.5 ${getVariantClass()} ${className}`}
+      className={`rounded-2xl ${paddingClass} ${getVariantClass()} ${className}`.trim()}
       style={[variant === 'elevated' ? styles.elevation : null, style]}
       {...rest}
     >

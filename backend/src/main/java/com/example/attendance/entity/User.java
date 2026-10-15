@@ -37,6 +37,10 @@ public class User {
     @Column(name = "status", nullable = false)
     private Boolean status = true;
 
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "class_group_id")
+    private ClassGroup classGroup; // Lớp danh nghĩa của sinh viên
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -122,6 +126,9 @@ public class User {
 
     public Boolean getStatus() { return status != null ? status : true; }
     public void setStatus(Boolean status) { this.status = status; }
+
+    public ClassGroup getClassGroup() { return classGroup; }
+    public void setClassGroup(ClassGroup classGroup) { this.classGroup = classGroup; }
 
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }

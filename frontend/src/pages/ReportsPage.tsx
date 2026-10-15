@@ -2,7 +2,7 @@ import { useEffect, useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { reportService, ReportResponse } from '../services/reportService';
-import { classService } from '../services/classService';
+import { classService, SemesterDto } from '../services/classService';
 import { exportReportToCSV } from '../utils/fileUtils';
 
 export default function ReportsPage() {
@@ -10,6 +10,7 @@ export default function ReportsPage() {
   const navigate = useNavigate();
   const [reports, setReports] = useState<ReportResponse[]>([]);
   const [semesters, setSemesters] = useState<string[]>([]);
+  const [semestersList, setSemestersList] = useState<SemesterDto[]>([]);
   const [selectedSemester, setSelectedSemester] = useState<string>('Tất cả');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedReport, setSelectedReport] = useState<ReportResponse | null>(null);
@@ -27,6 +28,7 @@ export default function ReportsPage() {
       .then(([reportData, semData]) => {
         setReports(reportData);
 
+        setSemestersList(semData);
         const semNamesFromApi = semData.map((s) => s.name);
         const semNamesFromReports = reportData
           .map((r) => r.semester)
@@ -36,7 +38,10 @@ export default function ReportsPage() {
         );
         setSemesters(combinedSemesters);
 
-        if (combinedSemesters.length > 0) {
+        const currentSem = semData.find((s) => s.isCurrent);
+        if (currentSem) {
+          setSelectedSemester(currentSem.name);
+        } else if (combinedSemesters.length > 0) {
           setSelectedSemester(combinedSemesters[0]);
         }
 
@@ -200,11 +205,14 @@ export default function ReportsPage() {
                 className="w-full text-xs font-black text-[#022448] bg-[#f0f4fc] border border-iuh-200 rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#0055c9] cursor-pointer appearance-none pr-8"
               >
                 <option value="Tất cả">📅 Tất cả học kỳ</option>
-                {semesters.map((sem) => (
-                  <option key={sem} value={sem}>
-                    📅 {sem}
-                  </option>
-                ))}
+                {semesters.map((sem) => {
+                  const isCurrent = semestersList.find((s) => s.name === sem)?.isCurrent;
+                  return (
+                    <option key={sem} value={sem}>
+                      📅 {sem} {isCurrent ? ' (Học kỳ hiện tại)' : ''}
+                    </option>
+                  );
+                })}
               </select>
               <svg className="w-4 h-4 text-[#0055c9] absolute right-2.5 top-3 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
@@ -375,11 +383,11 @@ export default function ReportsPage() {
                 {/* Card 3: Exam Ban Warning */}
                 <div className="glass-card p-5 border border-[#ffdad6] bg-[#ffdad6]/30 flex items-center justify-between">
                   <div>
-                    <p className="text-[11px] font-bold uppercase text-[#ba1a1a] tracking-wider">Nguy Cơ Cấm Thi (&gt;20% Vắng)</p>
+                    <p className="text-[11px] font-bold uppercase text-[#ba1a1a] tracking-wider">Nguy Cơ Cấm Thi (Vắng ≥ 15%)</p>
                     <p className="text-3xl font-black text-[#ba1a1a] font-display mt-1">
                       {selectedReport.warningStudentCount} <span className="text-xs font-normal text-[#ba1a1a]">Sinh viên</span>
                     </p>
-                    <p className="text-[11px] text-[#b45309] font-bold mt-1">Cần gửi thông báo gia đình</p>
+                    <p className="text-[11px] text-[#b45309] font-bold mt-1">Vắng ≥ 15% môn học hoặc cấm thi</p>
                   </div>
                   <div className="w-12 h-12 rounded-2xl bg-[#ffdad6] border border-[#ba1a1a]/40 flex items-center justify-center text-[#ba1a1a] animate-pulse">
                     <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -393,10 +401,10 @@ export default function ReportsPage() {
                   <div>
                     <p className="text-[11px] font-bold uppercase text-[#64748b] tracking-wider">Số Buổi Đã Giảng Dạy</p>
                     <p className="text-3xl font-black text-[#022448] font-display mt-1">
-                      {selectedReport.totalSessions} <span className="text-xs font-normal text-slate-500">/ 15 Buổi</span>
+                      {selectedReport.totalSessions} <span className="text-xs font-normal text-slate-500">/ {selectedReport.courseTotalSessions || 15} Buổi</span>
                     </p>
                     <p className="text-[11px] text-[#0055c9] font-bold mt-1">
-                      Tiến độ chương trình đạt {Math.round((selectedReport.totalSessions / 15) * 100)}%
+                      Tiến độ chương trình đạt {Math.min(100, Math.round((selectedReport.totalSessions / (selectedReport.courseTotalSessions || 15)) * 100))}%
                     </p>
                   </div>
                   <div className="w-12 h-12 rounded-2xl bg-[#e5eeff] border border-[#adc8f5] flex items-center justify-center text-[#0055c9]">
@@ -415,15 +423,12 @@ export default function ReportsPage() {
                       <svg className="w-5 h-5 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
                       </svg>
-                      Chi Tiết Từng Buổi Học Phần ({selectedReport.sessions.length} Buổi)
+                      Chi Tiết Từng Buổi Học Đã Diễn Ra ({selectedReport.sessions.length} Buổi)
                     </h2>
                     <p className="text-xs text-[#64748b] mt-0.5 font-medium">
-                      Click vào từng buổi học để xem danh sách điểm danh chi tiết
+                      Báo cáo chỉ tổng hợp các phiên điểm danh đã đóng (CLOSED) để chốt số liệu chính xác
                     </p>
                   </div>
-                  <span className="text-xs text-[#0055c9] font-bold bg-[#e5eeff] px-3 py-1.5 rounded-full border border-[#adc8f5]">
-                    Nhấp chuột để quản lý
-                  </span>
                 </div>
 
                 <div className="overflow-x-auto">

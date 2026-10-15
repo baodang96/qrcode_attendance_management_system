@@ -32,7 +32,9 @@ public class AttendanceController {
             @Valid @RequestBody AttendanceRequest request,
             Authentication authentication) {
         String studentId = authentication.getName();
-        AttendanceResponse response = attendanceService.recordAttendance(request.getQrToken(), studentId);
+        AttendanceResponse response = attendanceService.recordAttendance(
+                request.getQrToken(), studentId, request.getLatitude(), request.getLongitude()
+        );
         return ResponseEntity.ok(response);
     }
 

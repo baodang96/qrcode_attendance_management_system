@@ -57,6 +57,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       gender: response.gender || 'Nam',
       phone: response.phone,
       dob: response.dob,
+      classGroupId: response.classGroupId,
+      classGroupName: response.classGroupName,
     };
 
     setApiToken(response.accessToken);

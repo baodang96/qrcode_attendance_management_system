@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import Toast from 'react-native-toast-message';
-import { sessionService } from '@/services/sessionService';
+import { apiService } from '@/services/api';
 import { SessionResponse } from '@/types';
 
 export function useCreateSessionMutation() {
@@ -9,10 +9,16 @@ export function useCreateSessionMutation() {
   return useMutation<
     SessionResponse,
     Error,
-    { classGroupId: string; durationMinutes: number }
+    {
+      classGroupId: string;
+      durationMinutes: number;
+      latitude?: number;
+      longitude?: number;
+      maxRadiusMeters?: number;
+    }
   >({
-    mutationFn: async ({ classGroupId, durationMinutes }) => {
-      return await sessionService.createSession(classGroupId, durationMinutes);
+    mutationFn: async (payload) => {
+      return await apiService.createSession(payload);
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['sessions'] });
@@ -20,7 +26,7 @@ export function useCreateSessionMutation() {
       Toast.show({
         type: 'success',
         text1: 'Đã tạo phiên điểm danh thành công! 🎉',
-        text2: `Mã PIN: ${data.qrToken ? data.qrToken.slice(-6) : '839201'}`,
+        text2: `Mã PIN: ${apiService.generatePinFromToken(data.qrToken)}`,
       });
     },
     onError: (error: any) => {

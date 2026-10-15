@@ -12,8 +12,8 @@ public class ClassSession {
     private String id;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "class_group_id", nullable = false)
-    private ClassGroup classGroup;
+    @JoinColumn(name = "course_id", nullable = false)
+    private Course course; // Lớp học phần của phiên điểm danh
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "lecturer_id", nullable = false)
@@ -34,14 +34,23 @@ public class ClassSession {
     @Column(nullable = false)
     private SessionStatus status;
 
+    @Column(name = "latitude")
+    private Double latitude;
+
+    @Column(name = "longitude")
+    private Double longitude;
+
+    @Column(name = "max_radius_meters")
+    private Double maxRadiusMeters;
+
     @Column(name = "updated_at")
     private Instant updatedAt;
 
     public ClassSession() {}
 
-    public ClassSession(ClassGroup classGroup, User lecturer, Instant startedAt,
+    public ClassSession(Course course, User lecturer, Instant startedAt,
                         String qrToken, Instant qrExpiresAt) {
-        this.classGroup = classGroup;
+        this.course = course;
         this.lecturer = lecturer;
         this.startedAt = startedAt;
         this.qrToken = qrToken;
@@ -64,8 +73,12 @@ public class ClassSession {
     public String getId() { return id; }
     public void setId(String id) { this.id = id; }
 
-    public ClassGroup getClassGroup() { return classGroup; }
-    public void setClassGroup(ClassGroup classGroup) { this.classGroup = classGroup; }
+    public Course getCourse() { return course; }
+    public void setCourse(Course course) { this.course = course; }
+
+    // Compatibility aliases
+    public Course getClassGroup() { return course; }
+    public void setClassGroup(Course course) { this.course = course; }
 
     public User getLecturer() { return lecturer; }
     public void setLecturer(User lecturer) { this.lecturer = lecturer; }
@@ -84,6 +97,19 @@ public class ClassSession {
 
     public SessionStatus getStatus() { return status; }
     public void setStatus(SessionStatus status) { this.status = status; }
+
+    public Double getLatitude() { return latitude; }
+    public void setLatitude(Double latitude) { this.latitude = latitude; }
+
+    public Double getLongitude() { return longitude; }
+    public void setLongitude(Double longitude) { this.longitude = longitude; }
+
+    public Double getMaxRadiusMeters() { return maxRadiusMeters; }
+    public void setMaxRadiusMeters(Double maxRadiusMeters) { this.maxRadiusMeters = maxRadiusMeters; }
+
+    public boolean isGeofencingEnabled() {
+        return latitude != null && longitude != null && maxRadiusMeters != null && maxRadiusMeters > 0;
+    }
 
     public Instant getUpdatedAt() { return updatedAt != null ? updatedAt : startedAt; }
     public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
