@@ -277,7 +277,11 @@ export function generatePinFromToken(token?: string): string {
 }
 
 // --- ATTENDANCE ---
-export async function submitAttendanceApi(payload: { qrToken: string }): Promise<AttendanceResponse> {
+export async function submitAttendanceApi(payload: {
+  qrToken: string;
+  latitude?: number;
+  longitude?: number;
+}): Promise<AttendanceResponse> {
   const res = await api.post<AttendanceResponse>('/attendance', payload);
   return res.data;
 }
@@ -463,7 +467,7 @@ export async function getStudentScoresViewApi(): Promise<StudentScoreItemView[]>
       riskStatus = 'EXAM_BANNED';
     } else if (safetyPercent < 80) {
       riskStatus = 'ELIGIBLE_BAN';
-    } else if (safetyPercent < 85 || (createdSessions >= 2 && missedSessions >= 2)) {
+    } else if (safetyPercent < 85) {
       riskStatus = 'WARNING';
     } else {
       riskStatus = 'SAFE';
@@ -558,7 +562,7 @@ export async function getStudentDashboardApi() {
         riskStatus = 'EXAM_BANNED';
       } else if (safetyPercent < 80) {
         riskStatus = 'ELIGIBLE_BAN';
-      } else if (safetyPercent < 85 || (createdSessions >= 2 && missedCount >= 2)) {
+      } else if (safetyPercent < 85) {
         riskStatus = 'WARNING';
       } else {
         riskStatus = 'SAFE';

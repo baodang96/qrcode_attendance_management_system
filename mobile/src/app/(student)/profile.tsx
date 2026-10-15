@@ -195,8 +195,10 @@ export default function StudentProfileScreen() {
           </View>
 
           <View className="flex-row items-center justify-between py-2.5 border-b border-gray-100">
-            <Text className="text-xs text-figma-muted">Lớp học</Text>
-            <Text className="text-xs font-semibold text-figma-navy">DHKTPM16A</Text>
+            <Text className="text-xs text-figma-muted">Lớp danh nghĩa</Text>
+            <Text className="text-xs font-semibold text-figma-navy">
+              {user?.classGroupName || 'Chưa cập nhật'}
+            </Text>
           </View>
 
           <View className="flex-row items-center justify-between py-2.5">

@@ -15,7 +15,7 @@ public class AttendanceScoreService {
 
     private final AttendanceScoreConfigRepository configRepository;
     private final AttendanceScoreRepository scoreRepository;
-    private final ClassGroupRepository classGroupRepository;
+    private final CourseRepository courseRepository;
     private final ClassSessionRepository sessionRepository;
     private final StudentEnrollmentRepository enrollmentRepository;
     private final AttendanceRecordRepository attendanceRecordRepository;
@@ -23,14 +23,14 @@ public class AttendanceScoreService {
 
     public AttendanceScoreService(AttendanceScoreConfigRepository configRepository,
                                   AttendanceScoreRepository scoreRepository,
-                                  ClassGroupRepository classGroupRepository,
+                                  CourseRepository courseRepository,
                                   ClassSessionRepository sessionRepository,
                                   StudentEnrollmentRepository enrollmentRepository,
                                   AttendanceRecordRepository attendanceRecordRepository,
                                   UserRepository userRepository) {
         this.configRepository = configRepository;
         this.scoreRepository = scoreRepository;
-        this.classGroupRepository = classGroupRepository;
+        this.courseRepository = courseRepository;
         this.sessionRepository = sessionRepository;
         this.enrollmentRepository = enrollmentRepository;
         this.attendanceRecordRepository = attendanceRecordRepository;
@@ -38,28 +38,32 @@ public class AttendanceScoreService {
     }
 
     /**
-     * Get score config for a class group. If not existing, return a default disabled config object.
+     * Get score config for a class group / course. If not existing, return a default disabled config object.
      */
     public ScoreConfigResponse getConfig(String classGroupId) {
-        ClassGroup classGroup = classGroupRepository.findById(classGroupId)
-                .orElseThrow(() -> new ResourceNotFoundException("Class group not found: " + classGroupId));
+        Course course = courseRepository.findById(classGroupId)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found: " + classGroupId));
 
-        AttendanceScoreConfig config = configRepository.findByClassGroupId(classGroupId)
-                .orElseGet(() -> new AttendanceScoreConfig(classGroup));
+        AttendanceScoreConfig config = configRepository.findByCourseId(classGroupId)
+                .orElseGet(() -> new AttendanceScoreConfig(course));
 
         return toConfigResponse(config);
     }
 
     /**
-     * Save or update score config for a class group.
+     * Save or update score config for a class group / course.
      */
     @Transactional
     public ScoreConfigResponse saveOrUpdateConfig(String classGroupId, ScoreConfigRequest request) {
-        ClassGroup classGroup = classGroupRepository.findById(classGroupId)
-                .orElseThrow(() -> new ResourceNotFoundException("Class group not found: " + classGroupId));
+        Course course = courseRepository.findById(classGroupId)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found: " + classGroupId));
 
-        AttendanceScoreConfig config = configRepository.findByClassGroupId(classGroupId)
-                .orElseGet(() -> new AttendanceScoreConfig(classGroup));
+        if (!course.calculateIsActive()) {
+            throw new IllegalArgumentException("Học phần này đã kết thúc, không thể thay đổi cấu hình điểm!");
+        }
+
+        AttendanceScoreConfig config = configRepository.findByCourseId(classGroupId)
+                .orElseGet(() -> new AttendanceScoreConfig(course));
 
         config.setEnabled(request.getEnabled());
         if (request.getDefaultScore() != null) config.setDefaultScore(request.getDefaultScore());
@@ -69,85 +73,81 @@ public class AttendanceScoreService {
 
         config = configRepository.save(config);
 
-        // If enabled, trigger automatic score calculation for all sessions in this class group
+        // If enabled, trigger automatic score calculation for all sessions in this course
         if (Boolean.TRUE.equals(config.getEnabled())) {
-            calculateScoresForClassGroupInternal(classGroup.getId(), config);
+            calculateScoresForClassGroupInternal(course.getId(), config);
         }
 
         return toConfigResponse(config);
     }
 
     /**
-     * Calculate scores for all sessions in a class group.
+     * Calculate scores for all sessions in a course.
      */
     @Transactional
     public void calculateScoresForClassGroup(String classGroupId) {
-        ClassGroup classGroup = classGroupRepository.findById(classGroupId)
-                .orElseThrow(() -> new ResourceNotFoundException("Class group not found: " + classGroupId));
+        Course course = courseRepository.findById(classGroupId)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found: " + classGroupId));
 
-        AttendanceScoreConfig config = configRepository.findByClassGroupId(classGroupId)
-                .orElseThrow(() -> new ResourceNotFoundException("Scoring configuration not set for class group: " + classGroupId));
+        AttendanceScoreConfig config = configRepository.findByCourseId(classGroupId)
+                .orElseThrow(() -> new ResourceNotFoundException("Scoring configuration not set for course: " + classGroupId));
 
         calculateScoresForClassGroupInternal(classGroupId, config);
     }
 
-    private void calculateScoresForClassGroupInternal(String classGroupId, AttendanceScoreConfig config) {
-        List<ClassSession> sessions = sessionRepository.findByClassGroupIdOrderByStartedAtDesc(classGroupId);
+    private void calculateScoresForClassGroupInternal(String courseId, AttendanceScoreConfig config) {
+        List<ClassSession> sessions = sessionRepository.findByCourseId(courseId);
         for (ClassSession session : sessions) {
             calculateScoresForSessionInternal(session, config);
         }
     }
 
     /**
-     * Calculate scores for a specific session based on attendance records and config rules.
+     * Calculate scores for a single session based on attendance records and scoring config.
      */
     @Transactional
     public void calculateScoresForSession(String sessionId) {
         ClassSession session = sessionRepository.findById(sessionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Session not found: " + sessionId));
 
-        Optional<AttendanceScoreConfig> configOpt = configRepository.findByClassGroupId(session.getClassGroup().getId());
-        if (configOpt.isPresent() && Boolean.TRUE.equals(configOpt.get().getEnabled())) {
-            calculateScoresForSessionInternal(session, configOpt.get());
+        Optional<AttendanceScoreConfig> configOpt = configRepository.findByCourseId(session.getCourse().getId());
+        if (configOpt.isEmpty() || Boolean.FALSE.equals(configOpt.get().getEnabled())) {
+            return;
         }
+
+        calculateScoresForSessionInternal(session, configOpt.get());
     }
 
     private void calculateScoresForSessionInternal(ClassSession session, AttendanceScoreConfig config) {
-        if (!Boolean.TRUE.equals(config.getEnabled())) return;
-
-        List<StudentEnrollment> enrollments = enrollmentRepository.findByClassGroupId(session.getClassGroup().getId());
+        String courseId = session.getCourse().getId();
+        List<StudentEnrollment> enrollments = enrollmentRepository.findByCourseId(courseId);
         List<AttendanceRecord> records = attendanceRecordRepository.findBySessionId(session.getId());
-        Map<String, AttendanceRecord> recordMap = records.stream()
+
+        Map<String, AttendanceRecord> studentRecordMap = records.stream()
                 .collect(Collectors.toMap(r -> r.getStudent().getId(), r -> r, (r1, r2) -> r1));
 
         for (StudentEnrollment enrollment : enrollments) {
             User student = enrollment.getStudent();
-            Optional<AttendanceScore> existingScoreOpt = scoreRepository.findBySessionIdAndStudentId(session.getId(), student.getId());
+            AttendanceRecord record = studentRecordMap.get(student.getId());
 
-            // If score was manually adjusted by lecturer, preserve manual adjustment unless re-calculation explicitly requested
+            Optional<AttendanceScore> existingScoreOpt = scoreRepository.findBySessionIdAndStudentId(session.getId(), student.getId());
             if (existingScoreOpt.isPresent() && existingScoreOpt.get().getAdjustedBy() != null) {
                 continue;
             }
 
-            AttendanceRecord record = recordMap.get(student.getId());
-            double score = config.getDefaultScore();
-            String reason = "";
+            double score;
+            String reason;
 
             if (record == null) {
-                // No record -> Absent unexcused
                 score = Math.max(0, config.getDefaultScore() - config.getAbsentUnexcusedPenalty());
                 reason = "Vắng không phép (-" + config.getAbsentUnexcusedPenalty() + ")";
             } else if (record.getVerificationStatus() == VerificationStatus.VERIFIED) {
-                // Present -> Default + bonus
-                double bonus = config.getBonusScore() != null ? config.getBonusScore() : 0.0;
-                score = config.getDefaultScore() + bonus;
-                reason = bonus > 0 ? "Có mặt (+ " + bonus + " điểm cộng)" : "Có mặt (Đạt điểm mặc định)";
+                score = config.getDefaultScore() + config.getBonusScore();
+                reason = "Có mặt đúng giờ" + (config.getBonusScore() > 0 ? " (+" + config.getBonusScore() + " điểm thưởng)" : "");
             } else if (record.getVerificationStatus() == VerificationStatus.EXCUSED) {
-                // Absent excused
                 score = Math.max(0, config.getDefaultScore() - config.getAbsentExcusedPenalty());
                 reason = "Vắng có phép (-" + config.getAbsentExcusedPenalty() + ")";
             } else {
-                // REJECTED / DUPLICATE treated as absent unexcused
                 score = Math.max(0, config.getDefaultScore() - config.getAbsentUnexcusedPenalty());
                 reason = "Vắng không phép / Từ chối (-" + config.getAbsentUnexcusedPenalty() + ")";
             }
@@ -168,6 +168,10 @@ public class AttendanceScoreService {
     public AttendanceScoreResponse adjustScore(String sessionId, String studentId, AdjustScoreRequest request, String lecturerId) {
         ClassSession session = sessionRepository.findById(sessionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Session not found: " + sessionId));
+        if (!session.getCourse().calculateIsActive()) {
+            throw new IllegalArgumentException("Học phần này đã kết thúc, không thể điều chỉnh điểm!");
+        }
+
         User student = userRepository.findById(studentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + studentId));
         User lecturer = userRepository.findById(lecturerId)
@@ -185,12 +189,12 @@ public class AttendanceScoreService {
     }
 
     /**
-     * Get scores for all students in a class group across all sessions.
+     * Get scores for all students in a course across all sessions.
      */
     public List<StudentScoreSummary> getScoresForClassGroup(String classGroupId) {
-        List<StudentEnrollment> enrollments = enrollmentRepository.findByClassGroupId(classGroupId);
-        List<ClassSession> sessions = sessionRepository.findByClassGroupIdOrderByStartedAtDesc(classGroupId);
-        List<AttendanceScore> allScores = scoreRepository.findBySession_ClassGroup_Id(classGroupId);
+        List<StudentEnrollment> enrollments = enrollmentRepository.findByCourseId(classGroupId);
+        List<ClassSession> sessions = sessionRepository.findByCourseIdOrderByStartedAtDesc(classGroupId);
+        List<AttendanceScore> allScores = scoreRepository.findBySession_Course_Id(classGroupId);
 
         Map<String, List<AttendanceScore>> studentScoresMap = allScores.stream()
                 .collect(Collectors.groupingBy(s -> s.getStudent().getId()));
@@ -202,7 +206,7 @@ public class AttendanceScoreService {
             List<AttendanceScore> studentScores = studentScoresMap.getOrDefault(student.getId(), Collections.emptyList());
 
             Map<String, AttendanceScore> sessionToScoreMap = studentScores.stream()
-                    .collect(Collectors.toMap(s -> s.getSession().getId(), s -> s, (s1, s2) -> s1));
+                .collect(Collectors.toMap(s -> s.getSession().getId(), s -> s, (s1, s2) -> s1));
 
             List<AttendanceScoreResponse> sessionResponses = new ArrayList<>();
             double totalScore = 0.0;
@@ -244,15 +248,16 @@ public class AttendanceScoreService {
     }
 
     /**
-     * Get scores for a specific student in a class group.
+     * Get scores for a specific student in a course.
      */
     public StudentScoreSummary getScoresForStudentInClass(String studentId, String classGroupId) {
         User student = userRepository.findById(studentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + studentId));
-        List<ClassSession> sessions = sessionRepository.findByClassGroupIdOrderByStartedAtDesc(classGroupId);
-        List<AttendanceScore> scores = scoreRepository.findByStudentIdAndSession_ClassGroup_Id(studentId, classGroupId);
 
-        Map<String, AttendanceScore> scoreMap = scores.stream()
+        List<ClassSession> sessions = sessionRepository.findByCourseIdOrderByStartedAtDesc(classGroupId);
+        List<AttendanceScore> studentScores = scoreRepository.findByStudentIdAndSession_Course_Id(studentId, classGroupId);
+
+        Map<String, AttendanceScore> sessionToScoreMap = studentScores.stream()
                 .collect(Collectors.toMap(s -> s.getSession().getId(), s -> s, (s1, s2) -> s1));
 
         List<AttendanceScoreResponse> sessionResponses = new ArrayList<>();
@@ -260,7 +265,7 @@ public class AttendanceScoreService {
         int count = 0;
 
         for (ClassSession session : sessions) {
-            AttendanceScore scoreObj = scoreMap.get(session.getId());
+            AttendanceScore scoreObj = sessionToScoreMap.get(session.getId());
             if (scoreObj != null) {
                 sessionResponses.add(toScoreResponse(scoreObj));
                 totalScore += scoreObj.getScore();
@@ -292,63 +297,55 @@ public class AttendanceScoreService {
     }
 
     /**
-     * Get class statistics (session average scores + overall average score).
+     * Get aggregated score statistics for an entire course.
      */
     public ClassScoreStatistics getClassStatistics(String classGroupId) {
-        ClassGroup classGroup = classGroupRepository.findById(classGroupId)
-                .orElseThrow(() -> new ResourceNotFoundException("Class group not found: " + classGroupId));
+        Course course = courseRepository.findById(classGroupId)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found: " + classGroupId));
 
-        Optional<AttendanceScoreConfig> configOpt = configRepository.findByClassGroupId(classGroupId);
+        Optional<AttendanceScoreConfig> configOpt = configRepository.findByCourseId(classGroupId);
         boolean enabled = configOpt.map(AttendanceScoreConfig::getEnabled).orElse(false);
 
-        List<ClassSession> sessions = sessionRepository.findByClassGroupIdOrderByStartedAtDesc(classGroupId);
-        List<AttendanceScore> allScores = scoreRepository.findBySession_ClassGroup_Id(classGroupId);
+        List<StudentScoreSummary> studentSummaries = getScoresForClassGroup(classGroupId);
+        List<ClassSession> sessions = sessionRepository.findByCourseIdOrderByStartedAtDesc(classGroupId);
 
-        Map<String, List<AttendanceScore>> sessionScoresMap = allScores.stream()
-                .collect(Collectors.groupingBy(s -> s.getSession().getId()));
+        double classAvgScore = studentSummaries.stream()
+                .mapToDouble(StudentScoreSummary::getAverageScore)
+                .average()
+                .orElse(0.0);
+        classAvgScore = Math.round(classAvgScore * 100.0) / 100.0;
 
-        List<ClassScoreStatistics.SessionScoreStat> sessionStats = new ArrayList<>();
-        double totalAllSessionAvg = 0.0;
-        int activeSessionCount = 0;
-
-        for (ClassSession session : sessions) {
-            List<AttendanceScore> sessionScores = sessionScoresMap.getOrDefault(session.getId(), Collections.emptyList());
-            double sum = sessionScores.stream().mapToDouble(AttendanceScore::getScore).sum();
-            double avg = !sessionScores.isEmpty() ? (sum / sessionScores.size()) : 0.0;
-            avg = Math.round(avg * 100.0) / 100.0;
+        List<ClassScoreStatistics.SessionScoreStat> sessionStats = sessions.stream().map(session -> {
+            List<AttendanceScore> sessionScores = scoreRepository.findBySessionId(session.getId());
+            double sessionAvg = sessionScores.stream()
+                    .mapToDouble(AttendanceScore::getScore)
+                    .average()
+                    .orElse(0.0);
+            sessionAvg = Math.round(sessionAvg * 100.0) / 100.0;
 
             ClassScoreStatistics.SessionScoreStat stat = new ClassScoreStatistics.SessionScoreStat();
             stat.setSessionId(session.getId());
-            stat.setStartedAt(session.getStartedAt().toString());
-            stat.setAverageScore(avg);
+            stat.setStartedAt(session.getStartedAt() != null ? session.getStartedAt().toString() : "");
+            stat.setAverageScore(sessionAvg);
             stat.setTotalStudents(sessionScores.size());
+            return stat;
+        }).collect(Collectors.toList());
 
-            sessionStats.add(stat);
+        ClassScoreStatistics stats = new ClassScoreStatistics();
+        stats.setClassGroupId(course.getId());
+        stats.setClassGroupName(course.getName());
+        stats.setCourseName(course.getSubject() != null ? course.getSubject().getName() : "");
+        stats.setScoringEnabled(enabled);
+        stats.setOverallAverageScore(classAvgScore);
+        stats.setSessionStatistics(sessionStats);
 
-            if (!sessionScores.isEmpty()) {
-                totalAllSessionAvg += avg;
-                activeSessionCount++;
-            }
-        }
-
-        double overallAvg = activeSessionCount > 0 ? (totalAllSessionAvg / activeSessionCount) : 0.0;
-        overallAvg = Math.round(overallAvg * 100.0) / 100.0;
-
-        ClassScoreStatistics statistics = new ClassScoreStatistics();
-        statistics.setClassGroupId(classGroup.getId());
-        statistics.setClassGroupName(classGroup.getName());
-        statistics.setCourseName(classGroup.getCourse().getName());
-        statistics.setScoringEnabled(enabled);
-        statistics.setOverallAverageScore(overallAvg);
-        statistics.setSessionStatistics(sessionStats);
-
-        return statistics;
+        return stats;
     }
 
     private ScoreConfigResponse toConfigResponse(AttendanceScoreConfig config) {
         ScoreConfigResponse resp = new ScoreConfigResponse();
         resp.setId(config.getId());
-        resp.setClassGroupId(config.getClassGroup().getId());
+        resp.setClassGroupId(config.getCourse().getId());
         resp.setEnabled(config.getEnabled());
         resp.setDefaultScore(config.getDefaultScore());
         resp.setAbsentExcusedPenalty(config.getAbsentExcusedPenalty());
@@ -367,8 +364,9 @@ public class AttendanceScoreService {
         resp.setScore(score.getScore());
         resp.setReason(score.getReason());
         resp.setIsManuallyAdjusted(score.getAdjustedBy() != null);
-        resp.setAdjustedByName(score.getAdjustedBy() != null ? score.getAdjustedBy().getName() : null);
-        resp.setUpdatedAt(score.getUpdatedAt());
+        if (score.getAdjustedBy() != null) {
+            resp.setAdjustedByName(score.getAdjustedBy().getName());
+        }
         return resp;
     }
 }

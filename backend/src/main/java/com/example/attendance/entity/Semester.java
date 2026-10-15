@@ -60,4 +60,13 @@ public class Semester {
 
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
+
+    @Transient
+    public Boolean isCurrent() {
+        LocalDate today = LocalDate.now();
+        if (startDate != null && endDate != null) {
+            return !today.isBefore(startDate) && !today.isAfter(endDate);
+        }
+        return false;
+    }
 }

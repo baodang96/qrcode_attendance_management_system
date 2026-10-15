@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
+import * as Location from 'expo-location';
 import Toast from 'react-native-toast-message';
 import { apiService } from '@/services/api';
 import { AttendanceResponse } from '@/types';
@@ -20,7 +21,27 @@ export function useSubmitAttendanceMutation() {
         tokenToUse = tokenToUse.split('#')[0];
       }
 
-      return await apiService.submitAttendance({ qrToken: tokenToUse });
+      // 🗺️ Lấy tọa độ GPS thiết bị (nếu người dùng cấp quyền)
+      let latitude: number | undefined;
+      let longitude: number | undefined;
+      try {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status === 'granted') {
+          const loc = await Location.getCurrentPositionAsync({
+            accuracy: Location.Accuracy.Balanced,
+          });
+          latitude = loc.coords.latitude;
+          longitude = loc.coords.longitude;
+        }
+      } catch {
+        // GPS không khả dụng hoặc timeout → gửi token để backend kiểm tra
+      }
+
+      return await apiService.submitAttendance({
+        qrToken: tokenToUse,
+        latitude,
+        longitude,
+      });
     },
     onSuccess: async (data) => {
       try {

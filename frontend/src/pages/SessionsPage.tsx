@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { sessionService, SessionResponse, ClassGroup } from '../services/sessionService';
-import { classService } from '../services/classService';
+import { classService, SemesterDto } from '../services/classService';
 import { QRCodeSVG } from 'qrcode.react';
 import { NotificationModal } from '../components/NotificationModal';
 
@@ -9,6 +9,7 @@ export default function SessionsPage() {
   const [sessions, setSessions] = useState<SessionResponse[]>([]);
   const [classGroups, setClassGroups] = useState<ClassGroup[]>([]);
   const [semesters, setSemesters] = useState<string[]>([]);
+  const [semestersList, setSemestersList] = useState<SemesterDto[]>([]);
   const [selectedSemester, setSelectedSemester] = useState<string>('Tất cả');
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
@@ -19,6 +20,50 @@ export default function SessionsPage() {
   const [secondsRemaining, setSecondsRemaining] = useState(15);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const modalRef = useRef<HTMLDivElement>(null);
+
+  // Geofencing GPS States
+  const [enableGeofencing, setEnableGeofencing] = useState(true);
+  const [gpsCoords, setGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [isDefaultIuhCoords, setIsDefaultIuhCoords] = useState(false);
+  const [maxRadius, setMaxRadius] = useState(100);
+  const [gettingLocation, setGettingLocation] = useState(false);
+  const [locationNotice, setLocationNotice] = useState<string | null>(null);
+
+  const handleGetLocation = () => {
+    if (!navigator.geolocation) {
+      setLocationNotice('Trình duyệt không hỗ trợ Geolocation. Tạm dùng tọa độ IUH Gò Vấp.');
+      setGpsCoords({ lat: 10.822159, lng: 106.687497 });
+      setIsDefaultIuhCoords(true);
+      return;
+    }
+    setGettingLocation(true);
+    setLocationNotice(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGpsCoords({
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+        });
+        setIsDefaultIuhCoords(false);
+        setLocationNotice('Đã lấy tọa độ thực tế thành công.');
+        setGettingLocation(false);
+      },
+      (err) => {
+        setLocationNotice('Không lấy được GPS (' + err.message + '). Dùng tọa độ mặc định IUH Gò Vấp.');
+        setGpsCoords({ lat: 10.822159, lng: 106.687497 });
+        setIsDefaultIuhCoords(true);
+        setGettingLocation(false);
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
+
+  // Tự động định vị khi mở modal tạo phiên
+  useEffect(() => {
+    if (showCreate && enableGeofencing && !gpsCoords) {
+      handleGetLocation();
+    }
+  }, [showCreate, enableGeofencing]);
 
   // Notification Modal Popup State
   const [modalNotification, setModalNotification] = useState<{
@@ -45,12 +90,16 @@ export default function SessionsPage() {
       setSessions(sorted);
       setClassGroups(g);
 
-      const semNamesFromApi = semList.map(item => item.name);
+      setSemestersList(semList);
+      const semNamesFromApi = semList.map((item: SemesterDto) => item.name);
       const semNamesFromGroups = g.map(item => item.semester).filter((sem): sem is string => !!sem);
       const combinedSemesters = Array.from(new Set([...semNamesFromApi, ...semNamesFromGroups]));
       setSemesters(combinedSemesters);
 
-      if (combinedSemesters.length > 0) {
+      const currentSem = semList.find((item: SemesterDto) => item.isCurrent);
+      if (currentSem) {
+        setSelectedSemester(currentSem.name);
+      } else if (combinedSemesters.length > 0) {
         setSelectedSemester(combinedSemesters[0]);
       }
 
@@ -137,7 +186,13 @@ export default function SessionsPage() {
     }
     setCreating(true);
     try {
-      const session = await sessionService.createSession(selectedGroupId, duration);
+      const session = await sessionService.createSession(
+        selectedGroupId,
+        duration,
+        enableGeofencing && gpsCoords ? gpsCoords.lat : undefined,
+        enableGeofencing && gpsCoords ? gpsCoords.lng : undefined,
+        enableGeofencing ? maxRadius : undefined
+      );
       setSessions(prev => [session, ...prev]);
       setShowCreate(false);
       setQrModal(session);
@@ -264,11 +319,14 @@ export default function SessionsPage() {
                   className="input-field cursor-pointer font-bold bg-[#f0f4fc]"
                 >
                   <option value="Tất cả">📅 Tất cả học kỳ</option>
-                  {semesters.map((sem) => (
-                    <option key={sem} value={sem} className="bg-white text-[#022448] py-2">
-                      📅 {sem}
-                    </option>
-                  ))}
+                  {semesters.map((sem) => {
+                    const isCurrent = semestersList.find((s) => s.name === sem)?.isCurrent;
+                    return (
+                      <option key={sem} value={sem} className="bg-white text-[#022448] py-2">
+                        📅 {sem} {isCurrent ? ' (Học kỳ hiện tại)' : ''}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
 
@@ -321,6 +379,109 @@ export default function SessionsPage() {
                 />
               </div>
 
+              {/* Geofencing GPS Configuration Block */}
+              <div className="p-4 bg-[#f0f9ff] border border-[#bae6fd] rounded-2xl space-y-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-[#022448] uppercase tracking-wider flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={enableGeofencing}
+                      onChange={(e) => {
+                        setEnableGeofencing(e.target.checked);
+                        if (e.target.checked && !gpsCoords) handleGetLocation();
+                      }}
+                      className="w-4 h-4 text-[#0055c9] rounded border-slate-300 focus:ring-[#0055c9] cursor-pointer"
+                    />
+                    <span className="flex items-center gap-1.5 text-sm font-black text-[#022448]">
+                      <svg className="w-4 h-4 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                      </svg>
+                      Geofencing GPS Chống Gian Lận
+                    </span>
+                  </label>
+                  <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${enableGeofencing ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}`}>
+                    {enableGeofencing ? 'Đang Bật' : 'Đang Tắt'}
+                  </span>
+                </div>
+
+                {enableGeofencing && (
+                  <div className="space-y-3 pt-2 border-t border-[#bae6fd]/60 text-xs">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex-1">
+                        <span className="text-[#43474e] font-semibold block text-[11px]">Tọa độ phòng học:</span>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-bold text-[#022448]">
+                            {gpsCoords ? `${gpsCoords.lat}, ${gpsCoords.lng}` : 'Đang lấy vị trí...'}
+                          </span>
+                          {isDefaultIuhCoords && (
+                            <span className="text-[10px] bg-amber-100 text-amber-800 font-bold px-1.5 py-0.5 rounded border border-amber-300">
+                              Mẫu IUH
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleGetLocation}
+                        disabled={gettingLocation}
+                        className="px-3 py-1.5 bg-white border border-[#bae6fd] hover:bg-sky-50 text-[#0055c9] rounded-xl font-bold text-[11px] flex items-center gap-1 shadow-sm transition-all"
+                      >
+                        <svg className={`w-3.5 h-3.5 ${gettingLocation ? 'animate-spin' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                        </svg>
+                        {gettingLocation ? 'Đang định vị...' : 'Lấy lại vị trí'}
+                      </button>
+                    </div>
+
+                    {locationNotice && (
+                      <p className="text-[11px] text-sky-800 font-medium italic">
+                        ℹ️ {locationNotice}
+                      </p>
+                    )}
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-[11px] font-bold text-[#022448]">
+                          Bán kính cho phép điểm danh:
+                        </label>
+                        <span className="font-bold text-[#0055c9] text-xs font-mono">{maxRadius} mét</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="range"
+                          min={30}
+                          max={1000}
+                          step={10}
+                          value={maxRadius}
+                          onChange={(e) => setMaxRadius(Number(e.target.value))}
+                          className="flex-1 accent-[#0055c9] cursor-pointer"
+                        />
+                        <div className="flex gap-1">
+                          {[50, 100, 200, 500].map((r) => (
+                            <button
+                              key={r}
+                              type="button"
+                              onClick={() => setMaxRadius(r)}
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold border transition-colors ${
+                                maxRadius === r
+                                  ? 'bg-[#0055c9] text-white border-[#0055c9]'
+                                  : 'bg-white text-[#43474e] border-slate-200 hover:bg-slate-50'
+                              }`}
+                            >
+                              {r}m
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <p className="text-[10px] text-[#43474e] mt-1">
+                        Sinh viên ở khoảng cách &gt; {maxRadius}m từ vị trí này sẽ bị hệ thống từ chối điểm danh.
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div className="p-4 bg-[#e5eeff] border border-[#adc8f5] rounded-xl text-xs text-[#0055c9] space-y-1 font-medium">
                 <p className="font-bold flex items-center gap-1.5 text-[#022448]">
                   <svg className="w-4 h-4 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -329,7 +490,7 @@ export default function SessionsPage() {
                   Cấu hình bảo mật tự động:
                 </p>
                 <p>• Mã QR tự xoay vòng token ngẫu nhiên mỗi 15 giây</p>
-                <p>• Bắt buộc định vị GPS bán kính 30m trong khuôn viên IUH</p>
+                <p>• {enableGeofencing ? `Bắt buộc định vị GPS bán kính ${maxRadius}m quanh phòng học` : 'Không bắt buộc định vị GPS (Toàn quốc)'}</p>
                 <p>• Khóa ràng buộc 1 thiết bị di động / 1 tài khoản MSSV</p>
               </div>
 
@@ -440,7 +601,9 @@ export default function SessionsPage() {
                 <div className="grid grid-cols-3 gap-3">
                   <div className="bg-[#f0f4fc] p-3 rounded-xl border border-iuh-200 text-center">
                     <p className="text-[10px] text-[#64748b] font-bold uppercase">Bán Kính GPS</p>
-                    <p className="text-xs font-bold text-[#022448] mt-1">30m (Wi-Fi H1)</p>
+                    <p className="text-xs font-bold text-[#022448] mt-1">
+                      {qrModal.geofencingEnabled ? `${qrModal.maxRadiusMeters || 100}m (Bật)` : 'Tắt (Toàn quốc)'}
+                    </p>
                   </div>
                   <div className="bg-[#f0f4fc] p-3 rounded-xl border border-iuh-200 text-center">
                     <p className="text-[10px] text-[#64748b] font-bold uppercase">Chống Screen Shot</p>
@@ -524,6 +687,15 @@ export default function SessionsPage() {
                     <span className={session.status === 'ACTIVE' ? 'badge-active' : 'badge-closed'}>
                       {session.status === 'ACTIVE' ? 'Đang mở (LIVE)' : 'Đã kết thúc'}
                     </span>
+                    {session.geofencingEnabled ? (
+                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
+                        <svg className="w-3 h-3 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                        </svg>
+                        GPS ({session.maxRadiusMeters || 100}m)
+                      </span>
+                    ) : null}
                   </div>
                   <p className="text-xs text-[#43474e] flex items-center gap-3 font-medium">
                     <span>Mã HP: <strong className="text-[#022448]">{session.courseCode}</strong></span>

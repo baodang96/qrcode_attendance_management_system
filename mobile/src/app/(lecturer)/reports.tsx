@@ -98,7 +98,7 @@ export default function LecturerReportsScreen() {
           />
         </View>
         <Text className="text-xs text-figma-muted mb-5">
-          Tổng kết chuyên cần và danh sách sinh viên nguy cơ cấm thi
+          Tổng kết chuyên cần từ các phiên điểm danh đã hoàn thành (đã đóng) và cảnh báo nguy cơ cấm thi
         </Text>
 
         {/* Overview Stats */}

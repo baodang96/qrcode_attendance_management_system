@@ -9,10 +9,16 @@ export function useCreateSessionMutation() {
   return useMutation<
     SessionResponse,
     Error,
-    { classGroupId: string; durationMinutes: number }
+    {
+      classGroupId: string;
+      durationMinutes: number;
+      latitude?: number;
+      longitude?: number;
+      maxRadiusMeters?: number;
+    }
   >({
-    mutationFn: async ({ classGroupId, durationMinutes }) => {
-      return await apiService.createSession({ classGroupId, durationMinutes });
+    mutationFn: async (payload) => {
+      return await apiService.createSession(payload);
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['sessions'] });

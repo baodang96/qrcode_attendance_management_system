@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import api from '../services/api';
+import { classService, NominalClassDto } from '../services/classService';
 
 export default function ProfilePage() {
   const { user, updateUser } = useAuth();
 
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [nominalClasses, setNominalClasses] = useState<NominalClassDto[]>([]);
 
   // Profile Form States initialized from logged in user or default sample
   const [formData, setFormData] = useState({
@@ -16,12 +18,18 @@ export default function ProfilePage() {
     phone: user?.phone || '',
     gender: user?.gender || 'Nam',
     dob: user?.dob || '2004-06-09',
+    classGroupId: (user as any)?.classGroupId || '',
+    classGroupName: (user as any)?.classGroupName || '',
   });
 
   useEffect(() => {
-    api.get('/users/me')
-      .then((res) => {
+    Promise.all([
+      api.get('/users/me'),
+      classService.getNominalClasses().catch(() => []),
+    ])
+      .then(([res, nomRes]) => {
         const u = res.data;
+        setNominalClasses(nomRes);
         setFormData((prev) => ({
           ...prev,
           fullName: u.name || prev.fullName,
@@ -29,6 +37,8 @@ export default function ProfilePage() {
           gender: u.gender || prev.gender,
           phone: u.phone || prev.phone,
           dob: u.dob || prev.dob,
+          classGroupId: u.classGroupId || prev.classGroupId,
+          classGroupName: u.classGroupName || prev.classGroupName,
           username: u.email ? u.email.split('@')[0] : u.id,
         }));
       })
@@ -44,11 +54,13 @@ export default function ProfilePage() {
 
     setIsSaving(true);
     try {
+      const selectedNom = nominalClasses.find((nc) => nc.id === formData.classGroupId);
       await api.put('/users/me', {
         name: formData.fullName.trim(),
         gender: formData.gender,
         phone: formData.phone.trim(),
         dob: formData.dob,
+        classGroupId: formData.classGroupId || null,
       });
 
       updateUser({
@@ -56,7 +68,14 @@ export default function ProfilePage() {
         gender: formData.gender,
         phone: formData.phone.trim(),
         dob: formData.dob,
-      });
+        classGroupId: formData.classGroupId || null,
+        classGroupName: selectedNom ? selectedNom.name : formData.classGroupName,
+      } as any);
+
+      setFormData((prev) => ({
+        ...prev,
+        classGroupName: selectedNom ? selectedNom.name : prev.classGroupName,
+      }));
 
       setIsEditing(false);
       alert('Đã cập nhật thông tin hồ sơ cá nhân thành công!');
@@ -89,7 +108,14 @@ export default function ProfilePage() {
           <div>
             <span className="text-xs font-semibold text-blue-200 tracking-wide uppercase">Thông tin cá nhân</span>
             <h1 className="text-2xl sm:text-3xl font-black mt-0.5 tracking-tight">{formData.fullName}</h1>
-            <p className="text-xs font-mono text-blue-100 mt-1 opacity-90">{formData.username}</p>
+            <div className="flex items-center gap-2 mt-1">
+              <span className="text-xs font-mono text-blue-100 opacity-90">{formData.username}</span>
+              {formData.classGroupName && (
+                <span className="text-[11px] font-bold bg-white/20 text-white px-2 py-0.5 rounded-full border border-white/30">
+                  🏫 Lớp: {formData.classGroupName}
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
@@ -232,6 +258,37 @@ export default function ProfilePage() {
                 />
                 <svg className="w-4 h-4 text-slate-400 absolute left-3 top-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                </svg>
+              </div>
+            </div>
+
+            {/* Lớp Danh Nghĩa */}
+            <div>
+              <label className="block text-xs font-extrabold text-[#43474e] mb-1.5">Lớp Danh Nghĩa (Cố định)</label>
+              <div className="relative">
+                {isEditing ? (
+                  <select
+                    value={formData.classGroupId}
+                    onChange={(e) => setFormData({ ...formData, classGroupId: e.target.value })}
+                    className="input-field text-xs pl-9 font-bold bg-white border-[#0055c9] cursor-pointer"
+                  >
+                    <option value="">-- Chọn lớp danh nghĩa của bạn --</option>
+                    {nominalClasses.map((nc) => (
+                      <option key={nc.id} value={nc.id}>
+                        🏫 {nc.name} {nc.departmentName ? `(${nc.departmentName})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    disabled
+                    value={formData.classGroupName ? `🏫 ${formData.classGroupName}` : 'Chưa cập nhật lớp danh nghĩa'}
+                    className="input-field text-xs bg-[#f8fafc] text-slate-600 border-slate-200 cursor-not-allowed pl-9 font-bold"
+                  />
+                )}
+                <svg className="w-4 h-4 text-slate-400 absolute left-3 top-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
                 </svg>
               </div>
             </div>

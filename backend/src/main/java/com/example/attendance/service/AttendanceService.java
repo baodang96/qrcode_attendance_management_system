@@ -5,6 +5,7 @@ import com.example.attendance.entity.*;
 import com.example.attendance.exception.DuplicateAttendanceException;
 import com.example.attendance.exception.ResourceNotFoundException;
 import com.example.attendance.repository.*;
+import com.example.attendance.util.GeoUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,16 +37,48 @@ public class AttendanceService {
     }
 
     /**
-     * Records attendance for a student using a QR token.
-     * Validates the session is active, the QR hasn't expired, and the student hasn't already submitted.
+     * Records attendance for a student using a QR token without GPS coordinates.
      */
     @Transactional
     public AttendanceResponse recordAttendance(String qrToken, String studentId) {
+        return recordAttendance(qrToken, studentId, null, null);
+    }
+
+    /**
+     * Records attendance for a student using a QR token and device GPS coordinates.
+     * Validates the session is active, the QR hasn't expired, geofencing (if enabled),
+     * and that the student hasn't already submitted.
+     */
+    @Transactional
+    public AttendanceResponse recordAttendance(String qrToken, String studentId, Double studentLat, Double studentLon) {
         // Find session by QR token
         ClassSession session = sessionService.findByQrToken(qrToken);
 
         // Validate session is active and QR not expired
         sessionService.validateSessionForAttendance(session);
+
+        // Validate student is enrolled in this class group
+        if (!enrollmentRepository.existsByClassGroupIdAndStudentId(session.getClassGroup().getId(), studentId)) {
+            throw new IllegalArgumentException("Bạn không thuộc lớp học này, không thể điểm danh");
+        }
+
+        // Geofencing GPS check
+        Double distanceMeters = null;
+        if (session.isGeofencingEnabled()) {
+            if (studentLat == null || studentLon == null) {
+                throw new IllegalArgumentException("Phiên điểm danh này yêu cầu bật GPS. Vui lòng bật định vị trên thiết bị để điểm danh.");
+            }
+            distanceMeters = GeoUtils.haversineDistance(
+                    session.getLatitude(), session.getLongitude(),
+                    studentLat, studentLon
+            );
+            if (distanceMeters > session.getMaxRadiusMeters()) {
+                throw new IllegalArgumentException(String.format(
+                        "Bạn đang ở ngoài khu vực phòng học (khoảng cách: %.0fm, bán kính cho phép: %.0fm). Vui lòng di chuyển vào phòng học để điểm danh.",
+                        distanceMeters, session.getMaxRadiusMeters()
+                ));
+            }
+        }
 
         // Check for duplicate
         if (attendanceRecordRepository.existsBySessionIdAndStudentId(session.getId(), studentId)) {
@@ -58,6 +91,11 @@ public class AttendanceService {
 
         // Create attendance record
         AttendanceRecord record = new AttendanceRecord(session, student, VerificationStatus.VERIFIED);
+        if (studentLat != null && studentLon != null) {
+            record.setLatitude(studentLat);
+            record.setLongitude(studentLon);
+            record.setDistanceMeters(distanceMeters);
+        }
         record = attendanceRecordRepository.save(record);
 
         // Recalculate score if feature enabled
@@ -155,6 +193,9 @@ public class AttendanceService {
         response.setVerificationStatus(record.getVerificationStatus().name());
         response.setNote(record.getNote());
         response.setMessage(message);
+        response.setLatitude(record.getLatitude());
+        response.setLongitude(record.getLongitude());
+        response.setDistanceMeters(record.getDistanceMeters());
         return response;
     }
 }

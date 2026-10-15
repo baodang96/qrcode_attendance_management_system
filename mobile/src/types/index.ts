@@ -6,6 +6,8 @@ export interface UserInfo {
   gender?: string;
   phone?: string;
   dob?: string;
+  classGroupId?: string;
+  classGroupName?: string;
 }
 
 export interface UserData {
@@ -16,6 +18,8 @@ export interface UserData {
   gender?: string;
   phone?: string;
   dob?: string;
+  classGroupId?: string;
+  classGroupName?: string;
   status?: boolean;
   createdAt?: string;
   updatedAt?: string;
@@ -43,6 +47,8 @@ export interface LoginResponse {
   gender?: string;
   phone?: string;
   dob?: string;
+  classGroupId?: string;
+  classGroupName?: string;
 }
 
 export interface SessionResponse {
@@ -60,6 +66,10 @@ export interface SessionResponse {
   status: 'ACTIVE' | 'EXPIRED' | 'CLOSED';
   attendanceCount: number;
   enrolledCount: number;
+  latitude?: number;
+  longitude?: number;
+  maxRadiusMeters?: number;
+  geofencingEnabled?: boolean;
 }
 
 export interface AttendanceResponse {
@@ -72,6 +82,9 @@ export interface AttendanceResponse {
   verificationStatus: 'VERIFIED' | 'DUPLICATE' | 'REJECTED' | 'EXCUSED';
   note?: string | null;
   message: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  distanceMeters?: number | null;
 }
 
 export interface ClassGroupDto {
@@ -84,6 +97,7 @@ export interface ClassGroupDto {
   examBanned?: boolean;
   totalSessions?: number;
   studentCount?: number;
+  isActive?: boolean;
 }
 
 export interface SemesterDto {
@@ -91,6 +105,7 @@ export interface SemesterDto {
   name: string;
   startDate?: string;
   endDate?: string;
+  isCurrent?: boolean;
 }
 
 export interface CourseDto {

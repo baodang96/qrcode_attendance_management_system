@@ -12,8 +12,8 @@ public class AttendanceScoreConfig {
     private String id;
 
     @OneToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "class_group_id", nullable = false, unique = true)
-    private ClassGroup classGroup;
+    @JoinColumn(name = "course_id", nullable = false, unique = true)
+    private Course course; // Cấu hình điểm chuyên cần cho học phần
 
     @Column(nullable = false)
     private Boolean enabled = false;
@@ -38,8 +38,8 @@ public class AttendanceScoreConfig {
 
     public AttendanceScoreConfig() {}
 
-    public AttendanceScoreConfig(ClassGroup classGroup) {
-        this.classGroup = classGroup;
+    public AttendanceScoreConfig(Course course) {
+        this.course = course;
         this.enabled = false;
         this.defaultScore = 10.0;
         this.absentExcusedPenalty = 2.0;
@@ -63,8 +63,12 @@ public class AttendanceScoreConfig {
     public String getId() { return id; }
     public void setId(String id) { this.id = id; }
 
-    public ClassGroup getClassGroup() { return classGroup; }
-    public void setClassGroup(ClassGroup classGroup) { this.classGroup = classGroup; }
+    public Course getCourse() { return course; }
+    public void setCourse(Course course) { this.course = course; }
+
+    // Compatibility aliases
+    public Course getClassGroup() { return course; }
+    public void setClassGroup(Course course) { this.course = course; }
 
     public Boolean getEnabled() { return enabled != null && enabled; }
     public void setEnabled(Boolean enabled) { this.enabled = enabled; }

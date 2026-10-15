@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { Html5Qrcode } from 'html5-qrcode';
 import { attendanceService, AttendanceResponse } from '../services/attendanceService';
 
 export default function ScanPage() {
@@ -12,25 +13,28 @@ export default function ScanPage() {
   const [scanning, setScanning] = useState(false);
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
 
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const animationRef = useRef<number>(0);
+  const scannerRef = useRef<Html5Qrcode | null>(null);
   const pinInputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
-  const stopCamera = () => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach(t => t.stop());
-      streamRef.current = null;
-    }
-    if (animationRef.current) {
-      cancelAnimationFrame(animationRef.current);
+  const stopCamera = async () => {
+    if (scannerRef.current) {
+      try {
+        if (scannerRef.current.isScanning) {
+          await scannerRef.current.stop();
+        }
+        scannerRef.current.clear();
+      } catch (err) {
+        console.warn('Lỗi khi dừng camera:', err);
+      }
+      scannerRef.current = null;
     }
     setScanning(false);
   };
 
   useEffect(() => {
-    return () => stopCamera();
+    return () => {
+      stopCamera();
+    };
   }, []);
 
   useEffect(() => {
@@ -41,61 +45,63 @@ export default function ScanPage() {
     }
   }, [searchParams]);
 
-  const startCamera = async () => {
+  const startCamera = async (mode: 'environment' | 'user' = facingMode) => {
     setError('');
     setResult(null);
+
+    // Dừng camera cũ nếu đang chạy
+    if (scannerRef.current?.isScanning) {
+      try {
+        await scannerRef.current.stop();
+      } catch {}
+    }
+
+    setScanning(true);
+
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode }
-      });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        videoRef.current.play();
-      }
-      setScanning(true);
-      scanLoop();
-    } catch (err) {
-      setError('Không thể truy cập camera. Vui lòng cấp quyền hoặc dùng nhập mã PIN dự phòng bên dưới.');
-    }
-  };
+      const scanner = new Html5Qrcode('qr-reader');
+      scannerRef.current = scanner;
 
-  const scanLoop = () => {
-    if (!videoRef.current || !canvasRef.current) return;
-    const video = videoRef.current;
-    const canvas = canvasRef.current;
-    const ctx = canvas.getContext('2d');
-    if (!ctx || video.readyState !== video.HAVE_ENOUGH_DATA) {
-      animationRef.current = requestAnimationFrame(scanLoop);
-      return;
-    }
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    ctx.drawImage(video, 0, 0);
+      await scanner.start(
+        { facingMode: mode },
+        {
+          fps: 15,
+          qrbox: { width: 250, height: 250 },
+          aspectRatio: 1.0,
+        },
+        (decodedText: string) => {
+          // Rung nhẹ nếu thiết bị hỗ trợ
+          if (navigator.vibrate) {
+            navigator.vibrate(100);
+          }
 
-    if ('BarcodeDetector' in window) {
-      const detector = new (window as any).BarcodeDetector({ formats: ['qr_code'] });
-      detector.detect(canvas).then((barcodes: any[]) => {
-        if (barcodes.length > 0) {
-          const value = barcodes[0].rawValue;
+          // Dừng camera và tiến hành điểm danh
           stopCamera();
-          setQrToken(value);
-          handleSubmit(value);
-        } else {
-          animationRef.current = requestAnimationFrame(scanLoop);
+          setQrToken(decodedText);
+          handleSubmit(decodedText);
+        },
+        () => {
+          // Bỏ qua các frame chưa tìm thấy mã QR
         }
-      }).catch(() => {
-        animationRef.current = requestAnimationFrame(scanLoop);
-      });
-    } else {
-      animationRef.current = requestAnimationFrame(scanLoop);
+      );
+    } catch (err: any) {
+      setScanning(false);
+      scannerRef.current = null;
+      console.error('Lỗi khởi tạo camera:', err);
+      setError(
+        err?.message ||
+        'Không thể mở camera. Vui lòng cấp quyền camera cho trang web trên trình duyệt hoặc sử dụng mã PIN 6 số dự phòng bên dưới.'
+      );
     }
   };
 
-  const toggleCameraFacing = () => {
-    stopCamera();
-    setFacingMode(prev => prev === 'environment' ? 'user' : 'environment');
-    setTimeout(() => startCamera(), 200);
+  const toggleCameraFacing = async () => {
+    const nextMode = facingMode === 'environment' ? 'user' : 'environment';
+    setFacingMode(nextMode);
+    await stopCamera();
+    setTimeout(() => {
+      startCamera(nextMode);
+    }, 250);
   };
 
   const handlePinChange = (index: number, value: string) => {
@@ -140,11 +146,29 @@ export default function ScanPage() {
     setError('');
     setResult(null);
 
+    // 🗺️ Tự động lấy tọa độ GPS của thiết bị nếu được cấp quyền
+    let lat: number | undefined;
+    let lon: number | undefined;
     try {
-      const response = await attendanceService.submitAttendance(tokenToUse);
+      const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: true,
+          timeout: 6000,
+        });
+      });
+      lat = pos.coords.latitude;
+      lon = pos.coords.longitude;
+    } catch {
+      // GPS không khả dụng hoặc bị từ chối cấp quyền
+    }
+
+    try {
+      const response = await attendanceService.submitAttendance(tokenToUse, lat, lon);
       setResult(response);
     } catch (err: any) {
-      const msg = err.response?.data?.message || 'Không thể điểm danh. Mã QR có thể đã hết hạn hoặc bạn nằm ngoài bán kính GPS';
+      const msg =
+        err.response?.data?.message ||
+        'Không thể điểm danh. Mã QR có thể đã hết hạn hoặc bạn nằm ngoài bán kính GPS';
       setError(msg);
     } finally {
       setSubmitting(false);
@@ -160,7 +184,9 @@ export default function ScanPage() {
           IUH Smart Campus · GPS Định Vị Bật
         </div>
         <h1 className="page-title">Quét Mã QR Điểm Danh</h1>
-        <p className="text-[#43474e] text-sm mt-1 font-medium">Hướng camera về phía máy chiếu của giảng viên để ghi nhận điểm danh</p>
+        <p className="text-[#43474e] text-sm mt-1 font-medium">
+          Hướng camera về phía máy chiếu của giảng viên để ghi nhận điểm danh
+        </p>
       </div>
 
       {/* Success Result Modal/Card */}
@@ -181,30 +207,34 @@ export default function ScanPage() {
             </div>
             <div>
               <h2 className="text-xl font-black text-[#022448]">ĐIỂM DANH THÀNH CÔNG!</h2>
-              <p className="text-xs text-[#43474e] font-medium">Dữ liệu đã được chốt và đồng bộ lên máy chủ đào tạo IUH</p>
+              <p className="text-xs text-[#43474e] font-medium">{result.message || 'Hệ thống đã ghi nhận chuyên cần của bạn'}</p>
             </div>
           </div>
 
           <div className="bg-white p-4 rounded-xl border border-iuh-100 text-xs space-y-2 font-medium">
             <div className="flex justify-between">
-              <span className="text-[#43474e]">Học phần:</span>
-              <span className="font-bold text-[#022448]">Lập trình Ứng dụng Web nâng cao</span>
+              <span className="text-[#43474e]">Sinh viên:</span>
+              <span className="font-bold text-[#022448]">{result.studentName}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-[#43474e]">Mã LHP / Nhóm:</span>
-              <span className="font-bold text-[#0055c9]">420300329101 (Nhóm 02)</span>
+              <span className="text-[#43474e]">MSSV:</span>
+              <span className="font-bold text-[#0055c9]">{result.studentId}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-[#43474e]">Giảng viên phụ trách:</span>
-              <span className="font-bold text-[#022448]">ThS. Nguyễn Văn Toàn</span>
+              <span className="text-[#43474e]">Trạng thái:</span>
+              <span className="font-bold text-[#065f46] bg-emerald-100 px-2 py-0.5 rounded">Có mặt</span>
             </div>
-            <div className="flex justify-between">
-              <span className="text-[#43474e]">Phòng học ghi nhận:</span>
-              <span className="font-bold text-[#022448]">H1.02 - Nhà H (Lầu 1)</span>
-            </div>
+            {result.distanceMeters != null && (
+              <div className="flex justify-between pt-1 border-t border-iuh-100">
+                <span className="text-[#43474e]">Khoảng cách GPS:</span>
+                <span className="font-mono text-[#065f46] font-bold">~{Math.round(result.distanceMeters)} mét (Hợp lệ)</span>
+              </div>
+            )}
             <div className="flex justify-between pt-1 border-t border-iuh-100">
               <span className="text-[#43474e]">Thời gian chốt:</span>
-              <span className="font-mono text-[#065f46] font-bold">{result.scannedAt ? new Date(result.scannedAt).toLocaleString('vi-VN') : '—'}</span>
+              <span className="font-mono text-[#065f46] font-bold">
+                {result.scannedAt ? new Date(result.scannedAt).toLocaleString('vi-VN') : '—'}
+              </span>
             </div>
           </div>
         </div>
@@ -240,13 +270,18 @@ export default function ScanPage() {
           )}
         </div>
 
-        <div className="relative overflow-hidden rounded-2xl bg-[#022448] aspect-[4/3] flex items-center justify-center">
-          {scanning ? (
-            <div className="relative w-full h-full">
-              <video ref={videoRef} className="w-full h-full object-cover" autoPlay muted playsInline />
-              <canvas ref={canvasRef} className="hidden" />
+        <div className="relative overflow-hidden rounded-2xl bg-[#022448] min-h-[320px] flex items-center justify-center">
+          {/* Vùng render camera của thư viện html5-qrcode (luôn tồn tại trong DOM, đặt absolute để không đẩy lệch giao diện) */}
+          <div
+            id="qr-reader"
+            className={`absolute inset-0 w-full h-full overflow-hidden rounded-2xl ${scanning ? 'block z-0' : 'hidden pointer-events-none'}`}
+            style={{ minHeight: '320px' }}
+          />
 
-              <div className="absolute inset-8 pointer-events-none border-2 border-white/50 rounded-2xl flex flex-col justify-between p-2 shadow-[0_0_50px_rgba(0,85,201,0.5)]">
+          {scanning && (
+            <>
+              {/* Lớp khung viền ngắm quét QR */}
+              <div className="absolute inset-8 pointer-events-none border-2 border-white/50 rounded-2xl flex flex-col justify-between p-2 shadow-[0_0_50px_rgba(0,85,201,0.5)] z-10">
                 <div className="flex justify-between">
                   <div className="w-6 h-6 border-t-4 border-l-4 border-[#0055c9] rounded-tl-lg" />
                   <div className="w-6 h-6 border-t-4 border-r-4 border-[#0055c9] rounded-tr-lg" />
@@ -258,27 +293,30 @@ export default function ScanPage() {
                 </div>
               </div>
 
-              <div className="absolute bottom-3 inset-x-3 flex items-center justify-between">
+              {/* Nút điều khiển camera */}
+              <div className="absolute bottom-3 inset-x-3 flex items-center justify-between z-20">
                 <button
                   type="button"
                   onClick={toggleCameraFacing}
-                  className="bg-white/80 backdrop-blur text-xs px-3 py-1.5 rounded-xl text-[#022448] font-bold border border-white"
+                  className="bg-white/90 backdrop-blur text-xs px-3.5 py-2 rounded-xl text-[#022448] font-bold border border-white shadow-lg active:scale-95 transition-all"
                 >
-                  Đổi Camera
+                  🔄 Đổi Camera
                 </button>
                 <button
                   type="button"
                   onClick={stopCamera}
-                  className="bg-[#ba1a1a] text-xs px-3 py-1.5 rounded-xl text-white font-bold"
+                  className="bg-[#ba1a1a] text-xs px-3.5 py-2 rounded-xl text-white font-bold shadow-lg active:scale-95 transition-all"
                 >
-                  Tắt Camera
+                  ✕ Tắt Camera
                 </button>
               </div>
-            </div>
-          ) : (
+            </>
+          )}
+
+          {!scanning && (
             <button
-              onClick={startCamera}
-              className="w-full h-full flex flex-col items-center justify-center p-6 text-center hover:bg-[#07182e] transition-colors group text-white"
+              onClick={() => startCamera()}
+              className="relative z-10 w-full min-h-[320px] flex flex-col items-center justify-center p-8 text-center hover:bg-[#07182e]/80 transition-colors group text-white cursor-pointer"
             >
               <div className="w-16 h-16 rounded-2xl bg-[#0055c9] flex items-center justify-center text-white mb-3 group-hover:scale-110 transition-transform shadow-lg">
                 <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -286,8 +324,10 @@ export default function ScanPage() {
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
                 </svg>
               </div>
-              <p className="text-sm font-bold text-white">Chạm để mở camera quét mã</p>
-              <p className="text-xs text-slate-300 mt-1 max-w-xs font-medium">Tự động nhận diện QR động chiếu trên màn hình lớp học và kiểm tra GPS</p>
+              <p className="text-sm font-bold text-white text-center">Chạm để mở camera quét mã</p>
+              <p className="text-xs text-slate-300 mt-1 max-w-xs font-medium text-center">
+                Tự động nhận diện QR động chiếu trên màn hình lớp học và kiểm tra GPS
+              </p>
             </button>
           )}
         </div>

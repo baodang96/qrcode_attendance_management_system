@@ -5,10 +5,37 @@ export interface ClassGroupDto {
   name: string;
   courseName: string;
   courseCode: string;
+  subjectName?: string;
+  subjectCode?: string;
+  departmentName?: string;
   lecturerName: string;
   semester?: string;
   examBanned?: boolean;
   totalSessions?: number;
+  isActive?: boolean;
+}
+
+export interface DepartmentDto {
+  id: string;
+  code: string;
+  name: string;
+}
+
+export interface SubjectDto {
+  id: string;
+  code: string;
+  name: string;
+  credits: number;
+  departmentId: string;
+  departmentName: string;
+  departmentCode: string;
+}
+
+export interface NominalClassDto {
+  id: string;
+  name: string;
+  departmentId?: string;
+  departmentName?: string;
 }
 
 export interface SemesterDto {
@@ -16,6 +43,7 @@ export interface SemesterDto {
   name: string;
   startDate?: string;
   endDate?: string;
+  isCurrent?: boolean;
 }
 
 export interface CourseDto {
@@ -33,6 +61,7 @@ export interface StudentDto {
   email: string;
   gender?: string;
   enrolledAt?: string;
+  classGroupId?: string;
   classGroupName?: string;
   examBanned?: boolean;
   attendedCount?: number;
@@ -40,6 +69,37 @@ export interface StudentDto {
 }
 
 export const classService = {
+  async getDepartments(): Promise<DepartmentDto[]> {
+    const res = await api.get<DepartmentDto[]>('/departments');
+    return res.data;
+  },
+
+  async createDepartment(code: string, name: string): Promise<DepartmentDto> {
+    const res = await api.post<DepartmentDto>('/departments', { code, name });
+    return res.data;
+  },
+
+  async getSubjects(departmentId?: string): Promise<SubjectDto[]> {
+    const params = departmentId ? { departmentId } : {};
+    const res = await api.get<SubjectDto[]>('/subjects', { params });
+    return res.data;
+  },
+
+  async createSubject(code: string, name: string, departmentId: string, credits: number = 3): Promise<SubjectDto> {
+    const res = await api.post<SubjectDto>('/subjects', { code, name, departmentId, credits });
+    return res.data;
+  },
+
+  async getNominalClasses(): Promise<NominalClassDto[]> {
+    const res = await api.get<NominalClassDto[]>('/nominal-classes');
+    return res.data;
+  },
+
+  async createNominalClass(name: string, departmentId?: string): Promise<NominalClassDto> {
+    const res = await api.post<NominalClassDto>('/nominal-classes', { name, departmentId });
+    return res.data;
+  },
+
   async getSemesters(): Promise<SemesterDto[]> {
     const res = await api.get<SemesterDto[]>('/semesters');
     return res.data;
@@ -87,6 +147,17 @@ export const classService = {
       courseId,
       lecturerId,
     });
+    return res.data;
+  },
+
+  async createCourseSection(data: {
+    name: string;
+    subjectId: string;
+    semesterId?: number;
+    lecturerId?: string;
+    totalSessions?: number;
+  }): Promise<ClassGroupDto> {
+    const res = await api.post<ClassGroupDto>('/admin/class-groups', data);
     return res.data;
   },
 

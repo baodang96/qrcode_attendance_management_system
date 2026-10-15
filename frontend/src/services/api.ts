@@ -1,6 +1,9 @@
 import axios from 'axios';
 
-const API_BASE_URL = 'http://localhost:8386/api';
+const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+const API_BASE_URL = isLocalhost
+  ? 'http://localhost:8386/api'
+  : `http://${window.location.hostname}:8386/api`;
 
 const api = axios.create({
   baseURL: API_BASE_URL,

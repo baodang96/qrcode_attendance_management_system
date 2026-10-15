@@ -41,6 +41,19 @@ export default function StudentDashboardScreen() {
     ),
   }));
 
+  const activeSessionsForStudent = (data?.classDetails || []).flatMap((cd) => {
+    return (cd.sessions || [])
+      .filter((s) => s.status === 'ACTIVE')
+      .map((s) => ({
+        session: s,
+        classGroup: cd.classGroup,
+        hasAttended: (cd.myRecords || []).some(
+          (r) => r.sessionId === s.id && r.verificationStatus === 'VERIFIED'
+        ),
+      }))
+      .filter((item) => !item.hasAttended);
+  });
+
   return (
     <SafeAreaView className="flex-1 bg-iuh-50" edges={['top']}>
       <ScrollView
@@ -68,6 +81,65 @@ export default function StudentDashboardScreen() {
             <Ionicons name="person" size={22} color="#0055c9" />
           </TouchableOpacity>
         </View>
+
+        {/* Active Live Session Alert Banner for Student */}
+        {activeSessionsForStudent.length > 0 && (
+          <View className="mb-4">
+            {activeSessionsForStudent.map(({ session, classGroup }) => (
+              <View
+                key={session.id}
+                style={{
+                  borderRadius: 24,
+                  overflow: 'hidden',
+                  borderWidth: 2,
+                  borderColor: '#10b981',
+                  shadowColor: '#10b981',
+                  shadowOffset: { width: 0, height: 4 },
+                  shadowOpacity: 0.35,
+                  shadowRadius: 10,
+                  elevation: 5,
+                  marginBottom: 12,
+                }}
+              >
+                <LinearGradient
+                  colors={['#059669', '#022448']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={{ padding: 18 }}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
+                    <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#34d399', marginRight: 8 }} />
+                    <Text style={{ color: '#ffffff', fontSize: 11, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                      ĐANG CÓ PHIÊN ĐIỂM DANH MỞ (LIVE)
+                    </Text>
+                    {session.geofencingEnabled && (
+                      <View style={{ marginLeft: 'auto', backgroundColor: 'rgba(255,255,255,0.2)', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8 }}>
+                        <Text style={{ color: '#ffffff', fontSize: 10, fontWeight: '700' }}>
+                          GPS ({session.maxRadiusMeters || 100}m)
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+
+                  <Text style={{ color: '#ffffff', fontSize: 18, fontWeight: '900', marginBottom: 2 }}>
+                    {classGroup.name} - {classGroup.courseName}
+                  </Text>
+                  <Text style={{ color: 'rgba(255, 255, 255, 0.85)', fontSize: 12, marginBottom: 14 }}>
+                    GV: {classGroup.lecturerName} • Bắt đầu lúc {new Date(session.startedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                  </Text>
+
+                  <Button
+                    title="Quét QR Điểm Danh Ngay"
+                    variant="secondary"
+                    size="md"
+                    icon={<Ionicons name="camera" size={18} color="#065f46" />}
+                    onPress={() => router.push('/(student)/scan' as any)}
+                  />
+                </LinearGradient>
+              </View>
+            ))}
+          </View>
+        )}
 
         {/* Quick QR Check-in Banner with LinearGradient */}
         <View

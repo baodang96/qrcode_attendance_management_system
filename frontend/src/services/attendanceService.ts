@@ -10,11 +10,19 @@ export interface AttendanceResponse {
   verificationStatus: 'VERIFIED' | 'DUPLICATE' | 'REJECTED' | 'EXCUSED';
   note?: string | null;
   message: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  distanceMeters?: number | null;
 }
 
 export const attendanceService = {
-  async submitAttendance(qrToken: string): Promise<AttendanceResponse> {
-    const response = await api.post<AttendanceResponse>('/attendance', { qrToken });
+  async submitAttendance(qrToken: string, latitude?: number, longitude?: number): Promise<AttendanceResponse> {
+    const payload: { qrToken: string; latitude?: number; longitude?: number } = { qrToken };
+    if (latitude != null && longitude != null) {
+      payload.latitude = latitude;
+      payload.longitude = longitude;
+    }
+    const response = await api.post<AttendanceResponse>('/attendance', payload);
     return response.data;
   },
 

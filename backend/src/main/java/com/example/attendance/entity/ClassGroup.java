@@ -3,6 +3,12 @@ package com.example.attendance.entity;
 import jakarta.persistence.*;
 import java.time.Instant;
 
+/**
+ * Lớp danh nghĩa (Administrative / Homeroom Class).
+ * Ví dụ: DHKTPM17A, DHCNTT16B...
+ * Mỗi sinh viên thuộc 1 lớp danh nghĩa duy nhất (thông qua User.classGroup).
+ * Không còn quan hệ trực tiếp với Course (học phần).
+ */
 @Entity
 @Table(name = "class_groups")
 public class ClassGroup {
@@ -11,16 +17,12 @@ public class ClassGroup {
     @GeneratedValue(strategy = GenerationType.UUID)
     private String id;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "course_id", nullable = false)
-    private Course course;
+    @Column(nullable = false, unique = true)
+    private String name; // Tên lớp danh nghĩa (DHKTPM17A, DHCNTT16B,...)
 
-    @Column(nullable = false)
-    private String name;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "lecturer_id", nullable = false)
-    private User lecturer;
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "department_id")
+    private Department department; // Khoa trực thuộc của lớp danh nghĩa
 
     @Column(name = "status", nullable = false)
     private Boolean status = true;
@@ -33,10 +35,14 @@ public class ClassGroup {
 
     public ClassGroup() {}
 
-    public ClassGroup(Course course, String name, User lecturer) {
-        this.course = course;
+    public ClassGroup(String name) {
         this.name = name;
-        this.lecturer = lecturer;
+        this.status = true;
+    }
+
+    public ClassGroup(String name, Department department) {
+        this.name = name;
+        this.department = department;
         this.status = true;
     }
 
@@ -61,14 +67,11 @@ public class ClassGroup {
     public String getId() { return id; }
     public void setId(String id) { this.id = id; }
 
-    public Course getCourse() { return course; }
-    public void setCourse(Course course) { this.course = course; }
-
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
 
-    public User getLecturer() { return lecturer; }
-    public void setLecturer(User lecturer) { this.lecturer = lecturer; }
+    public Department getDepartment() { return department; }
+    public void setDepartment(Department department) { this.department = department; }
 
     public Boolean getStatus() { return status != null ? status : true; }
     public void setStatus(Boolean status) { this.status = status; }
