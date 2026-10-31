@@ -8,8 +8,8 @@ import java.time.Instant;
 public class Subject {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    private String id;
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
 
     @Column(nullable = false, unique = true)
     private String code; // Mã môn học, vd: 4203001, CS201
@@ -34,6 +34,15 @@ public class Subject {
     private Instant updatedAt;
 
     public Subject() {}
+
+    public Subject(Long id, String code, String name, Department department, Integer credits) {
+        this.id = id;
+        this.code = code;
+        this.name = name;
+        this.department = department;
+        this.credits = (credits != null && credits > 0) ? credits : 3;
+        this.status = true;
+    }
 
     public Subject(String code, String name, Department department, Integer credits) {
         this.code = code;
@@ -64,8 +73,8 @@ public class Subject {
         this.updatedAt = Instant.now();
     }
 
-    public String getId() { return id; }
-    public void setId(String id) { this.id = id; }
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
 
     public String getCode() { return code; }
     public void setCode(String code) { this.code = code; }

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, RefreshControl, Dimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -8,6 +8,9 @@ import { BarChart } from 'react-native-gifted-charts';
 import { Card, StatsCard, Badge, Button, Skeleton } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { useStudentDashboardQuery } from '@/hooks/queries/useStudentDashboardQuery';
+import { useNotificationStore } from '@/stores/notificationStore';
+import { apiService } from '@/services/api';
+import { SemesterDto } from '@/types';
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
 
@@ -15,6 +18,96 @@ export default function StudentDashboardScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const { data, isLoading, refetch, isRefetching } = useStudentDashboardQuery();
+  const unreadNotiCount = useNotificationStore((state) => state.unreadCount);
+
+  const [semestersList, setSemestersList] = useState<SemesterDto[]>([]);
+  const [selectedSemester, setSelectedSemester] = useState<string>('');
+
+  useEffect(() => {
+    apiService
+      .getSemesters()
+      .then((sems) => {
+        setSemestersList(sems);
+      })
+      .catch((err) => {
+        console.log('Error fetching semesters in mobile student dashboard:', err);
+      });
+  }, []);
+
+  // Chỉ nạp học kỳ mà bản thân sinh viên có dữ liệu học phần và đã/đang diễn ra
+  const semesters = useMemo(() => {
+    const todayStr = new Date().toISOString().split('T')[0];
+    const listFromClasses = (data?.classDetails || [])
+      .map((cd) => cd.classGroup.semester)
+      .filter((s): s is string => !!s);
+    const unique = Array.from(new Set(listFromClasses));
+
+    // Loại bỏ các học kỳ chưa diễn ra
+    const filtered = unique.filter((semName) => {
+      const semObj = semestersList.find((s) => s.name === semName);
+      if (!semObj) return true;
+      if (semObj.isCurrent) return true;
+      if (semObj.startDate && semObj.startDate > todayStr) {
+        return false;
+      }
+      return true;
+    });
+
+    // Sắp xếp thứ tự thời gian: mới nhất -> cũ nhất
+    filtered.sort((a, b) => {
+      const semA = semestersList.find((s) => s.name === a);
+      const semB = semestersList.find((s) => s.name === b);
+      if (semA?.startDate && semB?.startDate) {
+        return semB.startDate.localeCompare(semA.startDate);
+      }
+      return b.localeCompare(a);
+    });
+    return filtered;
+  }, [data, semestersList]);
+
+  // Tự động chọn học kỳ hiện tại nếu sinh viên có môn, nếu không chọn học kỳ mới nhất (phần tử đầu tiên)
+  useEffect(() => {
+    if (semesters.length > 0 && !selectedSemester) {
+      const current = semestersList.find((s) => s.isCurrent);
+      if (current && semesters.includes(current.name)) {
+        setSelectedSemester(current.name);
+      } else {
+        setSelectedSemester(semesters[0]);
+      }
+    }
+  }, [semesters, semestersList]);
+
+  // Lọc danh sách lớp học phần theo học kỳ đã chọn
+  const filteredClassDetails = useMemo(() => {
+    if (!selectedSemester || selectedSemester === 'Tất cả') {
+      return data?.classDetails || [];
+    }
+    return (data?.classDetails || []).filter(
+      (cd) => cd.classGroup.semester === selectedSemester
+    );
+  }, [data, selectedSemester]);
+
+  // Tính toán lại các chỉ số thống kê theo học kỳ được lọc
+  const semesterAttended = useMemo(
+    () => filteredClassDetails.reduce((sum, cd) => sum + cd.attendedCount, 0),
+    [filteredClassDetails]
+  );
+  const semesterMissed = useMemo(
+    () => filteredClassDetails.reduce((sum, cd) => sum + cd.missedCount, 0),
+    [filteredClassDetails]
+  );
+  const semesterTotalSessions = useMemo(
+    () => filteredClassDetails.reduce((sum, cd) => sum + cd.totalSessions, 0),
+    [filteredClassDetails]
+  );
+  const semesterOverallPercent = useMemo(
+    () => (semesterTotalSessions > 0 ? Math.round((semesterAttended / semesterTotalSessions) * 100) : 100),
+    [semesterTotalSessions, semesterAttended]
+  );
+  const semesterWarningCount = useMemo(
+    () => filteredClassDetails.filter((cd) => cd.riskStatus !== 'SAFE').length,
+    [filteredClassDetails]
+  );
 
   const getRiskBadge = (status: 'SAFE' | 'WARNING' | 'ELIGIBLE_BAN' | 'EXAM_BANNED') => {
     switch (status) {
@@ -29,8 +122,8 @@ export default function StudentDashboardScreen() {
     }
   };
 
-  // Build chart data from enrolled courses
-  const chartData = (data?.classDetails || []).map((cd) => ({
+  // Build chart data from filtered courses
+  const chartData = filteredClassDetails.map((cd) => ({
     value: cd.attendancePercent,
     label: cd.classGroup.courseCode || cd.classGroup.name.slice(0, 6),
     frontColor: cd.attendancePercent >= 80 ? '#0055c9' : '#ba1a1a',
@@ -41,7 +134,7 @@ export default function StudentDashboardScreen() {
     ),
   }));
 
-  const activeSessionsForStudent = (data?.classDetails || []).flatMap((cd) => {
+  const activeSessionsForStudent = filteredClassDetails.flatMap((cd) => {
     return (cd.sessions || [])
       .filter((s) => s.status === 'ACTIVE')
       .map((s) => ({
@@ -74,12 +167,23 @@ export default function StudentDashboardScreen() {
               {user?.name || 'Sinh Viên IUH'}
             </Text>
           </View>
-          <TouchableOpacity
-            onPress={() => router.push('/(student)/profile' as any)}
-            className="w-11 h-11 rounded-full bg-white items-center justify-center shadow-sm border border-gray-100"
-          >
-            <Ionicons name="person" size={22} color="#0055c9" />
-          </TouchableOpacity>
+          <View className="flex-row items-center">
+            <TouchableOpacity
+              onPress={() => router.push('/(student)/notifications' as any)}
+              className="w-11 h-11 rounded-full bg-white items-center justify-center shadow-sm border border-gray-100 mr-2 relative"
+            >
+              <Ionicons name="notifications-outline" size={22} color="#0055c9" />
+              {unreadNotiCount > 0 && (
+                <View className="absolute top-2 right-2 bg-red-500 rounded-full w-2.5 h-2.5 border-2 border-white" />
+              )}
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => router.push('/(student)/profile' as any)}
+              className="w-11 h-11 rounded-full bg-white items-center justify-center shadow-sm border border-gray-100"
+            >
+              <Ionicons name="person" size={22} color="#0055c9" />
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Active Live Session Alert Banner for Student */}
@@ -197,17 +301,66 @@ export default function StudentDashboardScreen() {
           </View>
         ) : (
           <>
+            {/* Semester Filter Pills */}
+            {semesters.length > 0 && (
+              <View className="mb-4">
+                <Text className="text-xs font-bold text-figma-muted uppercase tracking-wider mb-2">
+                  Chọn học kỳ
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-row">
+                  {['Tất cả', ...semesters].map((sem) => {
+                    const isCurrent = sem !== 'Tất cả' && semestersList.find((s) => s.name === sem)?.isCurrent;
+                    const isSelected = (selectedSemester || 'Tất cả') === sem;
+                    return (
+                      <TouchableOpacity
+                        key={sem}
+                        onPress={() => setSelectedSemester(sem)}
+                        className={`px-3 py-1 rounded-full mr-2 border flex-row items-center ${
+                          isSelected
+                            ? 'bg-iuh-600 border-iuh-600'
+                            : 'bg-white border-gray-200'
+                        }`}
+                      >
+                        <Text
+                          className={`text-[11px] font-bold ${
+                            isSelected ? 'text-white' : 'text-figma-subtext'
+                          }`}
+                        >
+                          {sem === 'Tất cả' ? 'Tất cả HK' : sem}
+                        </Text>
+                        {Boolean(isCurrent) && (
+                          <View
+                            className={`ml-1 px-1.5 py-0.2 rounded-full ${
+                              isSelected ? 'bg-white/20' : 'bg-emerald-100'
+                            }`}
+                          >
+                            <Text
+                              className={`text-[9px] font-bold ${
+                                isSelected ? 'text-white' : 'text-emerald-700'
+                              }`}
+                            >
+                              Hiện tại
+                            </Text>
+                          </View>
+                        )}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            )}
+
             {/* Overview Stats Row */}
             <Text className="text-base font-bold text-figma-navy mb-3">
-              Chỉ số chuyên cần học kỳ
+              Chỉ số chuyên cần học kỳ {selectedSemester && selectedSemester !== 'Tất cả' ? `(${selectedSemester})` : ''}
             </Text>
             <View style={{ flexDirection: 'row', gap: 12, marginBottom: 16 }}>
               <View style={{ flex: 1 }}>
                 <StatsCard
                   label="Tổng buổi có mặt"
-                  value={data?.totalAttended ?? 0}
+                  value={semesterAttended}
                   color="accent"
-                  trend={`${data?.overallPercent ?? 0}%`}
+                  trend={`${semesterOverallPercent}%`}
                   trendUp={true}
                   icon={<Ionicons name="checkmark-done" size={20} color="#10b981" />}
                 />
@@ -215,11 +368,11 @@ export default function StudentDashboardScreen() {
               <View style={{ flex: 1 }}>
                 <StatsCard
                   label="Vắng mặt"
-                  value={data?.totalMissed ?? 0}
-                  color={data && data.totalMissed > 3 ? 'danger' : 'warning'}
-                  trend={data?.warningCount ? `${data.warningCount} môn cảnh báo` : 'An toàn'}
-                  trendUp={data?.warningCount === 0}
-                  icon={<Ionicons name="warning" size={20} color={data && data.totalMissed > 3 ? '#ba1a1a' : '#f59e0b'} />}
+                  value={semesterMissed}
+                  color={semesterMissed > 3 ? 'danger' : 'warning'}
+                  trend={semesterWarningCount ? `${semesterWarningCount} môn cảnh báo` : 'An toàn'}
+                  trendUp={semesterWarningCount === 0}
+                  icon={<Ionicons name="warning" size={20} color={semesterMissed > 3 ? '#ba1a1a' : '#f59e0b'} />}
                 />
               </View>
             </View>
@@ -267,7 +420,7 @@ export default function StudentDashboardScreen() {
             {/* Enrolled Classes List */}
             <View className="flex-row items-center justify-between mb-3">
               <Text className="text-base font-bold text-figma-navy">
-                Lớp học phần của bạn ({data?.classDetails.length || 0})
+                Lớp học phần của bạn ({filteredClassDetails.length})
               </Text>
               <TouchableOpacity onPress={() => router.push('/(student)/scores' as any)}>
                 <Text className="text-xs font-semibold text-iuh-500">Xem điểm số</Text>
@@ -275,53 +428,61 @@ export default function StudentDashboardScreen() {
             </View>
 
             <View className="mb-5">
-              {(data?.classDetails || []).map((item, idx) => {
-                const badge = getRiskBadge(item.riskStatus);
-                return (
-                  <Card key={idx} className="mb-2.5 p-3.5">
-                    <View className="flex-row items-start justify-between mb-2">
-                      <View className="flex-1 mr-2">
-                        <Text className="text-sm font-bold text-figma-navy">
-                          {item.classGroup.courseName}
-                        </Text>
-                        <Text className="text-xs text-figma-muted mt-0.5">
-                          {item.classGroup.name} • {item.classGroup.lecturerName || 'Giảng viên IUH'}
-                        </Text>
-                      </View>
-                      <Badge label={badge.label} variant={badge.variant} size="sm" />
-                    </View>
-
-                    {/* Progress Bar & Details */}
-                    {(() => {
-                      const safety = item.safetyPercent ?? 100;
-                      return (
-                        <View className="my-1.5">
-                          <View className="flex-row justify-between mb-1">
-                            <Text className="text-[11px] text-figma-subtext">
-                              Điểm danh: {item.attendedCount}/{item.totalSessions} buổi • Vắng: {item.missedCount}/{item.courseTotalSessions || 15}
-                            </Text>
-                            <Text className="text-[11px] font-bold text-figma-navy">
-                              {item.attendancePercent}% (An toàn: {safety}%)
-                            </Text>
-                          </View>
-                          <View className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
-                            <View
-                              className={`h-full rounded-full ${
-                                safety >= 85
-                                  ? 'bg-emerald-500'
-                                  : safety >= 80
-                                  ? 'bg-amber-500'
-                                  : 'bg-rose-500'
-                              }`}
-                              style={{ width: `${Math.min(100, Math.max(0, safety))}%` }}
-                            />
-                          </View>
+              {filteredClassDetails.length === 0 ? (
+                <Card className="p-6 items-center justify-center">
+                  <Text className="text-xs text-figma-muted text-center font-medium">
+                    Không có lớp học phần nào trong học kỳ này.
+                  </Text>
+                </Card>
+              ) : (
+                filteredClassDetails.map((item, idx) => {
+                  const badge = getRiskBadge(item.riskStatus);
+                  return (
+                    <Card key={idx} className="mb-2.5 p-3.5">
+                      <View className="flex-row items-start justify-between mb-2">
+                        <View className="flex-1 mr-2">
+                          <Text className="text-sm font-bold text-figma-navy">
+                            {item.classGroup.courseName}
+                          </Text>
+                          <Text className="text-xs text-figma-muted mt-0.5">
+                            {item.classGroup.name} • {item.classGroup.lecturerName || 'Giảng viên IUH'}
+                          </Text>
                         </View>
-                      );
-                    })()}
-                  </Card>
-                );
-              })}
+                        <Badge label={badge.label} variant={badge.variant} size="sm" />
+                      </View>
+
+                      {/* Progress Bar & Details */}
+                      {(() => {
+                        const safety = item.safetyPercent ?? 100;
+                        return (
+                          <View className="my-1.5">
+                            <View className="flex-row justify-between mb-1">
+                              <Text className="text-[11px] text-figma-subtext">
+                                Điểm danh: {item.attendedCount}/{item.totalSessions} buổi • Vắng: {item.missedCount}/{item.courseTotalSessions || 15}
+                              </Text>
+                              <Text className="text-[11px] font-bold text-figma-navy">
+                                {item.attendancePercent}% (An toàn: {safety}%)
+                              </Text>
+                            </View>
+                            <View className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                              <View
+                                className={`h-full rounded-full ${
+                                  safety >= 85
+                                    ? 'bg-emerald-500'
+                                    : safety >= 80
+                                    ? 'bg-amber-500'
+                                    : 'bg-rose-500'
+                                }`}
+                                style={{ width: `${Math.min(100, Math.max(0, safety))}%` }}
+                              />
+                            </View>
+                          </View>
+                        );
+                      })()}
+                    </Card>
+                  );
+                })
+              )}
             </View>
           </>
         )}

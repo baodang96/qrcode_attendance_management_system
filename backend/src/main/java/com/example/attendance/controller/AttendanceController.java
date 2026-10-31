@@ -33,7 +33,7 @@ public class AttendanceController {
             Authentication authentication) {
         String studentId = authentication.getName();
         AttendanceResponse response = attendanceService.recordAttendance(
-                request.getQrToken(), studentId, request.getLatitude(), request.getLongitude()
+                request.getQrToken(), studentId, request.getLatitude(), request.getLongitude(), request.getDeviceId()
         );
         return ResponseEntity.ok(response);
     }

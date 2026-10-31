@@ -9,9 +9,11 @@ import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface UserRepository extends JpaRepository<User, String> {
+public interface UserRepository extends JpaRepository<User, Long> {
     Optional<User> findByEmail(String email);
     boolean existsByEmail(String email);
+    Optional<User> findByStudentCode(String studentCode);
+    boolean existsByStudentCode(String studentCode);
     List<User> findByRole(Role role);
-    List<User> findByClassGroupId(String classGroupId);
+    List<User> findByClassGroupId(Long classGroupId);
 }

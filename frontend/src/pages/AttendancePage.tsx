@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { classService, ClassGroupDto } from '../services/classService';
+import { classService, ClassGroupDto, SemesterDto } from '../services/classService';
 import { sessionService, SessionResponse } from '../services/sessionService';
 import { attendanceService, AttendanceResponse } from '../services/attendanceService';
 
@@ -22,6 +22,9 @@ export default function AttendancePage() {
   const [selectedClassId, setSelectedClassId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
+  const [semesters, setSemesters] = useState<string[]>([]);
+  const [semestersList, setSemestersList] = useState<SemesterDto[]>([]);
+  const [selectedSemester, setSelectedSemester] = useState<string>('');
 
   useEffect(() => {
     if (user?.role === 'STUDENT') {
@@ -34,10 +37,39 @@ export default function AttendancePage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [enrolledClasses, allMyRecords] = await Promise.all([
+      const [enrolledClasses, allMyRecords, semsData] = await Promise.all([
         classService.getClassGroups(),
         attendanceService.getMyAttendance().catch(() => []),
+        classService.getSemesters().catch(() => []),
       ]);
+
+      const today = new Date().toISOString().split('T')[0];
+      const validSemsData = semsData.filter((s) => !s.startDate || s.startDate <= today);
+      setSemestersList(validSemsData);
+
+      // Sinh viên: chỉ load học kì mà bản thân có dữ liệu học phần
+      const groupSemesters = enrolledClasses
+        .map((cg) => cg.semester)
+        .filter((s): s is string => !!s);
+      const extractedSemesters = Array.from(new Set(groupSemesters));
+
+      // Sort semesters chronologically by start date
+      extractedSemesters.sort((a, b) => {
+        const semA = validSemsData.find((s) => s.name === a);
+        const semB = validSemsData.find((s) => s.name === b);
+        if (semA?.startDate && semB?.startDate) {
+          return semA.startDate.localeCompare(semB.startDate);
+        }
+        return a.localeCompare(b);
+      });
+
+      setSemesters(extractedSemesters);
+
+      const currentSem = validSemsData.find((s) => s.isCurrent);
+      const defaultSemester = (currentSem && extractedSemesters.includes(currentSem.name))
+        ? currentSem.name
+        : (extractedSemesters[extractedSemesters.length - 1] || extractedSemesters[0] || '');
+      setSelectedSemester((prev) => (prev && extractedSemesters.includes(prev)) ? prev : defaultSemester);
 
       const views: StudentClassAttendanceView[] = [];
 
@@ -49,11 +81,11 @@ export default function AttendancePage() {
           console.error(e);
         }
 
-        const sessionIds = new Set(sessions.map((s) => s.id));
-        const classRecords = allMyRecords.filter((r) => sessionIds.has(r.sessionId));
+        const sessionIds = new Set(sessions.map((s) => String(s.id)));
+        const classRecords = allMyRecords.filter((r) => sessionIds.has(String(r.sessionId)));
 
         const totalSessions = sessions.length;
-        const verifiedCount = classRecords.filter((r) => r.verificationStatus === 'VERIFIED').length;
+        const verifiedCount = classRecords.filter((r) => r.verificationStatus === 'VERIFIED' || r.verificationStatus === 'LATE').length;
         const excusedCount = classRecords.filter((r) => r.verificationStatus === 'EXCUSED').length;
         const unexcusedCount = Math.max(0, totalSessions - (verifiedCount + excusedCount));
 
@@ -75,7 +107,12 @@ export default function AttendancePage() {
 
       setClassViews(views);
       if (views.length > 0) {
-        setSelectedClassId(views[0].classGroup.id);
+        setSelectedClassId((prev) => {
+          if (prev && views.some((v) => v.classGroup.id === prev)) return prev;
+          const targetSem = selectedSemester || defaultSemester;
+          const matchSemClass = views.find((v) => (v.classGroup.semester || '') === targetSem);
+          return matchSemClass ? matchSemClass.classGroup.id : views[0].classGroup.id;
+        });
       }
     } catch (err) {
       console.error('Lỗi khi tải lịch sử điểm danh:', err);
@@ -84,15 +121,34 @@ export default function AttendancePage() {
     }
   };
 
-  const filteredViews = classViews.filter(
-    (v) =>
+  const handleSemesterChange = (newSem: string) => {
+    setSelectedSemester(newSem);
+    const classesInNewSem = classViews.filter(
+      (v) => !newSem || newSem === 'Tất cả' || (v.classGroup.semester || '') === newSem
+    );
+    if (classesInNewSem.length > 0) {
+      setSelectedClassId(classesInNewSem[0].classGroup.id);
+    } else {
+      setSelectedClassId(null);
+    }
+  };
+
+  const filteredViews = classViews.filter((v) => {
+    const matchSemester =
+      !selectedSemester ||
+      selectedSemester === 'Tất cả' ||
+      (v.classGroup.semester || '') === selectedSemester;
+    const matchSearch =
       v.classGroup.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       v.classGroup.courseCode.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      v.classGroup.courseName.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+      v.classGroup.courseName.toLowerCase().includes(searchQuery.toLowerCase());
+    return matchSemester && matchSearch;
+  });
 
-  const selectedView = classViews.find((v) => v.classGroup.id === selectedClassId);
-  console.log("selectedView", selectedView)
+  const selectedView =
+    filteredViews.find((v) => v.classGroup.id === selectedClassId) ||
+    filteredViews[0] ||
+    classViews.find((v) => v.classGroup.id === selectedClassId);
 
   if (loading) {
     return (
@@ -146,11 +202,11 @@ export default function AttendancePage() {
           <div className="grid grid-cols-2 sm:grid-cols-2 gap-5 border-t md:border-t-0 md:border-l border-iuh-100 pt-4 md:pt-0 md:pl-6 text-xs">
             <div>
               <p className="text-[#64748b] font-bold">Học kỳ xét:</p>
-              <p className="text-[#022448] font-black mt-0.5">HK2 (2025 - 2026)</p>
+              <p className="text-[#022448] font-black mt-0.5">{selectedSemester || 'Tất cả'}</p>
             </div>
             <div>
-              <p className="text-[#64748b] font-bold">Số lớp đăng ký:</p>
-              <p className="text-[#022448] font-bold mt-0.5">{classViews.length} Lớp học phần</p>
+              <p className="text-[#64748b] font-bold">Số lớp hiển thị:</p>
+              <p className="text-[#022448] font-bold mt-0.5">{filteredViews.length} Lớp học phần</p>
             </div>
           </div>
         </div>
@@ -162,8 +218,42 @@ export default function AttendancePage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-          {/* LEFT COLUMN: Class Selector Sidebar with Search Bar */}
-          <div className="space-y-3">
+          {/* LEFT COLUMN: Semester Selector & Class Selector Sidebar with Search Bar */}
+          <div className="space-y-4">
+            {/* Semester Selector */}
+            <div className="bg-white p-4 rounded-2xl shadow-sm border border-iuh-200 space-y-2">
+              <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block">
+                Chọn Học Kỳ
+              </label>
+              <div className="relative">
+                <select
+                  value={selectedSemester}
+                  onChange={(e) => handleSemesterChange(e.target.value)}
+                  className="w-full text-xs font-black text-[#022448] bg-[#f0f4fc] border border-iuh-200 rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#0055c9] cursor-pointer appearance-none pr-8"
+                >
+                  <option value="Tất cả">📅 Tất cả học kỳ</option>
+                  {semesters.map((sem) => {
+                    const semInfo = semestersList.find((s) => s.name === sem);
+                    const isCurrent = semInfo?.isCurrent;
+                    return (
+                      <option key={sem} value={sem}>
+                        📅 {sem} {isCurrent ? ' [Hiện tại]' : ''}
+                      </option>
+                    );
+                  })}
+                </select>
+                <svg
+                  className="w-4 h-4 text-[#0055c9] absolute right-2.5 top-3 pointer-events-none"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                </svg>
+              </div>
+            </div>
+
+            {/* Class Search & List */}
             <div className="space-y-2">
               <h2 className="text-xs font-bold text-slate-400 uppercase tracking-wider px-1">
                 Danh sách lớp học phần ({filteredViews.length})
@@ -176,7 +266,7 @@ export default function AttendancePage() {
                   placeholder="Tìm mã HP, tên môn..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full text-xs font-medium pl-8 pr-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#0055c9] bg-white"
+                  className="w-full text-xs font-medium pl-8 pr-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#0055c9] bg-white shadow-sm"
                 />
                 <svg className="w-4 h-4 text-slate-400 absolute left-2.5 top-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
@@ -185,9 +275,9 @@ export default function AttendancePage() {
             </div>
 
             {/* Class Cards */}
-            <div className="bg-white rounded-2xl shadow-sm border border-iuh-200 p-2 space-y-2">
+            <div className="bg-white rounded-2xl shadow-sm border border-iuh-200 p-2 space-y-2 max-h-[520px] overflow-y-auto">
               {filteredViews.length === 0 ? (
-                <div className="p-4 text-center text-xs text-slate-400">Không tìm thấy lớp phù hợp.</div>
+                <div className="p-4 text-center text-xs text-slate-400">Không tìm thấy lớp nào trong học kỳ này.</div>
               ) : (
                 filteredViews.map((v) => {
                   const isSelected = v.classGroup.id === selectedClassId;
@@ -349,10 +439,12 @@ export default function AttendancePage() {
                         </thead>
                         <tbody className="divide-y divide-iuh-100 font-medium">
                           {selectedView.sessions.map((session, idx) => {
-                            const record = selectedView.records.find((r) => r.sessionId === session.id);
+                            const record = selectedView.records.find((r) => String(r.sessionId) === String(session.id));
                             const isAttended = record && record.verificationStatus === 'VERIFIED';
+                            const isLate = record && record.verificationStatus === 'LATE';
                             const isExcused = record && record.verificationStatus === 'EXCUSED';
                             const isDuplicate = record && record.verificationStatus === 'DUPLICATE';
+                            const isAbsent = !record || record.verificationStatus === 'ABSENT' || record.verificationStatus === 'REJECTED';
 
                             return (
                               <tr key={session.id} className="hover:bg-[#f0f4fc]/60 transition-colors">
@@ -382,6 +474,11 @@ export default function AttendancePage() {
                                       ✓ CÓ MẶT ĐÚNG GIỜ
                                     </span>
                                   )}
+                                  {isLate && (
+                                    <span className="px-3 py-1 rounded-lg font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                                      ⚠ ĐI HỌC MUỘN
+                                    </span>
+                                  )}
                                   {isExcused && (
                                     <span className="px-3 py-1 rounded-lg font-bold bg-blue-50 text-[#0055c9] border border-blue-200">
                                       VẮNG CÓ PHÉP
@@ -392,9 +489,9 @@ export default function AttendancePage() {
                                       NGHI VẤN QUÉT TRÙNG
                                     </span>
                                   )}
-                                  {!record && (
+                                  {isAbsent && !isExcused && !isLate && (
                                     <span className="px-3 py-1 rounded-lg font-bold bg-[#ffdad6] text-[#ba1a1a] border border-[#ffb4ab]">
-                                      ✕ VẮNG KHÔNG PHÉP
+                                      ✕ VẮNG MẶT
                                     </span>
                                   )}
                                 </td>

@@ -21,6 +21,8 @@ public class SessionResponse {
     private Double longitude;
     private Double maxRadiusMeters;
     private boolean geofencingEnabled;
+    private boolean canReopen;
+    private Instant reopenedAt;
 
     public SessionResponse() {}
 
@@ -77,4 +79,10 @@ public class SessionResponse {
 
     public boolean isGeofencingEnabled() { return geofencingEnabled; }
     public void setGeofencingEnabled(boolean geofencingEnabled) { this.geofencingEnabled = geofencingEnabled; }
+
+    public boolean isCanReopen() { return canReopen; }
+    public void setCanReopen(boolean canReopen) { this.canReopen = canReopen; }
+
+    public Instant getReopenedAt() { return reopenedAt; }
+    public void setReopenedAt(Instant reopenedAt) { this.reopenedAt = reopenedAt; }
 }

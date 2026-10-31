@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, RefreshControl } from 'react-native';
+import React, { useState, useEffect, useMemo } from 'react';
+import { View, Text, FlatList, TouchableOpacity, RefreshControl, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Card, Badge, SearchBar, EmptyState, Skeleton } from '@/components/ui';
 import { useStudentDashboardQuery } from '@/hooks/queries/useStudentDashboardQuery';
+import { apiService } from '@/services/api';
+import { SemesterDto } from '@/types';
 
 type StatusFilter = 'ALL' | 'VERIFIED' | 'EXCUSED' | 'ABSENT';
 
@@ -17,19 +19,74 @@ interface FlattenedAttendanceItem {
   status: 'present' | 'late' | 'absent' | 'excused';
   verificationStatus: string;
   note?: string | null;
+  semester?: string;
 }
 
 export default function StudentAttendanceScreen() {
   const [search, setSearch] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<StatusFilter>('ALL');
+  const [selectedSemester, setSelectedSemester] = useState<string>('Tất cả');
+  const [semestersList, setSemestersList] = useState<SemesterDto[]>([]);
 
   const { data, isLoading, refetch, isRefetching } = useStudentDashboardQuery();
 
-  // Flatten sessions and records across all enrolled courses
+  useEffect(() => {
+    apiService
+      .getSemesters()
+      .then((sems) => {
+        setSemestersList(sems);
+        const current = sems.find((s) => s.isCurrent);
+        if (current) {
+          setSelectedSemester(current.name);
+        }
+      })
+      .catch((err) => {
+        console.log('Error fetching semesters in mobile attendance:', err);
+      });
+  }, []);
+
+  // Chỉ nạp các học kỳ mà bản thân sinh viên có dữ liệu và đã/đang diễn ra
+  const semesters = useMemo(() => {
+    const todayStr = new Date().toISOString().split('T')[0];
+    const listFromClasses = (data?.classDetails || [])
+      .map((cd) => cd.classGroup.semester)
+      .filter((s): s is string => !!s);
+    const unique = Array.from(new Set(listFromClasses));
+
+    // Loại bỏ các học kỳ chưa diễn ra
+    const filtered = unique.filter((semName) => {
+      const semObj = semestersList.find((s) => s.name === semName);
+      if (!semObj) return true;
+      if (semObj.isCurrent) return true;
+      if (semObj.startDate && semObj.startDate > todayStr) {
+        return false;
+      }
+      return true;
+    });
+
+    // Sắp xếp thứ tự thời gian: mới nhất -> cũ nhất
+    filtered.sort((a, b) => {
+      const semA = semestersList.find((s) => s.name === a);
+      const semB = semestersList.find((s) => s.name === b);
+      if (semA?.startDate && semB?.startDate) {
+        return semB.startDate.localeCompare(semA.startDate);
+      }
+      return b.localeCompare(a);
+    });
+    return filtered;
+  }, [data, semestersList]);
+
+  // Flatten sessions and records across all enrolled courses (lọc theo học kỳ)
   const allItems: FlattenedAttendanceItem[] = [];
 
   (data?.classDetails || []).forEach((cd) => {
+    if (selectedSemester !== 'Tất cả' && cd.classGroup.semester !== selectedSemester) {
+      return;
+    }
+
     // Map records
+    const recordedSessionIds = new Set(cd.myRecords.map((r) => String(r.sessionId)));
+
     cd.myRecords.forEach((rec, idx) => {
       const parsedDate = rec.scannedAt ? new Date(rec.scannedAt) : new Date();
       const dateStr = parsedDate.toLocaleDateString('vi-VN');
@@ -42,26 +99,39 @@ export default function StudentAttendanceScreen() {
         sessionTitle: `Buổi ${idx + 1} - Điểm danh lớp ${cd.classGroup.name}`,
         date: dateStr,
         time: timeStr,
-        status: rec.verificationStatus === 'VERIFIED' ? 'present' : rec.verificationStatus === 'EXCUSED' ? 'excused' : 'late',
+        status:
+          rec.verificationStatus === 'VERIFIED'
+            ? 'present'
+            : rec.verificationStatus === 'EXCUSED'
+            ? 'excused'
+            : rec.verificationStatus === 'LATE'
+            ? 'late'
+            : 'absent',
         verificationStatus: rec.verificationStatus,
-        note: rec.note,
+        note: rec.note || (rec.verificationStatus === 'ABSENT' ? 'Vắng mặt' : undefined),
+        semester: cd.classGroup.semester,
       });
     });
 
-    // If there were missed sessions, add missed items
-    for (let i = 0; i < cd.missedCount; i++) {
+    // If there were sessions in this class that have no attendance record at all, add them as missed
+    const unrecordedSessions = (cd.sessions || []).filter(
+      (s) => !recordedSessionIds.has(String(s.id))
+    );
+    unrecordedSessions.forEach((s, i) => {
+      const sDate = s.startedAt ? new Date(s.startedAt) : null;
       allItems.push({
-        id: `missed_${cd.classGroup.id}_${i}`,
+        id: `unrecorded_${s.id || i}`,
         courseName: cd.classGroup.courseName,
         courseCode: cd.classGroup.courseCode,
         sessionTitle: `Buổi vắng - Lớp ${cd.classGroup.name}`,
-        date: 'Chưa có',
-        time: '--:--',
+        date: sDate ? sDate.toLocaleDateString('vi-VN') : 'Chưa có',
+        time: sDate ? sDate.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '--:--',
         status: 'absent',
         verificationStatus: 'ABSENT',
-        note: 'Vắng không phép',
+        note: 'Vắng mặt (Chưa quét)',
+        semester: cd.classGroup.semester,
       });
-    }
+    });
   });
 
   const filtered = allItems.filter((item) => {
@@ -107,8 +177,54 @@ export default function StudentAttendanceScreen() {
           value={search}
           onChangeText={setSearch}
           placeholder="Tìm theo tên hoặc mã môn học..."
-          className="mb-3"
+          className="mb-2.5"
         />
+
+        {/* Semester Filter Pills */}
+        {semesters.length > 0 && (
+          <View className="mb-2.5">
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-row">
+              {['Tất cả', ...semesters].map((sem) => {
+                const isCurrent = sem !== 'Tất cả' && semestersList.find((s) => s.name === sem)?.isCurrent;
+                const isSelected = selectedSemester === sem;
+                return (
+                  <TouchableOpacity
+                    key={sem}
+                    onPress={() => setSelectedSemester(sem)}
+                    className={`px-3 py-1 rounded-full mr-1.5 border flex-row items-center ${
+                      isSelected
+                        ? 'bg-iuh-600 border-iuh-600'
+                        : 'bg-white border-gray-200'
+                    }`}
+                  >
+                    <Text
+                      className={`text-[11px] font-bold ${
+                        isSelected ? 'text-white' : 'text-figma-subtext'
+                      }`}
+                    >
+                      {sem === 'Tất cả' ? 'Tất cả HK' : sem}
+                    </Text>
+                    {Boolean(isCurrent) && (
+                      <View
+                        className={`ml-1 px-1.5 py-0.2 rounded-full ${
+                          isSelected ? 'bg-white/20' : 'bg-emerald-100'
+                        }`}
+                      >
+                        <Text
+                          className={`text-[9px] font-bold ${
+                            isSelected ? 'text-white' : 'text-emerald-700'
+                          }`}
+                        >
+                          Hiện tại
+                        </Text>
+                      </View>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        )}
 
         {/* Status Filter Tabs */}
         <View className="flex-row space-x-2 mb-2">
@@ -116,7 +232,6 @@ export default function StudentAttendanceScreen() {
             [
               { key: 'ALL', label: 'Tất cả' },
               { key: 'VERIFIED', label: 'Có mặt' },
-              { key: 'EXCUSED', label: 'Có phép' },
               { key: 'ABSENT', label: 'Vắng' },
             ] as const
           ).map((tab) => (

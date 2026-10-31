@@ -8,8 +8,8 @@ import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface ClassGroupRepository extends JpaRepository<ClassGroup, String> {
+public interface ClassGroupRepository extends JpaRepository<ClassGroup, Long> {
     Optional<ClassGroup> findByName(String name);
     boolean existsByName(String name);
-    List<ClassGroup> findByDepartmentId(String departmentId);
+    List<ClassGroup> findByDepartmentId(Long departmentId);
 }

@@ -28,6 +28,14 @@ public class LoginResponse {
         this.gender = gender != null ? gender : "Nam";
     }
 
+    private String phone;
+    private String dob;
+    private String classGroupId;
+    private String classGroupName;
+    private String departmentName;
+    private String studentCode;
+    private Boolean status = true;
+
     public String getAccessToken() { return accessToken; }
     public void setAccessToken(String accessToken) { this.accessToken = accessToken; }
 
@@ -45,4 +53,25 @@ public class LoginResponse {
 
     public String getGender() { return gender != null ? gender : "Nam"; }
     public void setGender(String gender) { this.gender = gender; }
+
+    public String getPhone() { return phone; }
+    public void setPhone(String phone) { this.phone = phone; }
+
+    public String getDob() { return dob; }
+    public void setDob(String dob) { this.dob = dob; }
+
+    public String getClassGroupId() { return classGroupId; }
+    public void setClassGroupId(String classGroupId) { this.classGroupId = classGroupId; }
+
+    public String getClassGroupName() { return classGroupName; }
+    public void setClassGroupName(String classGroupName) { this.classGroupName = classGroupName; }
+
+    public String getDepartmentName() { return departmentName; }
+    public void setDepartmentName(String departmentName) { this.departmentName = departmentName; }
+
+    public String getStudentCode() { return studentCode; }
+    public void setStudentCode(String studentCode) { this.studentCode = studentCode; }
+
+    public Boolean getStatus() { return status; }
+    public void setStatus(Boolean status) { this.status = status; }
 }

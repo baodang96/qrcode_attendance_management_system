@@ -9,8 +9,8 @@ import java.time.Instant;
 public class AttendanceRecord {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    private String id;
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "session_id", nullable = false)
@@ -39,10 +39,21 @@ public class AttendanceRecord {
     @Column(name = "distance_meters")
     private Double distanceMeters;
 
+    @Column(name = "device_id")
+    private String deviceId;
+
     @Column(name = "updated_at")
     private Instant updatedAt;
 
     public AttendanceRecord() {}
+
+    public AttendanceRecord(Long id, ClassSession session, User student, VerificationStatus verificationStatus) {
+        this.id = id;
+        this.session = session;
+        this.student = student;
+        this.scannedAt = Instant.now();
+        this.verificationStatus = verificationStatus;
+    }
 
     public AttendanceRecord(ClassSession session, User student, VerificationStatus verificationStatus) {
         this.session = session;
@@ -66,8 +77,8 @@ public class AttendanceRecord {
         this.updatedAt = Instant.now();
     }
 
-    public String getId() { return id; }
-    public void setId(String id) { this.id = id; }
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
 
     public ClassSession getSession() { return session; }
     public void setSession(ClassSession session) { this.session = session; }
@@ -92,6 +103,9 @@ public class AttendanceRecord {
 
     public Double getDistanceMeters() { return distanceMeters; }
     public void setDistanceMeters(Double distanceMeters) { this.distanceMeters = distanceMeters; }
+
+    public String getDeviceId() { return deviceId; }
+    public void setDeviceId(String deviceId) { this.deviceId = deviceId; }
 
     public Instant getUpdatedAt() { return updatedAt != null ? updatedAt : scannedAt; }
     public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }

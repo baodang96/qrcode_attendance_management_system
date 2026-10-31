@@ -293,7 +293,7 @@ export default function ScoreManagementPage() {
                       Buổi {idx + 1}
                     </th>
                   ))}
-                  <th className="p-3 text-center font-black bg-blue-100 text-[#0055c9]">ĐTB</th>
+                  <th className="p-3 text-center font-black bg-blue-100 text-[#0055c9]">Điểm CC</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium">
@@ -327,21 +327,23 @@ export default function ScoreManagementPage() {
                             className={`px-2.5 py-1 rounded-lg text-xs font-black border transition-all hover:scale-105 ${
                               ss.isManuallyAdjusted
                                 ? 'bg-purple-50 text-purple-700 border-purple-300'
-                                : ss.score >= 8
+                                : ss.score === 0
                                 ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                : ss.score >= 5
+                                : ss.score > 0
+                                ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                : ss.score >= -0.5
                                 ? 'bg-amber-50 text-amber-700 border-amber-200'
                                 : 'bg-rose-50 text-rose-700 border-rose-200'
                             }`}
-                            title={`Click để sửa điểm. Lý do: ${ss.reason || 'N/A'}${ss.isManuallyAdjusted ? ' (Đã sửa thủ công)' : ''}`}
+                            title={`Click để điều chỉnh điểm. Lý do: ${ss.reason || 'N/A'}${ss.isManuallyAdjusted ? ' (Đã sửa thủ công)' : ''}`}
                           >
-                            {ss.score} {ss.isManuallyAdjusted && '✏️'}
+                            {ss.score > 0 ? `+${ss.score}` : ss.score} {ss.isManuallyAdjusted && '✏️'}
                           </button>
                         </td>
                       ))}
 
                       <td className="p-3 text-center bg-blue-50 font-black text-sm text-[#0055c9]">
-                        {studentSummary.averageScore}
+                        {studentSummary.totalScore ?? studentSummary.averageScore}
                       </td>
                     </tr>
                   ))
@@ -425,9 +427,9 @@ export default function ScoreManagementPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
             <div className="space-y-2">
-              <label className="text-xs font-bold text-[#022448]">Điểm mặc định mỗi buổi (khi đi học đủ):</label>
+              <label className="text-xs font-bold text-[#022448]">Điểm mặc định cả học kỳ:</label>
               <input
                 type="number"
                 step="0.5"
@@ -438,51 +440,37 @@ export default function ScoreManagementPage() {
                 className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-[#022448] focus:ring-2 focus:ring-[#0055c9] focus:outline-none"
                 required
               />
-              <p className="text-[11px] text-slate-400">Điểm khởi điểm của sinh viên khi có mặt hợp lệ trong buổi học.</p>
+              <p className="text-[11px] text-slate-400">Số điểm khởi điểm ban đầu cho tất cả sinh viên (mặc định: 10.0).</p>
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-bold text-[#022448]">Điểm trừ khi Vắng Có Phép (EXCUSED):</label>
+              <label className="text-xs font-bold text-[#022448]">Điểm trừ khi vắng mỗi buổi:</label>
               <input
                 type="number"
                 step="0.5"
                 min="0"
                 max="10"
-                value={config.absentExcusedPenalty}
-                onChange={(e) => setConfig({ ...config, absentExcusedPenalty: parseFloat(e.target.value) || 0 })}
+                value={config.absentPenalty}
+                onChange={(e) => setConfig({ ...config, absentPenalty: parseFloat(e.target.value) || 0 })}
                 className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-[#022448] focus:ring-2 focus:ring-[#0055c9] focus:outline-none"
                 required
               />
-              <p className="text-[11px] text-slate-400">Số điểm trừ trực tiếp khi sinh viên vắng mặt có lý do chính đáng.</p>
+              <p className="text-[11px] text-slate-400">Số điểm sẽ bị trừ khi sinh viên không tham gia điểm danh (mặc định: 1.0).</p>
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-bold text-[#022448]">Điểm trừ khi Vắng Không Phép (REJECTED/ABSENT):</label>
+              <label className="text-xs font-bold text-[#022448]">Điểm trừ khi đi học muộn:</label>
               <input
                 type="number"
                 step="0.5"
                 min="0"
                 max="10"
-                value={config.absentUnexcusedPenalty}
-                onChange={(e) => setConfig({ ...config, absentUnexcusedPenalty: parseFloat(e.target.value) || 0 })}
+                value={config.latePenalty}
+                onChange={(e) => setConfig({ ...config, latePenalty: parseFloat(e.target.value) || 0 })}
                 className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-[#022448] focus:ring-2 focus:ring-[#0055c9] focus:outline-none"
                 required
               />
-              <p className="text-[11px] text-slate-400">Số điểm trừ trực tiếp khi sinh viên nghỉ tự do hoặc từ chối điểm danh.</p>
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-[#022448]">Điểm cộng thêm (Bonus Score):</label>
-              <input
-                type="number"
-                step="0.5"
-                min="0"
-                max="10"
-                value={config.bonusScore}
-                onChange={(e) => setConfig({ ...config, bonusScore: parseFloat(e.target.value) || 0 })}
-                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-[#022448] focus:ring-2 focus:ring-[#0055c9] focus:outline-none"
-              />
-              <p className="text-[11px] text-slate-400">Điểm thưởng thêm cho mỗi buổi có mặt (ví dụ: phát biểu, đi sớm).</p>
+              <p className="text-[11px] text-slate-400">Số điểm trừ khi sinh viên điểm danh với mã QR được mở lại (mặc định: 0.5).</p>
             </div>
           </div>
 
@@ -502,18 +490,20 @@ export default function ScoreManagementPage() {
       {editingScore && (
         <div className="fixed inset-0 z-[100] bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-fade-in border border-iuh-200">
-            <h3 className="text-lg font-black text-[#022448]">Điều Chỉnh Điểm Thủ Công</h3>
+            <h3 className="text-lg font-black text-[#022448]">Điều Chỉnh Điểm Buổi Học Thủ Công</h3>
             <p className="text-xs text-slate-500 font-semibold">
               Sinh viên: <span className="text-[#0055c9] font-bold">{editingScore.studentName}</span>
             </p>
 
             <div className="space-y-3">
               <div>
-                <label className="text-xs font-bold text-[#022448]">Điểm mới (0.0 - 10.0):</label>
+                <label className="text-xs font-bold text-[#022448]">
+                  Điểm cộng/trừ cho buổi này (VD: 0, -1, -0.5, +0.5):
+                </label>
                 <input
                   type="number"
                   step="0.5"
-                  min="0"
+                  min="-10"
                   max="10"
                   value={editingScore.currentScore}
                   onChange={(e) =>
@@ -524,13 +514,16 @@ export default function ScoreManagementPage() {
               </div>
 
               <div>
-                <label className="text-xs font-bold text-[#022448]">Lý do điều chỉnh:</label>
+                <label className="text-xs font-bold text-[#022448]">
+                  Lý do điều chỉnh <span className="text-rose-500 font-black">* (Bắt buộc)</span>:
+                </label>
                 <textarea
                   value={editingScore.reason}
                   onChange={(e) => setEditingScore({ ...editingScore, reason: e.target.value })}
-                  placeholder="Ghi rõ lý do điều chỉnh..."
+                  placeholder="Nhập lý do điều chỉnh điểm (bắt buộc)..."
                   className="w-full mt-1 px-4 py-2 rounded-xl border border-slate-200 text-xs font-medium text-[#022448] focus:ring-2 focus:ring-[#0055c9] focus:outline-none"
                   rows={3}
+                  required
                 />
               </div>
             </div>
@@ -544,7 +537,7 @@ export default function ScoreManagementPage() {
               </button>
               <button
                 onClick={handleSaveAdjustedScore}
-                disabled={savingScore}
+                disabled={savingScore || !editingScore.reason.trim()}
                 className="px-4 py-2 rounded-xl bg-[#0055c9] text-white text-xs font-bold shadow hover:bg-blue-700 transition-all disabled:opacity-50"
               >
                 {savingScore ? 'Đang lưu...' : 'Xác nhận thay đổi'}

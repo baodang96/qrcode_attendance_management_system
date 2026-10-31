@@ -28,6 +28,7 @@ const api: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,
   headers: {
     'Content-Type': 'application/json',
+    'ngrok-skip-browser-warning': 'true',
   },
   timeout: 15000,
 });
@@ -94,6 +95,29 @@ export async function getCurrentUserApi(): Promise<UserInfo> {
   return res.data;
 }
 
+export async function updateCurrentUserProfileApi(data: {
+  name?: string;
+  gender?: string;
+  phone?: string;
+  dob?: string;
+  classGroupId?: string | null;
+}): Promise<UserInfo> {
+  const res = await api.put<UserInfo>('/users/me', data);
+  return res.data;
+}
+
+export interface NominalClassItem {
+  id: string;
+  name: string;
+  departmentId?: string;
+  departmentName?: string;
+}
+
+export async function getNominalClassesApi(): Promise<NominalClassItem[]> {
+  const res = await api.get<NominalClassItem[]>('/nominal-classes');
+  return res.data;
+}
+
 export async function changePasswordApi(data: { oldPassword: string; newPassword: string }): Promise<void> {
   await api.put('/users/profile/password', data);
 }
@@ -126,24 +150,7 @@ export async function toggleUserStatusApi(id: string): Promise<void> {
 // --- CLASS GROUPS ---
 export async function getClassGroupsApi(): Promise<ClassGroupDto[]> {
   const res = await api.get<ClassGroupDto[]>('/class-groups');
-  const groups = res.data;
-  if (!Array.isArray(groups)) return [];
-
-  // Try enriching with student counts if authorized (lecturer/admin)
-  const enriched = await Promise.all(
-    groups.map(async (cg) => {
-      try {
-        const students = await getClassGroupStudentsApi(cg.id);
-        return {
-          ...cg,
-          studentCount: students.length,
-        };
-      } catch {
-        return cg;
-      }
-    })
-  );
-  return enriched;
+  return Array.isArray(res.data) ? res.data : [];
 }
 
 export async function createClassGroupApi(
@@ -166,9 +173,31 @@ export async function getClassGroupStudentsApi(classGroupId: string): Promise<St
 
 export async function addStudentsToClassGroupApi(
   classGroupId: string,
-  students: Array<{ studentId: string; name: string; email: string; gender?: string; classGroupName?: string }>
+  students: Array<{ studentId: string; name: string; email: string; gender?: string; phone?: string; dob?: string; classGroupName?: string }>
 ): Promise<any> {
   const res = await api.post(`/class-groups/${classGroupId}/students`, students);
+  return res.data;
+}
+
+export async function checkStudentsExistenceApi(
+  students: Array<{ studentId: string; name: string; email: string; gender?: string; phone?: string; dob?: string; classGroupName?: string }>
+): Promise<{
+  total: number;
+  existing: any[];
+  nonExistent: any[];
+}> {
+  const res = await api.post('/students/check-existence', students);
+  return res.data;
+}
+
+export async function registerStudentsBatchApi(
+  students: Array<{ studentId: string; name: string; email: string; gender?: string; phone?: string; dob?: string; classGroupName?: string }>
+): Promise<{
+  importedCount: number;
+  enrolledCount: number;
+  message: string;
+}> {
+  const res = await api.post('/students/register-batch', students);
   return res.data;
 }
 
@@ -258,6 +287,30 @@ export async function closeSessionApi(id: string): Promise<SessionResponse> {
   return res.data;
 }
 
+export async function reopenSessionApi(
+  id: string,
+  durationMinutes: number = 15,
+  latitude?: number,
+  longitude?: number,
+  maxRadiusMeters?: number
+): Promise<SessionResponse> {
+  const payload: {
+    durationMinutes: number;
+    latitude?: number;
+    longitude?: number;
+    maxRadiusMeters?: number;
+  } = { durationMinutes };
+  if (latitude !== undefined && longitude !== undefined) {
+    payload.latitude = latitude;
+    payload.longitude = longitude;
+  }
+  if (maxRadiusMeters !== undefined) {
+    payload.maxRadiusMeters = maxRadiusMeters;
+  }
+  const res = await api.put<SessionResponse>(`/sessions/${id}/reopen`, payload);
+  return res.data;
+}
+
 export async function getSessionsByClassGroupApi(classGroupId: string): Promise<SessionResponse[]> {
   const res = await api.get<SessionResponse[]>(`/sessions/class-group/${classGroupId}`);
   return res.data;
@@ -281,6 +334,7 @@ export async function submitAttendanceApi(payload: {
   qrToken: string;
   latitude?: number;
   longitude?: number;
+  deviceId?: string;
 }): Promise<AttendanceResponse> {
   const res = await api.post<AttendanceResponse>('/attendance', payload);
   return res.data;
@@ -358,15 +412,6 @@ export async function calculateClassScoresApi(classGroupId: string): Promise<voi
   await api.post(`/classes/${classGroupId}/scores/calculate`);
 }
 
-export async function adjustStudentScoreApi(
-  sessionId: string,
-  studentId: string,
-  score: number,
-  reason?: string
-): Promise<AttendanceScore> {
-  const res = await api.put<AttendanceScore>(`/sessions/${sessionId}/scores/${studentId}`, { score, reason });
-  return res.data;
-}
 
 export async function getClassStatisticsApi(classGroupId: string): Promise<ClassScoreStatistics> {
   const res = await api.get<ClassScoreStatistics>(`/classes/${classGroupId}/scores/statistics`);
@@ -378,6 +423,18 @@ export async function updateStudentScoreApi(
   data: Partial<AttendanceScore>
 ): Promise<AttendanceScore> {
   const res = await api.put<AttendanceScore>(`/scores/${scoreId}`, data);
+  return res.data;
+}
+
+export async function adjustStudentScoreApi(
+  sessionId: string,
+  studentId: string,
+  data: { newScore: number; reason: string }
+): Promise<AttendanceScore> {
+  const res = await api.put<AttendanceScore>(
+    `/scores/sessions/${sessionId}/students/${studentId}/adjust`,
+    data
+  );
   return res.data;
 }
 
@@ -418,7 +475,7 @@ export interface StudentScoreItemView {
   safetyPercent: number;     // % an toàn = (tổng số tiết môn - số buổi vắng) / tổng số tiết môn * 100%
   isEligible: boolean;       // đủ điều kiện dự thi: !examBanned && safetyPercent >= 80
   riskStatus: 'SAFE' | 'WARNING' | 'ELIGIBLE_BAN' | 'EXAM_BANNED';
-  scoreDisplay: number;      // thang 10
+  scoreDisplay?: number | null;      // thang 10, null nếu lớp chưa bật tính điểm chuyên cần
 }
 
 export async function getStudentScoresViewApi(): Promise<StudentScoreItemView[]> {
@@ -431,11 +488,11 @@ export async function getStudentScoresViewApi(): Promise<StudentScoreItemView[]>
 
   for (const cls of classes) {
     const classSessions = await getSessionsByClassGroupApi(cls.id).catch(() => []);
-    const sessionIds = new Set(classSessions.map((s) => s.id));
-    const classRecords = myAttendance.filter((r) => sessionIds.has(r.sessionId));
+    const sessionIds = new Set(classSessions.map((s) => String(s.id)));
+    const classRecords = myAttendance.filter((r) => sessionIds.has(String(r.sessionId)));
 
     const attended = classRecords.filter(
-      (r) => r.verificationStatus === 'VERIFIED' || r.verificationStatus === 'EXCUSED'
+      (r) => r.verificationStatus === 'VERIFIED' || r.verificationStatus === 'EXCUSED' || r.verificationStatus === 'LATE'
     ).length;
 
     // Số phiên đã tạo của lớp
@@ -477,11 +534,10 @@ export async function getStudentScoresViewApi(): Promise<StudentScoreItemView[]>
 
     let config: ScoreConfig = {
       classGroupId: cls.id,
-      enabled: true,
+      enabled: false,
       defaultScore: 10,
-      absentExcusedPenalty: 2,
-      absentUnexcusedPenalty: 5,
-      bonusScore: 0,
+      absentPenalty: 1.0,
+      latePenalty: 0.5,
     };
     let scoreSummary: StudentScoreSummary | undefined = undefined;
 
@@ -493,12 +549,13 @@ export async function getStudentScoresViewApi(): Promise<StudentScoreItemView[]>
     } catch {}
 
     // Tính điểm hiển thị thang 10:
-    let scoreDisplay = 10.0;
-    if (scoreSummary && typeof scoreSummary.averageScore === 'number' && scoreSummary.averageScore > 0) {
-      scoreDisplay = scoreSummary.averageScore;
-    } else {
-      // Dựa trên độ an toàn
-      scoreDisplay = Math.max(0, Math.min(10, Math.round((safetyPercent / 10) * 10) / 10));
+    let scoreDisplay: number | null = null;
+    if (config.enabled) {
+      if (scoreSummary && (typeof scoreSummary.totalScore === 'number' || typeof scoreSummary.averageScore === 'number')) {
+        scoreDisplay = scoreSummary.totalScore ?? scoreSummary.averageScore;
+      } else {
+        scoreDisplay = config.defaultScore ?? 10.0;
+      }
     }
 
     items.push({
@@ -529,13 +586,13 @@ export async function getStudentDashboardApi() {
   const classDetails = await Promise.all(
     enrolledClasses.map(async (cg) => {
       const classSessions = await getSessionsByClassGroupApi(cg.id).catch(() => []);
-      const sessionIds = new Set(classSessions.map((s) => s.id));
+      const sessionIds = new Set(classSessions.map((s) => String(s.id)));
       const myClassRecords = myAttendanceRecords.filter((rec) =>
-        sessionIds.has(rec.sessionId)
+        sessionIds.has(String(rec.sessionId))
       );
 
       const attendedCount = myClassRecords.filter(
-        (r) => r.verificationStatus === 'VERIFIED' || r.verificationStatus === 'EXCUSED'
+        (r) => r.verificationStatus === 'VERIFIED' || r.verificationStatus === 'EXCUSED' || r.verificationStatus === 'LATE'
       ).length;
 
       const createdSessions = classSessions.length;
@@ -574,11 +631,10 @@ export async function getStudentDashboardApi() {
         myRecords: myClassRecords,
         scoreConfig: {
           classGroupId: cg.id,
-          enabled: true,
+          enabled: false,
           defaultScore: 10,
-          absentExcusedPenalty: 2,
-          absentUnexcusedPenalty: 5,
-          bonusScore: 0,
+          absentPenalty: 1.0,
+          latePenalty: 0.5,
         },
         totalSessions: createdSessions,
         courseTotalSessions,
@@ -592,7 +648,7 @@ export async function getStudentDashboardApi() {
   );
 
   const totalAttended = myAttendanceRecords.filter(
-    (r) => r.verificationStatus === 'VERIFIED' || r.verificationStatus === 'EXCUSED'
+    (r) => r.verificationStatus === 'VERIFIED' || r.verificationStatus === 'EXCUSED' || r.verificationStatus === 'LATE'
   ).length;
 
   const totalCreatedSessionsSum = classDetails.reduce((sum, c) => sum + c.totalSessions, 0);
@@ -706,6 +762,8 @@ export const apiService = {
   // Auth
   login: loginApi,
   getCurrentUser: getCurrentUserApi,
+  updateCurrentUserProfile: updateCurrentUserProfileApi,
+  getNominalClasses: getNominalClassesApi,
   changePassword: changePasswordApi,
 
   // Users
@@ -720,6 +778,8 @@ export const apiService = {
   createClassGroup: createClassGroupApi,
   getClassGroupStudents: getClassGroupStudentsApi,
   addStudentsToClassGroup: addStudentsToClassGroupApi,
+  checkStudentsExistence: checkStudentsExistenceApi,
+  registerStudentsBatch: registerStudentsBatchApi,
   updateStudentInClass: updateStudentInClassApi,
   removeStudentFromClass: removeStudentFromClassApi,
   deleteClassGroup: deleteClassGroupApi,
@@ -737,6 +797,7 @@ export const apiService = {
   createSession: createSessionApi,
   getSessionById: getSessionByIdApi,
   closeSession: closeSessionApi,
+  reopenSession: reopenSessionApi,
   generatePinFromToken: generatePinFromToken,
 
   // Attendance

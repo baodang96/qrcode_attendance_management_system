@@ -9,6 +9,7 @@ public class AttendanceRequest {
 
     private Double latitude;
     private Double longitude;
+    private String deviceId;
 
     public AttendanceRequest() {}
 
@@ -22,6 +23,13 @@ public class AttendanceRequest {
         this.longitude = longitude;
     }
 
+    public AttendanceRequest(String qrToken, Double latitude, Double longitude, String deviceId) {
+        this.qrToken = qrToken;
+        this.latitude = latitude;
+        this.longitude = longitude;
+        this.deviceId = deviceId;
+    }
+
     public String getQrToken() { return qrToken; }
     public void setQrToken(String qrToken) { this.qrToken = qrToken; }
 
@@ -30,4 +38,7 @@ public class AttendanceRequest {
 
     public Double getLongitude() { return longitude; }
     public void setLongitude(Double longitude) { this.longitude = longitude; }
+
+    public String getDeviceId() { return deviceId; }
+    public void setDeviceId(String deviceId) { this.deviceId = deviceId; }
 }

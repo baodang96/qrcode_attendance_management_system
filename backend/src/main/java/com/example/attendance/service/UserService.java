@@ -8,49 +8,65 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.time.LocalDate;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
 public class UserService {
 
     private final UserRepository userRepository;
-    private final PasswordEncoder passwordEncoder;
-    private final ClassGroupRepository classGroupRepository; // Lớp danh nghĩa
-    private final CourseRepository courseRepository;         // Học phần / Lớp học phần
-    private final DepartmentRepository departmentRepository;
+    private final ClassGroupRepository classGroupRepository;
+    private final CourseRepository courseRepository;
     private final SubjectRepository subjectRepository;
     private final StudentEnrollmentRepository studentEnrollmentRepository;
     private final ClassSessionRepository classSessionRepository;
     private final AttendanceRecordRepository attendanceRecordRepository;
     private final SemesterRepository semesterRepository;
+    private final PasswordEncoder passwordEncoder;
 
     public UserService(UserRepository userRepository,
-                       PasswordEncoder passwordEncoder,
                        ClassGroupRepository classGroupRepository,
                        CourseRepository courseRepository,
-                       DepartmentRepository departmentRepository,
                        SubjectRepository subjectRepository,
                        StudentEnrollmentRepository studentEnrollmentRepository,
                        ClassSessionRepository classSessionRepository,
                        AttendanceRecordRepository attendanceRecordRepository,
-                       SemesterRepository semesterRepository) {
+                       SemesterRepository semesterRepository,
+                       PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
-        this.passwordEncoder = passwordEncoder;
         this.classGroupRepository = classGroupRepository;
         this.courseRepository = courseRepository;
-        this.departmentRepository = departmentRepository;
         this.subjectRepository = subjectRepository;
         this.studentEnrollmentRepository = studentEnrollmentRepository;
         this.classSessionRepository = classSessionRepository;
         this.attendanceRecordRepository = attendanceRecordRepository;
         this.semesterRepository = semesterRepository;
+        this.passwordEncoder = passwordEncoder;
+    }
+
+    private Long parseLong(String val) {
+        if (val == null || val.isBlank()) return null;
+        try {
+            return Long.parseLong(val.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    public User getUserById(Long id) {
+        return userRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + id));
     }
 
     public User getUserById(String id) {
-        return userRepository.findById(id)
+        Long lid = parseLong(id);
+        if (lid != null) {
+            Optional<User> u = userRepository.findById(lid);
+            if (u.isPresent()) return u.get();
+        }
+        return userRepository.findByStudentCode(id)
+                .or(() -> userRepository.findByEmail(id))
                 .orElseThrow(() -> new ResourceNotFoundException("User not found: " + id));
     }
 
@@ -63,42 +79,61 @@ public class UserService {
     }
 
     public User createUser(String name, String email, String password, Role role) {
-        return createUser(name, email, password, role, "Nam", null, null, null);
+        return createUser(name, email, password, role, "Nam", null, null, null, null);
     }
 
     public User createUser(String name, String email, String password, Role role, String gender) {
-        return createUser(name, email, password, role, gender, null, null, null);
+        return createUser(name, email, password, role, gender, null, null, null, null);
     }
 
     public User createUser(String name, String email, String password, Role role, String gender, String phone, java.time.LocalDate dob) {
-        return createUser(name, email, password, role, gender, phone, dob, null);
+        return createUser(name, email, password, role, gender, phone, dob, null, null);
     }
 
     public User createUser(String name, String email, String password, Role role, String gender, String phone, java.time.LocalDate dob, String classGroupId) {
+        return createUser(name, email, password, role, gender, phone, dob, classGroupId, null);
+    }
+
+    public User createUser(String name, String email, String password, Role role, String gender, String phone, java.time.LocalDate dob, String classGroupId, String studentCode) {
         if (userRepository.existsByEmail(email)) {
             throw new IllegalArgumentException("Email already registered: " + email);
+        }
+        if (studentCode != null && !studentCode.isBlank()) {
+            if (userRepository.existsByStudentCode(studentCode.trim())) {
+                throw new IllegalArgumentException("Mã sinh viên / giảng viên đã tồn tại: " + studentCode.trim());
+            }
         }
         String pwdToEncode = (password != null && !password.isBlank()) ? password : "1111";
         User user = new User(name, email, passwordEncoder.encode(pwdToEncode), role, gender, phone, dob);
         user.setStatus(true);
+        if (studentCode != null && !studentCode.isBlank()) {
+            user.setStudentCode(studentCode.trim());
+        }
 
         if (classGroupId != null && !classGroupId.isBlank()) {
-            ClassGroup nominalClass = classGroupRepository.findById(classGroupId).orElse(null);
-            user.setClassGroup(nominalClass);
+            Long cid = parseLong(classGroupId);
+            if (cid != null) {
+                ClassGroup nominalClass = classGroupRepository.findById(cid).orElse(null);
+                user.setClassGroup(nominalClass);
+            }
         }
 
         return userRepository.save(user);
     }
 
     public User updateUser(String id, String name, String email, Role role, String gender, Boolean status) {
-        return updateUser(id, name, email, role, gender, null, null, status, null);
+        return updateUser(id, name, email, role, gender, null, null, status, null, null);
     }
 
     public User updateUser(String id, String name, String email, Role role, String gender, String phone, java.time.LocalDate dob, Boolean status) {
-        return updateUser(id, name, email, role, gender, phone, dob, status, null);
+        return updateUser(id, name, email, role, gender, phone, dob, status, null, null);
     }
 
     public User updateUser(String id, String name, String email, Role role, String gender, String phone, java.time.LocalDate dob, Boolean status, String classGroupId) {
+        return updateUser(id, name, email, role, gender, phone, dob, status, classGroupId, null);
+    }
+
+    public User updateUser(String id, String name, String email, Role role, String gender, String phone, java.time.LocalDate dob, Boolean status, String classGroupId, String studentCode) {
         User user = getUserById(id);
         if (name != null && !name.isBlank()) user.setName(name);
         if (email != null && !email.isBlank()) {
@@ -106,6 +141,9 @@ public class UserService {
                 throw new IllegalArgumentException("Email already in use: " + email);
             }
             user.setEmail(email);
+        }
+        if (studentCode != null && !studentCode.isBlank()) {
+            user.setStudentCode(studentCode.trim());
         }
         if (role != null) user.setRole(role);
         if (gender != null && !gender.isBlank()) user.setGender(gender);
@@ -117,8 +155,11 @@ public class UserService {
             if (classGroupId.isBlank()) {
                 user.setClassGroup(null);
             } else {
-                ClassGroup nominalClass = classGroupRepository.findById(classGroupId).orElse(null);
-                user.setClassGroup(nominalClass);
+                Long cid = parseLong(classGroupId);
+                if (cid != null) {
+                    ClassGroup nominalClass = classGroupRepository.findById(cid).orElse(null);
+                    user.setClassGroup(nominalClass);
+                }
             }
         }
 
@@ -131,6 +172,56 @@ public class UserService {
         return userRepository.save(user);
     }
 
+    private LocalDate parseDob(String dobStr) {
+        if (dobStr == null || dobStr.isBlank()) return null;
+        String trimmed = dobStr.trim();
+        try {
+            if (trimmed.contains("-")) {
+                return LocalDate.parse(trimmed);
+            }
+            if (trimmed.contains("/")) {
+                String[] parts = trimmed.split("/");
+                if (parts.length == 3) {
+                    int day = Integer.parseInt(parts[0]);
+                    int month = Integer.parseInt(parts[1]);
+                    int year = Integer.parseInt(parts[2]);
+                    return LocalDate.of(year, month, day);
+                }
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> checkStudentsExistence(List<StudentImportDto> dtos) {
+        List<StudentImportDto> existing = new ArrayList<>();
+        List<StudentImportDto> nonExistent = new ArrayList<>();
+
+        for (StudentImportDto dto : dtos) {
+            boolean exists = false;
+            if (dto.getEmail() != null && !dto.getEmail().isBlank()) {
+                exists = userRepository.existsByEmail(dto.getEmail().trim());
+            }
+            if (!exists && dto.getStudentId() != null && !dto.getStudentId().isBlank()) {
+                String sid = dto.getStudentId().trim();
+                Long lid = parseLong(sid);
+                exists = userRepository.existsByStudentCode(sid) || (lid != null && userRepository.existsById(lid));
+            }
+
+            if (exists) {
+                existing.add(dto);
+            } else {
+                nonExistent.add(dto);
+            }
+        }
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("total", dtos.size());
+        result.put("existing", existing);
+        result.put("nonExistent", nonExistent);
+        return result;
+    }
+
     @Transactional
     public Map<String, Object> importStudents(List<StudentImportDto> dtos) {
         int importedCount = 0;
@@ -139,17 +230,47 @@ public class UserService {
         for (StudentImportDto dto : dtos) {
             if (dto.getEmail() == null || dto.getEmail().isBlank()) continue;
 
-            User student = userRepository.findByEmail(dto.getEmail()).orElse(null);
+            LocalDate parsedDob = parseDob(dto.getDob());
+            User student = userRepository.findByEmail(dto.getEmail().trim()).orElse(null);
+            if (student == null && dto.getStudentId() != null && !dto.getStudentId().isBlank()) {
+                String sid = dto.getStudentId().trim();
+                Long lid = parseLong(sid);
+                student = userRepository.findByStudentCode(sid)
+                        .orElseGet(() -> lid != null ? userRepository.findById(lid).orElse(null) : null);
+            }
+
             if (student == null) {
                 student = new User(
                         dto.getName() != null && !dto.getName().isBlank() ? dto.getName() : dto.getEmail(),
-                        dto.getEmail(),
-                        passwordEncoder.encode("student123"),
+                        dto.getEmail().trim(),
+                        passwordEncoder.encode("1111"),
                         Role.STUDENT,
                         dto.getGender() != null ? dto.getGender() : "Nam"
                 );
+                if (dto.getStudentId() != null && !dto.getStudentId().isBlank()) {
+                    student.setStudentCode(dto.getStudentId().trim());
+                }
+                student.setPhone(dto.getPhone());
+                student.setDob(parsedDob);
+                student.setStatus(true);
                 student = userRepository.save(student);
                 importedCount++;
+            } else {
+                if (dto.getStudentId() != null && !dto.getStudentId().isBlank()) {
+                    student.setStudentCode(dto.getStudentId().trim());
+                }
+                if (dto.getName() != null && !dto.getName().isBlank()) {
+                    student.setName(dto.getName());
+                }
+                if (dto.getGender() != null && !dto.getGender().isBlank()) {
+                    student.setGender(dto.getGender());
+                }
+                if (dto.getPhone() != null && !dto.getPhone().isBlank()) {
+                    student.setPhone(dto.getPhone());
+                }
+                if (parsedDob != null) {
+                    student.setDob(parsedDob);
+                }
             }
 
             // Gán lớp danh nghĩa cho sinh viên nếu có trong file
@@ -168,14 +289,20 @@ public class UserService {
         response.put("importedCount", importedCount);
         response.put("enrolledCount", enrolledCount);
         response.put("totalProcessed", dtos.size());
-        response.put("message", "Đã nhập thành công " + importedCount + " sinh viên mới và đồng bộ lớp danh nghĩa.");
+        response.put("message", "Đã nhập thành công " + importedCount + " sinh viên mới vào hệ thống với mật khẩu mặc định 1111.");
         return response;
     }
 
     @Transactional
     public Map<String, Object> importStudentsToClass(String courseId, List<StudentImportDto> dtos) {
-        Course course = courseRepository.findById(courseId)
-                .orElseThrow(() -> new ResourceNotFoundException("Course section not found: " + courseId));
+        Long cid = parseLong(courseId);
+        Course course = (cid != null) ? courseRepository.findById(cid)
+                .orElseThrow(() -> new ResourceNotFoundException("Course section not found: " + courseId))
+                : null;
+
+        if (course == null) {
+            throw new ResourceNotFoundException("Course section not found: " + courseId);
+        }
 
         if (!course.calculateIsActive()) {
             throw new IllegalArgumentException("Học phần này đã kết thúc, không thể thêm sinh viên vào lớp!");
@@ -187,15 +314,30 @@ public class UserService {
         for (StudentImportDto dto : dtos) {
             if (dto.getEmail() == null || dto.getEmail().isBlank()) continue;
 
-            User student = userRepository.findByEmail(dto.getEmail()).orElse(null);
+            LocalDate parsedDob = parseDob(dto.getDob());
+            User student = userRepository.findByEmail(dto.getEmail().trim()).orElse(null);
+            if (student == null && dto.getStudentId() != null && !dto.getStudentId().isBlank()) {
+                String sid = dto.getStudentId().trim();
+                Long lid = parseLong(sid);
+                student = userRepository.findByStudentCode(sid)
+                        .orElseGet(() -> lid != null ? userRepository.findById(lid).orElse(null) : null);
+            }
+
             if (student == null) {
                 student = new User(
                         dto.getName() != null && !dto.getName().isBlank() ? dto.getName() : dto.getEmail(),
-                        dto.getEmail(),
-                        passwordEncoder.encode("student123"),
+                        dto.getEmail().trim(),
+                        passwordEncoder.encode("1111"),
                         Role.STUDENT,
                         dto.getGender() != null ? dto.getGender() : "Nam"
                 );
+                if (dto.getStudentId() != null && !dto.getStudentId().isBlank()) {
+                    student.setStudentCode(dto.getStudentId().trim());
+                }
+                student.setPhone(dto.getPhone());
+                student.setDob(parsedDob);
+                student.setStatus(true);
+
                 if (dto.getClassGroupName() != null && !dto.getClassGroupName().isBlank()) {
                     String groupName = dto.getClassGroupName().trim();
                     ClassGroup nominalClass = classGroupRepository.findByName(groupName).orElseGet(() ->
@@ -204,6 +346,29 @@ public class UserService {
                 }
                 student = userRepository.save(student);
                 importedCount++;
+            } else {
+                if (dto.getStudentId() != null && !dto.getStudentId().isBlank()) {
+                    student.setStudentCode(dto.getStudentId().trim());
+                }
+                if (dto.getName() != null && !dto.getName().isBlank()) {
+                    student.setName(dto.getName());
+                }
+                if (dto.getGender() != null && !dto.getGender().isBlank()) {
+                    student.setGender(dto.getGender());
+                }
+                if (dto.getPhone() != null && !dto.getPhone().isBlank()) {
+                    student.setPhone(dto.getPhone());
+                }
+                if (parsedDob != null) {
+                    student.setDob(parsedDob);
+                }
+                if (dto.getClassGroupName() != null && !dto.getClassGroupName().isBlank()) {
+                    String groupName = dto.getClassGroupName().trim();
+                    ClassGroup nominalClass = classGroupRepository.findByName(groupName).orElseGet(() ->
+                            classGroupRepository.save(new ClassGroup(groupName)));
+                    student.setClassGroup(nominalClass);
+                }
+                userRepository.save(student);
             }
 
             if (!studentEnrollmentRepository.existsByCourseIdAndStudentId(course.getId(), student.getId())) {
@@ -223,12 +388,12 @@ public class UserService {
     }
 
     @Transactional
-    public Course createCourseSection(String subjectId, String name, Long semesterId, String lecturerId, Integer totalSessions) {
+    public Course createCourseSection(Long subjectId, String name, Long semesterId, Long lecturerId, Integer totalSessions) {
         return createCourseSection(subjectId, name, null, semesterId, lecturerId, totalSessions);
     }
 
     @Transactional
-    public Course createCourseSection(String subjectId, String name, String code, Long semesterId, String lecturerId, Integer totalSessions) {
+    public Course createCourseSection(Long subjectId, String name, String code, Long semesterId, Long lecturerId, Integer totalSessions) {
         Subject subject = subjectRepository.findById(subjectId)
                 .orElseThrow(() -> new ResourceNotFoundException("Subject not found: " + subjectId));
 
@@ -242,7 +407,7 @@ public class UserService {
             throw new IllegalArgumentException("Trong cùng học kỳ và môn học, tên lớp học phần không được trùng nhau!");
         }
 
-        User lecturer = (lecturerId != null && !lecturerId.isBlank())
+        User lecturer = lecturerId != null
                 ? userRepository.findById(lecturerId).orElse(null)
                 : userRepository.findByRole(Role.LECTURER).stream().findFirst().orElse(null);
 
@@ -262,15 +427,20 @@ public class UserService {
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getStudentsInClassGroup(String courseId) {
-        List<StudentEnrollment> enrollments = studentEnrollmentRepository.findByCourseId(courseId);
-        long totalSessions = classSessionRepository.findByCourseIdOrderByStartedAtDesc(courseId).size();
+        Long cid = parseLong(courseId);
+        if (cid == null) return Collections.emptyList();
+
+        List<StudentEnrollment> enrollments = studentEnrollmentRepository.findByCourseId(cid);
+        long totalSessions = classSessionRepository.findByCourseIdOrderByStartedAtDesc(cid).size();
 
         return enrollments.stream().map(e -> {
             User s = e.getStudent();
-            long attendedCount = attendanceRecordRepository.countVerifiedByStudentIdAndClassGroupId(s.getId(), courseId);
+            long attendedCount = attendanceRecordRepository.countVerifiedByStudentIdAndClassGroupId(s.getId(), cid);
             Map<String, Object> map = new HashMap<>();
             map.put("id", s.getId());
-            map.put("studentId", s.getId());
+            map.put("studentId", s.getStudentCode());
+            map.put("studentCode", s.getStudentCode());
+            map.put("userId", s.getId());
             map.put("name", s.getName());
             map.put("email", s.getEmail());
             map.put("gender", s.getGender() != null ? s.getGender() : "Nam");
@@ -291,13 +461,13 @@ public class UserService {
 
     @Transactional
     public Map<String, Object> updateStudentInClassGroup(String courseId, String studentId, String name, String email, String gender, Boolean examBanned, String classGroupId, boolean isAdmin) {
-        Course course = courseRepository.findById(courseId).orElse(null);
+        Long cid = parseLong(courseId);
+        Course course = cid != null ? courseRepository.findById(cid).orElse(null) : null;
         if (course != null && !course.calculateIsActive() && !isAdmin) {
             throw new org.springframework.security.access.AccessDeniedException("Học kỳ của lớp học phần này đã kết thúc, giảng viên không được phép thay đổi trạng thái cấm thi hay chỉnh sửa thông tin!");
         }
 
-        User student = userRepository.findById(studentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + studentId));
+        User student = getUserById(studentId);
 
         if (name != null && !name.isBlank()) {
             student.setName(name);
@@ -315,67 +485,82 @@ public class UserService {
             if (classGroupId.isBlank()) {
                 student.setClassGroup(null);
             } else {
-                ClassGroup nominalClass = classGroupRepository.findById(classGroupId).orElse(null);
+                Long nomId = parseLong(classGroupId);
+                ClassGroup nominalClass = nomId != null ? classGroupRepository.findById(nomId).orElse(null) : null;
                 student.setClassGroup(nominalClass);
             }
         }
         userRepository.save(student);
 
-        StudentEnrollment enrollment = studentEnrollmentRepository
-                .findByCourseIdAndStudentId(courseId, studentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Student is not enrolled in course: " + courseId));
+        if (cid != null) {
+            StudentEnrollment enrollment = studentEnrollmentRepository
+                    .findByCourseIdAndStudentId(cid, student.getId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Student is not enrolled in course: " + courseId));
 
-        if (examBanned != null) {
-            enrollment.setExamBanned(examBanned);
-            studentEnrollmentRepository.save(enrollment);
+            if (examBanned != null) {
+                enrollment.setExamBanned(examBanned);
+                studentEnrollmentRepository.save(enrollment);
+            }
         }
 
         Map<String, Object> result = new HashMap<>();
         result.put("id", student.getId());
-        result.put("studentId", student.getId());
+        result.put("studentId", student.getStudentCode());
+        result.put("studentCode", student.getStudentCode());
         result.put("name", student.getName());
         result.put("email", student.getEmail());
         result.put("gender", student.getGender());
         result.put("classGroupName", student.getClassGroup() != null ? student.getClassGroup().getName() : "");
         result.put("classGroupId", student.getClassGroup() != null ? student.getClassGroup().getId() : null);
-        result.put("examBanned", enrollment.getExamBanned());
+        result.put("examBanned", examBanned != null ? examBanned : false);
         result.put("message", "Cập nhật thông tin sinh viên thành công!");
         return result;
     }
 
     @Transactional
     public void removeStudentFromClassGroup(String courseId, String studentId) {
-        Course course = courseRepository.findById(courseId).orElse(null);
+        Long cid = parseLong(courseId);
+        Course course = cid != null ? courseRepository.findById(cid).orElse(null) : null;
         if (course != null && !course.calculateIsActive()) {
             throw new IllegalArgumentException("Học phần này đã kết thúc, không thể xóa sinh viên!");
         }
 
-        if (!studentEnrollmentRepository.existsByCourseIdAndStudentId(courseId, studentId)) {
+        User student = getUserById(studentId);
+
+        if (cid == null || !studentEnrollmentRepository.existsByCourseIdAndStudentId(cid, student.getId())) {
             throw new ResourceNotFoundException("Student not found in this course!");
         }
-        studentEnrollmentRepository.deleteByCourseIdAndStudentId(courseId, studentId);
+        studentEnrollmentRepository.deleteByCourseIdAndStudentId(cid, student.getId());
     }
 
     @Transactional
     public User updateUserProfile(String userId, String name, String gender, String phone, java.time.LocalDate dob, String classGroupId) {
+        return updateUserProfile(userId, name, gender, phone, dob, false, classGroupId);
+    }
+
+    @Transactional
+    public User updateUserProfile(String userId, String name, String gender, String phone, java.time.LocalDate dob, boolean clearDob, String classGroupId) {
         User user = getUserById(userId);
         if (name != null && !name.isBlank()) {
-            user.setName(name);
+            user.setName(name.trim());
         }
         if (gender != null && !gender.isBlank()) {
-            user.setGender(gender);
+            user.setGender(gender.trim());
         }
         if (phone != null) {
-            user.setPhone(phone);
+            user.setPhone(phone.isBlank() ? null : phone.trim());
         }
         if (dob != null) {
             user.setDob(dob);
+        } else if (clearDob) {
+            user.setDob(null);
         }
         if (classGroupId != null) {
             if (classGroupId.isBlank()) {
                 user.setClassGroup(null);
             } else {
-                ClassGroup nominalClass = classGroupRepository.findById(classGroupId).orElse(null);
+                Long cid = parseLong(classGroupId);
+                ClassGroup nominalClass = cid != null ? classGroupRepository.findById(cid).orElse(null) : null;
                 user.setClassGroup(nominalClass);
             }
         }

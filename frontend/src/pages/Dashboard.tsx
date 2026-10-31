@@ -6,7 +6,7 @@ import { sessionService, SessionResponse } from '../services/sessionService';
 import { attendanceService, AttendanceResponse } from '../services/attendanceService';
 import { classService, ClassGroupDto, StudentDto, SemesterDto, CourseDto, DepartmentDto, SubjectDto } from '../services/classService';
 import { scoreService, ScoreConfig, StudentScoreSummary, ClassScoreStatistics } from '../services/scoreService';
-import { downloadStudentTemplate, parseStudentCSV, generateMock48Students } from '../utils/fileUtils';
+import { downloadStudentTemplate, parseStudentCSV } from '../utils/fileUtils';
 
 export default function Dashboard() {
   const { user } = useAuth();
@@ -18,6 +18,7 @@ export default function Dashboard() {
 function AdminDashboard() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const isAdmin = user?.role === 'ADMIN';
 
   // Primary Data States
   const [classGroups, setClassGroups] = useState<ClassGroupDto[]>([]);
@@ -82,25 +83,43 @@ function AdminDashboard() {
       setClassGroups(groups);
       setSemestersList(semsData);
 
-      // Extract & sort unique semesters (combining API semesters and groups semesters)
+      // Extract & sort unique semesters
       const groupSemesters = groups.map((cg) => cg.semester).filter((s): s is string => !!s);
-      const apiSemesters = semsData.map((s) => s.name);
-      const extractedSemesters = Array.from(new Set([...apiSemesters, ...groupSemesters]));
+      let extractedSemesters: string[];
+      if (isAdmin) {
+        const apiSemesters = semsData.map((s) => s.name);
+        extractedSemesters = Array.from(new Set([...apiSemesters, ...groupSemesters]));
+      } else {
+        // Giảng viên: chỉ load học kì mà bản thân có dữ liệu học phần
+        extractedSemesters = Array.from(new Set(groupSemesters));
+      }
 
-      if (extractedSemesters.length === 0) {
-        extractedSemesters.push('HK2 (2025-2026)');
+      // Sort semesters chronologically by start date
+      extractedSemesters.sort((a, b) => {
+        const semA = semsData.find((s) => s.name === a);
+        const semB = semsData.find((s) => s.name === b);
+        if (semA?.startDate && semB?.startDate) {
+          return semA.startDate.localeCompare(semB.startDate);
+        }
+        return a.localeCompare(b);
+      });
+
+      if (extractedSemesters.length === 0 && semsData.length > 0 && isAdmin) {
+        extractedSemesters = semsData.map((s) => s.name);
       }
 
       setSemesters(extractedSemesters);
 
-      // Default to current semester if found, else extractedSemesters[0]
+      // Default to current semester if found in extractedSemesters, else latest or first
       const currentSem = semsData.find((s) => s.isCurrent);
-      const defaultSemester = currentSem ? currentSem.name : extractedSemesters[0];
+      const defaultSemester = (currentSem && extractedSemesters.includes(currentSem.name))
+        ? currentSem.name
+        : (extractedSemesters[extractedSemesters.length - 1] || extractedSemesters[0] || '');
       setSelectedSemester(defaultSemester);
 
       // Preselect the first class in that current semester
       const defaultGroup = groups.find(
-        (cg) => (cg.semester || 'HK2 (2025-2026)') === defaultSemester
+        (cg) => (cg.semester || '') === defaultSemester
       );
       if (defaultGroup) {
         setSelectedClassId(defaultGroup.id);
@@ -132,7 +151,7 @@ function AdminDashboard() {
       scoreService.getClassStatistics(selectedClassId).catch(() => null),
     ])
       .then(([studentsData, sessionsData, configData, statsData]) => {
-        const studentsList = studentsData && studentsData.length > 0 ? studentsData : generateMock48Students();
+        const studentsList = studentsData || [];
         const formattedSessions = (sessionsData || []).map((s) => sessionService.checkAndUpdateStatus(s));
         setSelectedClassStudents(studentsList);
         setSelectedClassSessions(formattedSessions);
@@ -150,9 +169,10 @@ function AdminDashboard() {
       setSelectedClassSessions((prev) => {
         let hasChanges = false;
         const updated = prev.map((s) => {
-          if (s.status === 'ACTIVE' && sessionService.isExpired(s)) {
+          if ((s.status === 'ACTIVE' || s.status === 'REOPENED') && sessionService.isExpired(s)) {
             hasChanges = true;
-            return { ...s, status: 'EXPIRED' as const, endedAt: s.qrExpiresAt };
+            const newStatus = s.status === 'REOPENED' ? ('CLOSED' as const) : ('EXPIRED' as const);
+            return { ...s, status: newStatus, endedAt: s.qrExpiresAt };
           }
           return s;
         });
@@ -424,8 +444,6 @@ function AdminDashboard() {
   });
   const riskCount = atRiskStudents.length;
 
-  const isAdmin = user?.role === 'ADMIN';
-
   return (
     <div className="page-container animate-fade-in space-y-6">
       {/* Header Banner */}
@@ -507,9 +525,11 @@ function AdminDashboard() {
                 {semesters.map((sem) => {
                   const semInfo = semestersList.find((s) => s.name === sem);
                   const isCurrent = semInfo?.isCurrent;
+                  const todayStr = new Date().toISOString().split('T')[0];
+                  const isFuture = !!(semInfo?.startDate && semInfo.startDate > todayStr);
                   return (
                     <option key={sem} value={sem}>
-                      📅 {sem} {isCurrent ? ' (Học kỳ hiện tại)' : ''}
+                      📅 {sem} {isCurrent ? ' [Hiện tại]' : isFuture ? ' (Chưa diễn ra)' : ''}
                     </option>
                   );
                 })}
@@ -576,19 +596,36 @@ function AdminDashboard() {
                       }`}>
                         {cg.courseCode}
                       </span>
-                      {cg.isActive === false ? (
-                        <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
-                          isSelected ? 'bg-amber-400 text-slate-900' : 'bg-amber-100 text-amber-800 border border-amber-300'
-                        }`}>
-                          Hết hạn
-                        </span>
-                      ) : (
-                        <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
-                          isSelected ? 'bg-emerald-400 text-slate-900' : 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                        }`}>
-                          Đang mở
-                        </span>
-                      )}
+                      {(() => {
+                        const semInfo = semestersList.find(s => s.name === cg.semester);
+                        const todayStr = new Date().toISOString().split('T')[0];
+                        const isFuture = !!(semInfo?.startDate && semInfo.startDate > todayStr);
+                        if (isFuture) {
+                          return (
+                            <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
+                              isSelected ? 'bg-sky-400 text-slate-900' : 'bg-sky-100 text-sky-800 border border-sky-300'
+                            }`}>
+                              Chưa diễn ra
+                            </span>
+                          );
+                        }
+                        if (cg.isActive === false) {
+                          return (
+                            <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
+                              isSelected ? 'bg-amber-400 text-slate-900' : 'bg-amber-100 text-amber-800 border border-amber-300'
+                            }`}>
+                              Hết hạn
+                            </span>
+                          );
+                        }
+                        return (
+                          <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
+                            isSelected ? 'bg-emerald-400 text-slate-900' : 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                          }`}>
+                            Đang mở
+                          </span>
+                        );
+                      })()}
                     </div>
 
                     <h3 className={`text-xs font-black leading-tight ${isSelected ? 'text-white' : 'text-[#022448]'}`}>
@@ -692,20 +729,43 @@ function AdminDashboard() {
             </div>
           ) : (
             <>
-              {/* Expired Class Read-Only Notice */}
-              {selectedClassGroup.isActive === false && (
-                <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 text-xs flex items-center gap-3 shadow-sm">
-                  <div className="w-8 h-8 rounded-xl bg-amber-100 flex items-center justify-center flex-shrink-0 text-amber-600 font-bold">
-                    ⚠️
-                  </div>
-                  <div>
-                    <p className="font-extrabold text-amber-900 text-sm">Học phần đã kết thúc (Học kỳ đã qua thời gian đào tạo)</p>
-                    <p className="text-amber-800 font-medium mt-0.5">
-                      Lớp học phần này đang ở chế độ <strong>Chỉ Xem (Read-only)</strong>. Bạn chỉ có thể tra cứu danh sách sinh viên, điểm số và phiên đã học; không thể tạo thêm phiên điểm danh mới hay chỉnh sửa danh sách lớp.
-                    </p>
-                  </div>
-                </div>
-              )}
+              {/* Future or Expired Class Notice */}
+              {(() => {
+                const semInfo = semestersList.find(s => s.name === selectedClassGroup.semester);
+                const todayStr = new Date().toISOString().split('T')[0];
+                const isFuture = !!(semInfo?.startDate && semInfo.startDate > todayStr);
+                if (isFuture) {
+                  return (
+                    <div className="p-4 rounded-2xl bg-sky-50 border border-sky-300 text-sky-900 text-xs flex items-center gap-3 shadow-sm">
+                      <div className="w-8 h-8 rounded-xl bg-sky-100 flex items-center justify-center flex-shrink-0 text-sky-600 font-bold">
+                        📅
+                      </div>
+                      <div>
+                        <p className="font-extrabold text-sky-900 text-sm">Học phần thuộc học kỳ chưa diễn ra</p>
+                        <p className="text-sky-800 font-medium mt-0.5">
+                          Học kỳ này dự kiến bắt đầu từ ngày <strong>{semInfo?.startDate}</strong>. Quản trị viên và giảng viên có thể xem, chuẩn bị danh sách sinh viên trước ngày bắt đầu.
+                        </p>
+                      </div>
+                    </div>
+                  );
+                }
+                if (selectedClassGroup.isActive === false) {
+                  return (
+                    <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 text-xs flex items-center gap-3 shadow-sm">
+                      <div className="w-8 h-8 rounded-xl bg-amber-100 flex items-center justify-center flex-shrink-0 text-amber-600 font-bold">
+                        ⚠️
+                      </div>
+                      <div>
+                        <p className="font-extrabold text-amber-900 text-sm">Học phần đã kết thúc (Học kỳ đã qua thời gian đào tạo)</p>
+                        <p className="text-amber-800 font-medium mt-0.5">
+                          Lớp học phần này đang ở chế độ <strong>Chỉ Xem (Read-only)</strong>. Bạn chỉ có thể tra cứu danh sách sinh viên, điểm số và phiên đã học; không thể tạo thêm phiên điểm danh mới hay chỉnh sửa danh sách lớp.
+                        </p>
+                      </div>
+                    </div>
+                  );
+                }
+                return null;
+              })()}
 
               {/* Selected Class Header Info */}
               <div className="bg-[#f0f4fc] p-4 rounded-2xl border border-iuh-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -899,8 +959,16 @@ function AdminDashboard() {
                               })}
                             </td>
                             <td className="p-3 text-center">
-                              <span className={session.status === 'ACTIVE' ? 'badge-active' : 'badge-closed'}>
-                                {session.status === 'ACTIVE' ? '🟢 Đang mở (LIVE)' : session.status === 'EXPIRED' ? 'Hết hạn QR' : 'Đã đóng'}
+                              <span className={
+                                session.status === 'ACTIVE'
+                                  ? 'badge-active'
+                                  : session.status === 'REOPENED'
+                                  ? 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300'
+                                  : session.status === 'EXPIRED'
+                                  ? 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-300'
+                                  : 'badge-closed'
+                              }>
+                                {session.status === 'ACTIVE' ? '🟢 Đang mở (LIVE)' : session.status === 'REOPENED' ? '🟡 Mở lại (Muộn)' : session.status === 'EXPIRED' ? 'Hết hạn QR' : 'Đã đóng'}
                               </span>
                             </td>
                             <td className="p-3 text-center font-bold">
@@ -1120,7 +1188,7 @@ function AdminDashboard() {
                       const isFuture = sem.startDate && sem.startDate > new Date().toISOString().split('T')[0];
                       return (
                         <option key={sem.id} value={sem.id}>
-                          📅 {sem.name} {sem.startDate ? `(Từ ${sem.startDate})` : ''} {sem.isCurrent ? ' [Học kỳ hiện tại]' : isFuture ? '✨ [Học kỳ tương lai]' : ''}
+                          📅 {sem.name} {sem.startDate ? `(Từ ${sem.startDate})` : ''} {sem.isCurrent ? ' [Hiện tại]' : isFuture ? ' (Chưa diễn ra)' : ''}
                         </option>
                       );
                     })}
@@ -1352,6 +1420,9 @@ function StudentDashboard() {
   const [selectedClassId, setSelectedClassId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [classSearchQuery, setClassSearchQuery] = useState('');
+  const [semesters, setSemesters] = useState<string[]>([]);
+  const [semestersList, setSemestersList] = useState<SemesterDto[]>([]);
+  const [selectedSemester, setSelectedSemester] = useState<string>('');
 
   useEffect(() => {
     loadStudentDashboardData();
@@ -1373,18 +1444,47 @@ function StudentDashboard() {
   const loadStudentDashboardData = async (isBackground = false) => {
     if (!isBackground) setLoading(true);
     try {
-      // 1. Fetch student's enrolled classes & all attendance history
-      const [enrolledClasses, myAttendanceRecords] = await Promise.all([
+      // 1. Fetch student's enrolled classes, attendance history, and semesters (only past and current)
+      const [enrolledClasses, myAttendanceRecords, semsData] = await Promise.all([
         classService.getClassGroups(),
         attendanceService.getMyAttendance().catch(() => []),
+        classService.getSemesters().catch(() => []),
       ]);
+
+      const today = new Date().toISOString().split('T')[0];
+      const validSemsData = semsData.filter((s) => !s.startDate || s.startDate <= today);
+      setSemestersList(validSemsData);
+
+      // Sinh viên: chỉ load học kì mà bản thân có dữ liệu học phần
+      const groupSemesters = enrolledClasses
+        .map((cg) => cg.semester)
+        .filter((s): s is string => !!s);
+      const extractedSemesters = Array.from(new Set(groupSemesters));
+
+      // Sort semesters chronologically by start date
+      extractedSemesters.sort((a, b) => {
+        const semA = validSemsData.find((s) => s.name === a);
+        const semB = validSemsData.find((s) => s.name === b);
+        if (semA?.startDate && semB?.startDate) {
+          return semA.startDate.localeCompare(semB.startDate);
+        }
+        return a.localeCompare(b);
+      });
+
+      setSemesters(extractedSemesters);
+
+      const currentSem = validSemsData.find((s) => s.isCurrent);
+      const defaultSemester = (currentSem && extractedSemesters.includes(currentSem.name))
+        ? currentSem.name
+        : (extractedSemesters[extractedSemesters.length - 1] || extractedSemesters[0] || '');
+      setSelectedSemester((prev) => (prev && extractedSemesters.includes(prev)) ? prev : defaultSemester);
 
       const details: StudentClassDetail[] = [];
 
       // 2. Fetch details for each enrolled class
       for (const cg of enrolledClasses) {
         let sessions: SessionResponse[] = [];
-        let scoreConfig: ScoreConfig = { classGroupId: cg.id, enabled: false, defaultScore: 10, absentExcusedPenalty: 2, absentUnexcusedPenalty: 5, bonusScore: 0 };
+        let scoreConfig: ScoreConfig = { classGroupId: cg.id, enabled: false, defaultScore: 10, absentPenalty: 1, latePenalty: 0.5 };
         let scoreSummary: StudentScoreSummary | undefined = undefined;
 
         try {
@@ -1406,10 +1506,10 @@ function StudentDashboard() {
         const courseTotalSessions = cg.totalSessions || 15;
         const totalSessions = sessions.length;
         // Count attended sessions (verified records for this class sessions)
-        const sessionIds = new Set(sessions.map((s) => s.id));
-        const classRecords = myAttendanceRecords.filter((r) => sessionIds.has(r.sessionId));
+        const sessionIds = new Set(sessions.map((s) => String(s.id)));
+        const classRecords = myAttendanceRecords.filter((r) => sessionIds.has(String(r.sessionId)));
 
-        const attendedCount = classRecords.filter((r) => r.verificationStatus === 'VERIFIED').length;
+        const attendedCount = classRecords.filter((r) => r.verificationStatus === 'VERIFIED' || r.verificationStatus === 'LATE' || r.verificationStatus === 'EXCUSED').length;
         const attendancePercent = totalSessions > 0 ? Math.round((attendedCount / totalSessions) * 100) : 100;
         const missedCount = totalSessions - attendedCount;
         // Tính điều kiện cấm thi: số buổi vắng / tổng số buổi học của môn học * 100
@@ -1439,12 +1539,29 @@ function StudentDashboard() {
 
       setClassDetails(details);
       if (details.length > 0) {
-        setSelectedClassId(prev => prev || details[0].classGroup.id);
+        setSelectedClassId((prev) => {
+          if (prev && details.some((d) => d.classGroup.id === prev)) return prev;
+          const targetSem = selectedSemester || defaultSemester;
+          const matchSemClass = details.find((d) => (d.classGroup.semester || '') === targetSem);
+          return matchSemClass ? matchSemClass.classGroup.id : details[0].classGroup.id;
+        });
       }
     } catch (err) {
       console.error('Lỗi khi tải dữ liệu tổng quan sinh viên:', err);
     } finally {
       if (!isBackground) setLoading(false);
+    }
+  };
+
+  const handleSemesterChange = (newSem: string) => {
+    setSelectedSemester(newSem);
+    const classesInNewSem = classDetails.filter(
+      (d) => !newSem || newSem === 'Tất cả' || (d.classGroup.semester || '') === newSem
+    );
+    if (classesInNewSem.length > 0) {
+      setSelectedClassId(classesInNewSem[0].classGroup.id);
+    } else {
+      setSelectedClassId(null);
     }
   };
 
@@ -1474,14 +1591,22 @@ function StudentDashboard() {
     );
   }
 
-  const filteredClassDetails = classDetails.filter(
-    (d) =>
+  const filteredClassDetails = classDetails.filter((d) => {
+    const matchSemester =
+      !selectedSemester ||
+      selectedSemester === 'Tất cả' ||
+      (d.classGroup.semester || '') === selectedSemester;
+    const matchSearch =
       d.classGroup.name.toLowerCase().includes(classSearchQuery.toLowerCase()) ||
       d.classGroup.courseCode.toLowerCase().includes(classSearchQuery.toLowerCase()) ||
-      d.classGroup.courseName.toLowerCase().includes(classSearchQuery.toLowerCase())
-  );
+      d.classGroup.courseName.toLowerCase().includes(classSearchQuery.toLowerCase());
+    return matchSemester && matchSearch;
+  });
 
-  const selectedClass = classDetails.find((d) => d.classGroup.id === selectedClassId);
+  const selectedClass =
+    filteredClassDetails.find((d) => d.classGroup.id === selectedClassId) ||
+    filteredClassDetails[0] ||
+    classDetails.find((d) => d.classGroup.id === selectedClassId);
 
   return (
     <div className="page-container animate-fade-in space-y-6">
@@ -1572,8 +1697,42 @@ function StudentDashboard() {
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-          {/* COLUMN 1: Class List Sidebar with Search Bar & Exam Ban Risk Badges */}
-          <div className="space-y-3">
+          {/* COLUMN 1: Semester Selector & Class List Sidebar with Search Bar & Exam Ban Risk Badges */}
+          <div className="space-y-4">
+            {/* Semester Selector */}
+            <div className="bg-white p-4 rounded-2xl shadow-sm border border-iuh-200 space-y-2">
+              <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block">
+                Chọn Học Kỳ
+              </label>
+              <div className="relative">
+                <select
+                  value={selectedSemester}
+                  onChange={(e) => handleSemesterChange(e.target.value)}
+                  className="w-full text-xs font-black text-[#022448] bg-[#f0f4fc] border border-iuh-200 rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#0055c9] cursor-pointer appearance-none pr-8"
+                >
+                  <option value="Tất cả">📅 Tất cả học kỳ</option>
+                  {semesters.map((sem) => {
+                    const semInfo = semestersList.find((s) => s.name === sem);
+                    const isCurrent = semInfo?.isCurrent;
+                    return (
+                      <option key={sem} value={sem}>
+                        📅 {sem} {isCurrent ? ' [Hiện tại]' : ''}
+                      </option>
+                    );
+                  })}
+                </select>
+                <svg
+                  className="w-4 h-4 text-[#0055c9] absolute right-2.5 top-3 pointer-events-none"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                </svg>
+              </div>
+            </div>
+
+            {/* Class List & Search */}
             <div className="space-y-2">
               <h2 className="text-xs font-bold text-slate-400 uppercase tracking-wider px-1">
                 Danh sách lớp học phần ({filteredClassDetails.length})
@@ -1586,7 +1745,7 @@ function StudentDashboard() {
                   placeholder="Tìm mã HP, tên môn..."
                   value={classSearchQuery}
                   onChange={(e) => setClassSearchQuery(e.target.value)}
-                  className="w-full text-xs font-medium pl-8 pr-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#0055c9] bg-white"
+                  className="w-full text-xs font-medium pl-8 pr-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#0055c9] bg-white shadow-sm"
                 />
                 <svg className="w-4 h-4 text-slate-400 absolute left-2.5 top-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
@@ -1594,9 +1753,9 @@ function StudentDashboard() {
               </div>
             </div>
 
-            <div className="bg-white rounded-2xl shadow-sm border border-iuh-200 p-2 space-y-2">
+            <div className="bg-white rounded-2xl shadow-sm border border-iuh-200 p-2 space-y-2 max-h-[520px] overflow-y-auto">
               {filteredClassDetails.length === 0 ? (
-                <div className="p-4 text-center text-xs text-slate-400">Không tìm thấy lớp nào phù hợp.</div>
+                <div className="p-4 text-center text-xs text-slate-400">Không tìm thấy lớp nào trong học kỳ này.</div>
               ) : (
                 filteredClassDetails.map((detail) => {
                   const isSelected = detail.classGroup.id === selectedClassId;
@@ -1810,16 +1969,18 @@ function StudentDashboard() {
                           </tr>
                         ) : (
                           selectedClass.sessions.map((session, idx) => {
-                            const record = selectedClass.myRecords.find((r) => r.sessionId === session.id);
+                            const record = selectedClass.myRecords.find((r) => String(r.sessionId) === String(session.id));
                             
                             // Find score item for this session if scoring is enabled
                             const scoreItem = selectedClass.scoreConfig.enabled && selectedClass.scoreSummary
-                              ? selectedClass.scoreSummary.sessionScores.find((ss) => ss.sessionId === session.id)
+                              ? selectedClass.scoreSummary.sessionScores.find((ss) => String(ss.sessionId) === String(session.id))
                               : null;
 
                             const isAttended = record && record.verificationStatus === 'VERIFIED';
+                            const isLate = record && record.verificationStatus === 'LATE';
                             const isExcused = record && record.verificationStatus === 'EXCUSED';
                             const isDuplicate = record && record.verificationStatus === 'DUPLICATE';
+                            const isAbsent = !record || record.verificationStatus === 'ABSENT' || record.verificationStatus === 'REJECTED';
 
                             return (
                               <tr key={session.id} className="hover:bg-blue-50/40 transition-colors">
@@ -1842,6 +2003,11 @@ function StudentDashboard() {
                                       ✓ Có mặt đúng giờ
                                     </span>
                                   )}
+                                  {isLate && (
+                                    <span className="px-2.5 py-1 rounded-lg text-xs font-extrabold bg-amber-100 text-amber-800 border border-amber-200">
+                                      ⚠ Đi học muộn
+                                    </span>
+                                  )}
                                   {isExcused && (
                                     <span className="px-2.5 py-1 rounded-lg text-xs font-extrabold bg-blue-50 text-[#0055c9] border border-blue-200">
                                       Vắng có phép
@@ -1852,7 +2018,7 @@ function StudentDashboard() {
                                       Nghi vấn quét trùng
                                     </span>
                                   )}
-                                  {!record && (
+                                  {isAbsent && !isExcused && !isLate && (
                                     <span className="px-2.5 py-1 rounded-lg text-xs font-extrabold bg-[#ffdad6] text-[#ba1a1a] border border-[#ffb4ab]">
                                       ✕ Vắng mặt
                                     </span>

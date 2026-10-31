@@ -42,12 +42,20 @@ export default function AdminImportReviewScreen() {
   const [showValidationModal, setShowValidationModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  // Non-existent students state
+  const [nonExistentStudents, setNonExistentStudents] = useState<ParsedStudent[]>([]);
+  const [showNonExistentModal, setShowNonExistentModal] = useState(false);
+  const [isAddingToSystem, setIsAddingToSystem] = useState(false);
+
   // Manual Add Student Modal
   const [showAddModal, setShowAddModal] = useState(false);
   const [newMssv, setNewMssv] = useState('');
   const [newName, setNewName] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newGender, setNewGender] = useState('Nam');
+  const [newPhone, setNewPhone] = useState('');
+  const [newDob, setNewDob] = useState('');
+  const [newNominalClass, setNewNominalClass] = useState('DHKTPM17A');
 
   // Load class groups on mount
   useEffect(() => {
@@ -158,7 +166,7 @@ export default function AdminImportReviewScreen() {
     Toast.show({
       type: 'info',
       text1: 'Đã nạp danh sách mẫu',
-      text2: '5 sinh viên mẫu đã sẵn sàng để kiểm tra.',
+      text2: '45 sinh viên mẫu đã sẵn sàng để kiểm tra.',
     });
   };
 
@@ -192,7 +200,6 @@ export default function AdminImportReviewScreen() {
     }
 
     const email = newEmail.trim() || `${newMssv.trim().toLowerCase()}@student.iuh.edu.vn`;
-    const selectedGroup = classGroups.find((g) => g.id === selectedClassId);
 
     setStudents((prev) => [
       ...prev,
@@ -201,13 +208,18 @@ export default function AdminImportReviewScreen() {
         name: newName.trim(),
         email,
         gender: newGender,
-        classGroupName: selectedGroup?.name || '',
+        phone: newPhone.trim(),
+        dob: newDob.trim(),
+        classGroupName: newNominalClass.trim() || 'DHKTPM17A',
       },
     ]);
 
     setNewMssv('');
     setNewName('');
     setNewEmail('');
+    setNewPhone('');
+    setNewDob('');
+    setNewNominalClass('DHKTPM17A');
     setShowAddModal(false);
     setValidationResults([]);
   };
@@ -234,38 +246,114 @@ export default function AdminImportReviewScreen() {
 
     setIsValidating(true);
     try {
-      const existingRoster = await apiService.getClassGroupStudents(selectedClassId).catch(() => []);
-      const existingIds = new Set(existingRoster.map((s) => s.studentId?.toLowerCase().trim()));
-      const seenImportIds = new Set<string>();
+      // 1. Kiểm tra tồn tại trong hệ thống (bảng users)
+      const existCheck = await apiService.checkStudentsExistence(students);
+      if (existCheck.nonExistent && existCheck.nonExistent.length > 0) {
+        setNonExistentStudents(existCheck.nonExistent);
+        setShowNonExistentModal(true);
+        setIsValidating(false);
+        return;
+      }
 
-      const results: ValidatedStudent[] = students.map((s) => {
-        const normId = s.studentId?.toLowerCase().trim();
-
-        if (!normId) {
-          return { student: s, isValid: false, reason: 'Mã SV để trống' };
-        }
-        if (existingIds.has(normId)) {
-          return { student: s, isValid: false, reason: `Đã có trong lớp ${selectedClassId}` };
-        }
-        if (seenImportIds.has(normId)) {
-          return { student: s, isValid: false, reason: 'Trùng lặp trong danh sách import' };
-        }
-
-        seenImportIds.add(normId);
-        return { student: s, isValid: true, reason: 'Hợp lệ' };
-      });
-
-      setValidationResults(results);
-      setShowValidationModal(true);
+      setNonExistentStudents([]);
+      await proceedClassValidation();
     } catch {
       Toast.show({
         type: 'error',
         text1: 'Lỗi kiểm tra',
-        text2: 'Không thể kết nối máy chủ để kiểm tra danh sách lớp.',
+        text2: 'Không thể kết nối máy chủ để kiểm tra tài khoản sinh viên.',
       });
     } finally {
       setIsValidating(false);
     }
+  };
+
+  const proceedClassValidation = async () => {
+    const existingRoster = await apiService.getClassGroupStudents(selectedClassId).catch(() => []);
+    const existingIds = new Set(existingRoster.map((s) => s.studentId?.toLowerCase().trim()));
+    const seenImportIds = new Set<string>();
+
+    const results: ValidatedStudent[] = students.map((s) => {
+      const normId = s.studentId?.toLowerCase().trim();
+
+      if (!normId) {
+        return { student: s, isValid: false, reason: 'Mã SV để trống' };
+      }
+      if (existingIds.has(normId)) {
+        return { student: s, isValid: false, reason: `Đã có trong lớp ${selectedClassId}` };
+      }
+      if (seenImportIds.has(normId)) {
+        return { student: s, isValid: false, reason: 'Trùng lặp trong danh sách import' };
+      }
+
+      seenImportIds.add(normId);
+      return { student: s, isValid: true, reason: 'Hợp lệ' };
+    });
+
+    setValidationResults(results);
+    setShowValidationModal(true);
+  };
+
+  const handleAddAllNonExistentToSystem = async () => {
+    if (nonExistentStudents.length === 0) return;
+    setIsAddingToSystem(true);
+    try {
+      await apiService.registerStudentsBatch(nonExistentStudents);
+      Toast.show({
+        type: 'success',
+        text1: 'Thêm vào hệ thống thành công! 🎉',
+        text2: `Đã thêm ${nonExistentStudents.length} SV với mật khẩu mặc định 1111.`,
+      });
+      setNonExistentStudents([]);
+      setShowNonExistentModal(false);
+    } catch (err: any) {
+      Toast.show({
+        type: 'error',
+        text1: 'Lỗi thêm sinh viên',
+        text2: err?.response?.data?.message || 'Không thể đăng ký sinh viên vào hệ thống.',
+      });
+    } finally {
+      setIsAddingToSystem(false);
+    }
+  };
+
+  const handleRemoveAllNonExistentFromList = () => {
+    const nonExistentKeys = new Set(
+      nonExistentStudents
+        .flatMap((s) => [s.studentId?.toLowerCase().trim(), s.email?.toLowerCase().trim()])
+        .filter(Boolean)
+    );
+    setStudents((prev) =>
+      prev.filter((s) => {
+        const idMatch = s.studentId && nonExistentKeys.has(s.studentId.toLowerCase().trim());
+        const emailMatch = s.email && nonExistentKeys.has(s.email.toLowerCase().trim());
+        return !idMatch && !emailMatch;
+      })
+    );
+    Toast.show({
+      type: 'info',
+      text1: 'Đã xóa khỏi danh sách',
+      text2: `Đã loại bỏ ${nonExistentStudents.length} sinh viên chưa tồn tại khỏi danh sách file excel.`,
+    });
+    setNonExistentStudents([]);
+    setShowNonExistentModal(false);
+  };
+
+  const handleRemoveSingleNonExistent = (targetStudent: ParsedStudent) => {
+    setNonExistentStudents((prev) =>
+      prev.filter(
+        (s) =>
+          s.studentId !== targetStudent.studentId ||
+          s.email !== targetStudent.email
+      )
+    );
+    setStudents((prev) =>
+      prev.filter(
+        (s) =>
+          s.studentId !== targetStudent.studentId ||
+          s.email !== targetStudent.email
+      )
+    );
   };
 
   // Submit valid students into class
@@ -411,7 +499,7 @@ export default function AdminImportReviewScreen() {
                   {fileName ? fileName : 'Bấm để chọn tệp CSV từ thiết bị'}
                 </Text>
                 <Text className="text-[11px] text-figma-muted text-center mt-0.5">
-                  Các cột: STT, Mã Sinh Viên, Họ và Tên, Email, Giới Tính
+                  Các cột: STT, Mã SV, Họ Tên, Email, Giới Tính, SĐT, Ngày Sinh, Lớp Danh Nghĩa
                 </Text>
               </>
             )}
@@ -420,7 +508,7 @@ export default function AdminImportReviewScreen() {
           {/* Quick Actions */}
           <View className="flex-row space-x-2">
             <Button
-              title="Dùng dữ liệu mẫu"
+              title="Dùng dữ liệu mẫu (45 SV)"
               variant="outline"
               size="sm"
               icon={<Ionicons name="sparkles" size={14} color="#0055c9" />}
@@ -463,7 +551,7 @@ export default function AdminImportReviewScreen() {
             {students.map((student, idx) => (
               <Card key={idx} className="mb-2 p-3 flex-row items-center justify-between">
                 <View className="flex-1 mr-2">
-                  <View className="flex-row items-center">
+                  <View className="flex-row items-center flex-wrap">
                     <Text className="text-xs font-extrabold text-figma-navy mr-2">
                       {idx + 1}. {student.name}
                     </Text>
@@ -472,10 +560,20 @@ export default function AdminImportReviewScreen() {
                       variant={student.gender === 'Nữ' ? 'late' : 'info'}
                       size="sm"
                     />
+                    {student.classGroupName ? (
+                      <View className="ml-1.5 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
+                        <Text className="text-[9px] font-bold text-blue-700">🏫 {student.classGroupName}</Text>
+                      </View>
+                    ) : null}
                   </View>
                   <Text className="text-[11px] text-figma-muted mt-0.5">
                     MSSV: <Text className="font-semibold text-figma-navy">{student.studentId}</Text> • {student.email}
                   </Text>
+                  {(student.phone || student.dob) ? (
+                    <Text className="text-[10px] text-slate-500 mt-0.5">
+                      {student.phone ? `📞 ${student.phone}` : ''} {student.dob ? `• 🎂 ${student.dob}` : ''}
+                    </Text>
+                  ) : null}
                 </View>
 
                 <TouchableOpacity
@@ -506,48 +604,70 @@ export default function AdminImportReviewScreen() {
         onClose={() => setShowAddModal(false)}
         title="Thêm sinh viên thủ công"
       >
-        <Input
-          label="Mã số sinh viên (MSSV) *"
-          placeholder="VD: 20098765"
-          value={newMssv}
-          onChangeText={setNewMssv}
-          autoCapitalize="characters"
-        />
-        <Input
-          label="Họ và tên *"
-          placeholder="VD: Lê Thị Hồng Mai"
-          value={newName}
-          onChangeText={setNewName}
-        />
-        <Input
-          label="Email trường (tuỳ chọn)"
-          placeholder="VD: mai.le@student.iuh.edu.vn"
-          value={newEmail}
-          onChangeText={setNewEmail}
-          keyboardType="email-address"
-          autoCapitalize="none"
-        />
+        <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
+          <Input
+            label="Mã số sinh viên (MSSV) *"
+            placeholder="VD: SV2025001"
+            value={newMssv}
+            onChangeText={setNewMssv}
+            autoCapitalize="characters"
+          />
+          <Input
+            label="Họ và tên *"
+            placeholder="VD: Lê Thị Hồng Mai"
+            value={newName}
+            onChangeText={setNewName}
+          />
+          <Input
+            label="Email trường (tuỳ chọn)"
+            placeholder="VD: mai.le2025@student.iuh.edu.vn"
+            value={newEmail}
+            onChangeText={setNewEmail}
+            keyboardType="email-address"
+            autoCapitalize="none"
+          />
+          <Input
+            label="Số điện thoại"
+            placeholder="VD: 0903123001"
+            value={newPhone}
+            onChangeText={setNewPhone}
+            keyboardType="phone-pad"
+          />
+          <Input
+            label="Ngày sinh (YYYY-MM-DD)"
+            placeholder="VD: 2004-01-15"
+            value={newDob}
+            onChangeText={setNewDob}
+          />
+          <Input
+            label="Lớp danh nghĩa"
+            placeholder="VD: DHKTPM17A"
+            value={newNominalClass}
+            onChangeText={setNewNominalClass}
+            autoCapitalize="characters"
+          />
 
-        <Text className="text-xs font-bold text-figma-navy mb-1.5">Giới tính:</Text>
-        <View className="flex-row space-x-2 mb-4">
-          {['Nam', 'Nữ'].map((g) => (
-            <TouchableOpacity
-              key={g}
-              onPress={() => setNewGender(g)}
-              className={`flex-1 py-2.5 rounded-xl items-center border mx-1 ${
-                newGender === g ? 'bg-iuh-500 border-iuh-500' : 'bg-white border-gray-200'
-              }`}
-            >
-              <Text
-                className={`text-xs font-bold ${
-                  newGender === g ? 'text-white' : 'text-figma-subtext'
+          <Text className="text-xs font-bold text-figma-navy mb-1.5">Giới tính:</Text>
+          <View className="flex-row space-x-2 mb-4">
+            {['Nam', 'Nữ'].map((g) => (
+              <TouchableOpacity
+                key={g}
+                onPress={() => setNewGender(g)}
+                className={`flex-1 py-2.5 rounded-xl items-center border mx-1 ${
+                  newGender === g ? 'bg-iuh-500 border-iuh-500' : 'bg-white border-gray-200'
                 }`}
               >
-                {g}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+                <Text
+                  className={`text-xs font-bold ${
+                    newGender === g ? 'text-white' : 'text-figma-subtext'
+                  }`}
+                >
+                  {g}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </ScrollView>
 
         <Button
           title="Thêm vào danh sách"
@@ -555,6 +675,7 @@ export default function AdminImportReviewScreen() {
           size="lg"
           fullWidth
           onPress={handleAddManualStudent}
+          className="mt-3"
         />
       </Modal>
 
@@ -620,6 +741,76 @@ export default function AdminImportReviewScreen() {
             onPress={handleConfirmImport}
             className="mt-3"
           />
+        </View>
+      </Modal>
+
+      {/* Non-Existent Students Modal */}
+      <Modal
+        visible={showNonExistentModal}
+        onClose={() => setShowNonExistentModal(false)}
+        title="⚠️ Sinh viên chưa tồn tại trong hệ thống"
+      >
+        <View className="mb-3">
+          <View className="bg-amber-50 border border-amber-300 rounded-2xl p-3 mb-3">
+            <Text className="text-xs font-bold text-amber-900 mb-1">
+              Phát hiện {nonExistentStudents.length} sinh viên chưa có tài khoản:
+            </Text>
+            <Text className="text-[11px] text-amber-800 leading-relaxed">
+              Bạn có thể thêm tất cả vào hệ thống với role Sinh viên và mật khẩu mặc định là <Text className="font-bold font-mono">1111</Text>, hoặc loại bỏ khỏi danh sách file excel:
+            </Text>
+          </View>
+
+          <View className="flex-row space-x-2 mb-3">
+            <View className="flex-1 mr-1">
+              <Button
+                title="Thêm tất cả (Pass: 1111)"
+                variant="primary"
+                size="sm"
+                loading={isAddingToSystem}
+                fullWidth
+                onPress={handleAddAllNonExistentToSystem}
+                className="bg-emerald-600"
+              />
+            </View>
+            <View className="flex-1 ml-1">
+              <Button
+                title="Xóa khỏi danh sách"
+                variant="outline"
+                size="sm"
+                fullWidth
+                onPress={handleRemoveAllNonExistentFromList}
+                className="border-rose-400"
+              />
+            </View>
+          </View>
+
+          <ScrollView style={{ maxHeight: 250 }} showsVerticalScrollIndicator={false}>
+            {nonExistentStudents.map((st, idx) => (
+              <View
+                key={idx}
+                className="p-2.5 rounded-xl border border-amber-200 bg-white mb-2 flex-row items-center justify-between shadow-sm"
+              >
+                <View className="flex-1 mr-2">
+                  <Text className="text-xs font-bold text-figma-navy">
+                    {st.name} <Text className="text-[10px] text-iuh-600 font-mono">({st.studentId})</Text>
+                  </Text>
+                  <Text className="text-[10px] text-figma-subtext font-mono">
+                    {st.email}
+                  </Text>
+                  <Text className="text-[10px] text-slate-500">
+                    {st.phone || 'Chưa có SĐT'} · {st.dob || 'Chưa có NS'} · {st.classGroupName}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => handleRemoveSingleNonExistent(st)}
+                  className="p-2 rounded-lg bg-rose-50"
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Ionicons name="trash-outline" size={16} color="#e11d48" />
+                </TouchableOpacity>
+              </View>
+            ))}
+          </ScrollView>
         </View>
       </Modal>
     </SafeAreaView>

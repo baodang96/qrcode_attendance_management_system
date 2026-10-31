@@ -10,16 +10,18 @@ export default function ProfilePage() {
   const [isSaving, setIsSaving] = useState(false);
   const [nominalClasses, setNominalClasses] = useState<NominalClassDto[]>([]);
 
-  // Profile Form States initialized from logged in user or default sample
+  // Profile Form States initialized from logged in user
   const [formData, setFormData] = useState({
-    username: user?.email ? user.email.split('@')[0] : '22709051',
+    username: user?.studentCode || (user?.email ? user.email.split('@')[0] : ''),
     fullName: user?.name || '',
     email: user?.email || '',
     phone: user?.phone || '',
     gender: user?.gender || 'Nam',
-    dob: user?.dob || '2004-06-09',
+    dob: user?.dob || '',
     classGroupId: (user as any)?.classGroupId || '',
     classGroupName: (user as any)?.classGroupName || '',
+    departmentName: (user as any)?.departmentName || '',
+    status: (user as any)?.status !== false,
   });
 
   useEffect(() => {
@@ -30,20 +32,25 @@ export default function ProfilePage() {
       .then(([res, nomRes]) => {
         const u = res.data;
         setNominalClasses(nomRes);
-        setFormData((prev) => ({
-          ...prev,
-          fullName: u.name || prev.fullName,
-          email: u.email || prev.email,
-          gender: u.gender || prev.gender,
-          phone: u.phone || prev.phone,
-          dob: u.dob || prev.dob,
-          classGroupId: u.classGroupId || prev.classGroupId,
-          classGroupName: u.classGroupName || prev.classGroupName,
-          username: u.email ? u.email.split('@')[0] : u.id,
-        }));
+        setFormData({
+          fullName: u.name || '',
+          email: u.email || '',
+          gender: u.gender || 'Nam',
+          phone: u.phone || '',
+          dob: u.dob || '',
+          classGroupId: u.classGroupId || '',
+          classGroupName: u.classGroupName || '',
+          departmentName: u.departmentName || '',
+          username: u.studentCode || (u.email ? u.email.split('@')[0] : u.id),
+          status: u.status !== false,
+        });
       })
       .catch((err) => console.error('Lỗi lấy thông tin cá nhân:', err));
   }, []);
+
+  const isStudent = user?.role === 'STUDENT';
+  const isAdmin = user?.role === 'ADMIN';
+  const isLecturer = user?.role === 'LECTURER';
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -55,26 +62,34 @@ export default function ProfilePage() {
     setIsSaving(true);
     try {
       const selectedNom = nominalClasses.find((nc) => nc.id === formData.classGroupId);
-      await api.put('/users/me', {
+      const payload: any = {
         name: formData.fullName.trim(),
         gender: formData.gender,
         phone: formData.phone.trim(),
-        dob: formData.dob,
-        classGroupId: formData.classGroupId || null,
-      });
+        dob: formData.dob || '',
+      };
+      // Chỉ quản trị viên mới được gửi thay đổi lớp danh nghĩa
+      if (isAdmin) {
+        payload.classGroupId = formData.classGroupId || null;
+      }
+
+      await api.put('/users/me', payload);
+
+      const updatedDept = (isAdmin && selectedNom) ? (selectedNom.departmentName || '') : formData.departmentName;
+      const updatedGroupName = (isAdmin && selectedNom) ? selectedNom.name : (isStudent ? formData.classGroupName : '');
 
       updateUser({
         name: formData.fullName.trim(),
         gender: formData.gender,
         phone: formData.phone.trim(),
         dob: formData.dob,
-        classGroupId: formData.classGroupId || null,
-        classGroupName: selectedNom ? selectedNom.name : formData.classGroupName,
+        ...(isAdmin ? { classGroupId: formData.classGroupId || null, classGroupName: updatedGroupName, departmentName: updatedDept } : {}),
       } as any);
 
       setFormData((prev) => ({
         ...prev,
-        classGroupName: selectedNom ? selectedNom.name : prev.classGroupName,
+        classGroupName: updatedGroupName,
+        departmentName: updatedDept,
       }));
 
       setIsEditing(false);
@@ -88,7 +103,7 @@ export default function ProfilePage() {
   };
 
   const getInitials = (name?: string) => {
-    if (!name) return 'ĐG';
+    if (!name) return 'ND';
     const parts = name.trim().split(' ');
     if (parts.length >= 2) {
       return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
@@ -98,7 +113,7 @@ export default function ProfilePage() {
 
   return (
     <div className="page-container animate-fade-in space-y-6 max-w-5xl mx-auto py-4">
-      {/* 1. Header Banner Card (Dark Blue IUH Theme matching image 2) */}
+      {/* 1. Header Banner Card (Dark Blue IUH Theme) */}
       <div className="bg-[#1c4474] text-white rounded-2xl p-6 sm:p-8 shadow-md relative overflow-hidden flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
         <div className="flex items-center gap-5 z-10">
           {/* Avatar Circle */}
@@ -106,15 +121,30 @@ export default function ProfilePage() {
             {getInitials(formData.fullName)}
           </div>
           <div>
-            <span className="text-xs font-semibold text-blue-200 tracking-wide uppercase">Thông tin cá nhân</span>
-            <h1 className="text-2xl sm:text-3xl font-black mt-0.5 tracking-tight">{formData.fullName}</h1>
-            <div className="flex items-center gap-2 mt-1">
-              <span className="text-xs font-mono text-blue-100 opacity-90">{formData.username}</span>
-              {formData.classGroupName && (
-                <span className="text-[11px] font-bold bg-white/20 text-white px-2 py-0.5 rounded-full border border-white/30">
-                  🏫 Lớp: {formData.classGroupName}
+            <span className="text-xs font-semibold text-blue-200 tracking-wide uppercase">
+              {isStudent ? 'Hồ sơ sinh viên' : isLecturer ? 'Hồ sơ giảng viên' : 'Hồ sơ quản trị viên'}
+            </span>
+            <h1 className="text-2xl sm:text-3xl font-black mt-0.5 tracking-tight">{formData.fullName || 'Chưa cập nhật họ tên'}</h1>
+            <div className="flex flex-wrap items-center gap-2 mt-2">
+              {formData.username && (
+                <span className="text-xs font-mono font-bold bg-white/10 text-white px-2.5 py-1 rounded-full border border-white/20">
+                  {isStudent ? `MSSV: ${formData.username}` : isLecturer ? `MSGV: ${formData.username}` : `Tài khoản: ${formData.username}`}
                 </span>
               )}
+              {/* Lớp danh nghĩa chỉ hiển thị cho sinh viên */}
+              {isStudent && formData.classGroupName ? (
+                <span className="text-[11px] font-bold bg-white/20 text-white px-2.5 py-1 rounded-full border border-white/30">
+                  🏫 Lớp: {formData.classGroupName}
+                </span>
+              ) : null}
+              {formData.departmentName ? (
+                <span className="text-[11px] font-bold bg-white/15 text-blue-100 px-2.5 py-1 rounded-full border border-white/20">
+                  🏛️ {formData.departmentName}
+                </span>
+              ) : null}
+              <span className="text-[11px] font-bold bg-emerald-500/30 text-emerald-200 px-2.5 py-1 rounded-full border border-emerald-400/40">
+                {formData.status ? '🟢 Đang hoạt động' : '🔴 Đã khóa'}
+              </span>
             </div>
           </div>
         </div>
@@ -128,7 +158,7 @@ export default function ProfilePage() {
           <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
           </svg>
-          {isEditing ? 'Hủy Chỉnh Sửa' : 'Chỉnh sửa'}
+          {isEditing ? 'Hủy Chỉnh Sửa' : 'Chỉnh sửa hồ sơ'}
         </button>
 
         {/* Decorative Background Glow */}
@@ -262,33 +292,60 @@ export default function ProfilePage() {
               </div>
             </div>
 
-            {/* Lớp Danh Nghĩa */}
-            <div>
-              <label className="block text-xs font-extrabold text-[#43474e] mb-1.5">Lớp Danh Nghĩa (Cố định)</label>
-              <div className="relative">
-                {isEditing ? (
-                  <select
-                    value={formData.classGroupId}
-                    onChange={(e) => setFormData({ ...formData, classGroupId: e.target.value })}
-                    className="input-field text-xs pl-9 font-bold bg-white border-[#0055c9] cursor-pointer"
-                  >
-                    <option value="">-- Chọn lớp danh nghĩa của bạn --</option>
-                    {nominalClasses.map((nc) => (
-                      <option key={nc.id} value={nc.id}>
-                        🏫 {nc.name} {nc.departmentName ? `(${nc.departmentName})` : ''}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
+            {/* Lớp Danh Nghĩa - Chỉ hiển thị cho sinh viên và không cho phép tự thay đổi */}
+            {isStudent && (
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-extrabold text-[#43474e]">Lớp Danh Nghĩa</label>
+                  <span className="text-[10px] font-semibold text-slate-400">Cố định</span>
+                </div>
+                <div className="relative">
                   <input
                     type="text"
                     disabled
-                    value={formData.classGroupName ? `🏫 ${formData.classGroupName}` : 'Chưa cập nhật lớp danh nghĩa'}
+                    value={formData.classGroupName ? `🏫 ${formData.classGroupName}` : 'Chưa phân lớp danh nghĩa'}
                     className="input-field text-xs bg-[#f8fafc] text-slate-600 border-slate-200 cursor-not-allowed pl-9 font-bold"
                   />
-                )}
+                  <svg className="w-4 h-4 text-slate-400 absolute left-3 top-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+                  </svg>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1 italic">
+                  * Lớp danh nghĩa do Quản trị viên phân bổ, sinh viên không được tự ý thay đổi.
+                </p>
+              </div>
+            )}
+
+            {/* Khoa / Viện trực thuộc */}
+            <div>
+              <label className="block text-xs font-extrabold text-[#43474e] mb-1.5">Khoa / Viện Trực Thuộc</label>
+              <div className="relative">
+                <input
+                  type="text"
+                  disabled
+                  value={formData.departmentName ? `🏛️ ${formData.departmentName}` : 'Chưa cập nhật'}
+                  className="input-field text-xs bg-[#f8fafc] text-slate-600 border-slate-200 cursor-not-allowed pl-9 font-bold"
+                />
                 <svg className="w-4 h-4 text-slate-400 absolute left-3 top-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 14v3m4-3v3m4-3v3M3 21h18M3 10h18M3 7l9-4 9 4M4 10h16v11H4V10z" />
+                </svg>
+              </div>
+            </div>
+
+            {/* Trạng thái học vụ / tài khoản */}
+            <div>
+              <label className="block text-xs font-extrabold text-[#43474e] mb-1.5">
+                {isStudent ? 'Trạng Thái Học Vụ' : 'Trạng Thái Tài Khoản'}
+              </label>
+              <div className="relative">
+                <input
+                  type="text"
+                  disabled
+                  value={formData.status ? (isStudent ? '🟢 Đang theo học (Chính quy)' : '🟢 Đang hoạt động') : '🔴 Đã khóa'}
+                  className="input-field text-xs bg-[#f8fafc] text-slate-700 border-slate-200 cursor-not-allowed pl-9 font-bold"
+                />
+                <svg className="w-4 h-4 text-slate-400 absolute left-3 top-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                 </svg>
               </div>
             </div>

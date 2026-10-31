@@ -16,6 +16,8 @@ import ClassStudentsPage from './pages/ClassStudentsPage';
 import ClassManagementPage from './pages/ClassManagementPage';
 import ScoreManagementPage from './pages/ScoreManagementPage';
 import StudentScorePage from './pages/StudentScorePage';
+import NotificationsPage from './pages/NotificationsPage';
+import ChatPage from './pages/ChatPage';
 
 function AppRoutes() {
   const { isAuthenticated, isLoading } = useAuth();
@@ -91,6 +93,16 @@ function AppRoutes() {
       <Route path="/reports" element={
         <ProtectedRoute allowedRoles={['LECTURER', 'ADMIN']}>
           <Layout><ReportsPage /></Layout>
+        </ProtectedRoute>
+      } />
+      <Route path="/notifications" element={
+        <ProtectedRoute>
+          <Layout><NotificationsPage /></Layout>
+        </ProtectedRoute>
+      } />
+      <Route path="/messages" element={
+        <ProtectedRoute allowedRoles={['STUDENT', 'LECTURER']}>
+          <Layout><ChatPage /></Layout>
         </ProtectedRoute>
       } />
       <Route path="/users" element={

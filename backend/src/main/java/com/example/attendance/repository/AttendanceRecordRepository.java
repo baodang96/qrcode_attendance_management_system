@@ -10,17 +10,18 @@ import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface AttendanceRecordRepository extends JpaRepository<AttendanceRecord, String> {
-    List<AttendanceRecord> findBySessionId(String sessionId);
-    List<AttendanceRecord> findBySessionIdOrderByScannedAtDesc(String sessionId);
-    Optional<AttendanceRecord> findBySessionIdAndStudentId(String sessionId, String studentId);
-    boolean existsBySessionIdAndStudentId(String sessionId, String studentId);
-    List<AttendanceRecord> findByStudentId(String studentId);
-    List<AttendanceRecord> findByStudentIdOrderByScannedAtDesc(String studentId);
+public interface AttendanceRecordRepository extends JpaRepository<AttendanceRecord, Long> {
+    List<AttendanceRecord> findBySessionId(Long sessionId);
+    List<AttendanceRecord> findBySessionIdOrderByScannedAtDesc(Long sessionId);
+    Optional<AttendanceRecord> findBySessionIdAndStudentId(Long sessionId, Long studentId);
+    boolean existsBySessionIdAndStudentId(Long sessionId, Long studentId);
+    Optional<AttendanceRecord> findFirstBySessionIdAndDeviceId(Long sessionId, String deviceId);
+    List<AttendanceRecord> findByStudentId(Long studentId);
+    List<AttendanceRecord> findByStudentIdOrderByScannedAtDesc(Long studentId);
 
-    @Query("SELECT COUNT(a) FROM AttendanceRecord a WHERE a.session.id = :sessionId AND a.verificationStatus = 'VERIFIED'")
-    long countVerifiedBySessionId(@Param("sessionId") String sessionId);
+    @Query("SELECT COUNT(a) FROM AttendanceRecord a WHERE a.session.id = :sessionId AND (a.verificationStatus = 'VERIFIED' OR a.verificationStatus = 'LATE')")
+    long countVerifiedBySessionId(@Param("sessionId") Long sessionId);
 
-    @Query("SELECT COUNT(a) FROM AttendanceRecord a WHERE a.student.id = :studentId AND a.session.course.id = :classGroupId AND (a.verificationStatus = 'VERIFIED' OR a.verificationStatus = 'EXCUSED')")
-    long countVerifiedByStudentIdAndClassGroupId(@Param("studentId") String studentId, @Param("classGroupId") String classGroupId);
+    @Query("SELECT COUNT(a) FROM AttendanceRecord a WHERE a.student.id = :studentId AND a.session.course.id = :classGroupId AND (a.verificationStatus = 'VERIFIED' OR a.verificationStatus = 'EXCUSED' OR a.verificationStatus = 'LATE')")
+    long countVerifiedByStudentIdAndClassGroupId(@Param("studentId") Long studentId, @Param("classGroupId") Long classGroupId);
 }

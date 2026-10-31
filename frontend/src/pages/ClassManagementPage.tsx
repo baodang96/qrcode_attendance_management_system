@@ -1,9 +1,10 @@
 import { useEffect, useState, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { classService, ClassGroupDto, StudentDto, SemesterDto } from '../services/classService';
-import { generateMock48Students } from '../utils/fileUtils';
 import { NotificationModal } from '../components/NotificationModal';
+import api from '../services/api';
 
 export default function ClassManagementPage() {
   const { user } = useAuth();
@@ -14,6 +15,14 @@ export default function ClassManagementPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [semesterFilter, setSemesterFilter] = useState('ALL');
   const [selectedClass, setSelectedClass] = useState<ClassGroupDto | null>(null);
+
+  // Broadcast Announcement State
+  const [showBroadcastModal, setShowBroadcastModal] = useState(false);
+  const [broadcastTitle, setBroadcastTitle] = useState('');
+  const [broadcastContent, setBroadcastContent] = useState('');
+  const [selectedBroadcastCourseIds, setSelectedBroadcastCourseIds] = useState<number[]>([]);
+  const [broadcastCourseSearch, setBroadcastCourseSearch] = useState('');
+  const [isBroadcasting, setIsBroadcasting] = useState(false);
 
   // Class Detail & Student Roster States
   const [students, setStudents] = useState<StudentDto[]>([]);
@@ -66,12 +75,15 @@ export default function ClassManagementPage() {
     ])
       .then(([data, sems]) => {
         setClassGroups(data);
-        setSemestersList(sems);
-        const current = sems.find((s) => s.isCurrent);
+        const filteredSems = user?.role === 'ADMIN'
+          ? sems
+          : sems.filter((s) => data.some((cg) => cg.semester === s.name));
+        setSemestersList(filteredSems);
+        const current = filteredSems.find((s) => s.isCurrent);
         if (current) {
           setSemesterFilter(current.name);
-        } else if (sems.length > 0) {
-          setSemesterFilter(sems[0].name);
+        } else if (filteredSems.length > 0) {
+          setSemesterFilter(filteredSems[filteredSems.length - 1].name);
         }
       })
       .catch((err) => {
@@ -94,15 +106,11 @@ export default function ClassManagementPage() {
     classService
       .getClassGroupStudents(cg.id)
       .then((stData) => {
-        if (stData && stData.length > 0) {
-          setStudents(stData);
-        } else {
-          setStudents(generateMock48Students());
-        }
+        setStudents(stData || []);
       })
       .catch((err) => {
         console.error('Lỗi tải danh sách sinh viên lớp:', err);
-        setStudents(generateMock48Students());
+        setStudents([]);
       })
       .finally(() => setLoadingStudents(false));
   };
@@ -275,6 +283,79 @@ export default function ClassManagementPage() {
     }
   };
 
+  // Broadcast candidate classes (Chỉ cho phép các lớp thuộc học kỳ đang hoạt động)
+  const broadcastCandidateClasses = useMemo(() => {
+    return classGroups.filter((cg) => {
+      // Ràng buộc: Chỉ được gửi thông báo cho các lớp thuộc học kỳ đang hoạt động (cho cả Giảng viên và Admin)
+      if (cg.isActive === false) return false;
+      if (!broadcastCourseSearch.trim()) return true;
+      const q = broadcastCourseSearch.toLowerCase();
+      return (
+        cg.name?.toLowerCase().includes(q) ||
+        cg.courseName?.toLowerCase().includes(q) ||
+        cg.courseCode?.toLowerCase().includes(q) ||
+        cg.semester?.toLowerCase().includes(q)
+      );
+    });
+  }, [classGroups, broadcastCourseSearch]);
+
+  const handleToggleSelectAllBroadcast = () => {
+    const candidateIds = broadcastCandidateClasses.map((c) => Number(c.id));
+    const allSelected = candidateIds.length > 0 && candidateIds.every((id) => selectedBroadcastCourseIds.includes(id));
+    if (allSelected) {
+      setSelectedBroadcastCourseIds((prev) => prev.filter((id) => !candidateIds.includes(id)));
+    } else {
+      setSelectedBroadcastCourseIds((prev) => Array.from(new Set([...prev, ...candidateIds])));
+    }
+  };
+
+  const handleToggleBroadcastCourse = (courseId: number) => {
+    setSelectedBroadcastCourseIds((prev) =>
+      prev.includes(courseId) ? prev.filter((id) => id !== courseId) : [...prev, courseId]
+    );
+  };
+
+  const handleSendBroadcast = async () => {
+    if (!broadcastTitle.trim()) {
+      alert('Vui lòng nhập tiêu đề thông báo');
+      return;
+    }
+    if (!broadcastContent.trim()) {
+      alert('Vui lòng nhập nội dung thông báo');
+      return;
+    }
+    if (selectedBroadcastCourseIds.length === 0) {
+      alert('Vui lòng chọn ít nhất một lớp học phần để gửi thông báo');
+      return;
+    }
+
+    try {
+      setIsBroadcasting(true);
+      await api.post('/announcements', {
+        title: broadcastTitle.trim(),
+        content: broadcastContent.trim(),
+        courseIds: selectedBroadcastCourseIds,
+      });
+
+      setShowBroadcastModal(false);
+      setBroadcastTitle('');
+      setBroadcastContent('');
+      setSelectedBroadcastCourseIds([]);
+
+      setModalNotification({
+        isOpen: true,
+        type: 'success',
+        title: 'Gửi Thông Báo Thành Công',
+        message: `Đã gửi thông báo đến toàn bộ sinh viên của ${selectedBroadcastCourseIds.length} lớp học phần đã chọn!`,
+        subMessage: 'Hệ thống đã phát push notification và hiển thị thông báo tức thì trên thiết bị của sinh viên.',
+      });
+    } catch (err: any) {
+      alert(err.response?.data?.message || err.message || 'Lỗi gửi thông báo');
+    } finally {
+      setIsBroadcasting(false);
+    }
+  };
+
   // Combine all semesters from API and class groups
   const allSemesters = useMemo(() => {
     const list = [...semestersList];
@@ -392,22 +473,55 @@ export default function ClassManagementPage() {
               </div>
 
               {/* Semester Filter Dropdown */}
-              <select
-                value={semesterFilter}
-                onChange={(e) => setSemesterFilter(e.target.value)}
-                className="text-xs font-bold bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 focus:outline-none focus:border-[#0055c9] shadow-sm cursor-pointer"
-              >
-                <option value="ALL">Học kỳ: Tất cả</option>
-                {allSemesters.map((sem) => (
-                  <option key={sem.id || sem.name} value={sem.name}>
-                    📅 {sem.name} {sem.isCurrent ? ' (Học kỳ hiện tại)' : ''}
-                  </option>
-                ))}
-              </select>
+              <div className="flex items-center gap-1.5">
+                <select
+                  value={semesterFilter}
+                  onChange={(e) => setSemesterFilter(e.target.value)}
+                  className="text-xs font-bold bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 focus:outline-none focus:border-[#0055c9] shadow-sm cursor-pointer"
+                >
+                  <option value="ALL">Học kỳ: Tất cả</option>
+                  {allSemesters.map((sem) => {
+                    const todayStr = new Date().toISOString().split('T')[0];
+                    const isFuture = !!(sem.startDate && sem.startDate > todayStr);
+                    return (
+                      <option key={sem.id || sem.name} value={sem.name}>
+                        📅 {sem.name} {sem.isCurrent ? ' [Hiện tại]' : isFuture ? ' (Chưa diễn ra)' : ''}
+                      </option>
+                    );
+                  })}
+                </select>
+                {allSemesters.find((s) => s.name === semesterFilter)?.isCurrent && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 whitespace-nowrap">
+                    Hiện tại
+                  </span>
+                )}
+              </div>
             </div>
 
-            <div className="text-xs font-bold text-[#0055c9] bg-[#e5eeff] px-4 py-2 rounded-xl border border-[#adc8f5] whitespace-nowrap">
-              Hiển thị: <strong>{filteredClasses.length}</strong> Lớp học phần
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  let defaultSelected = filteredClasses
+                    .filter((c) => c.isActive !== false)
+                    .map((c) => Number(c.id));
+                  if (defaultSelected.length === 0) {
+                    defaultSelected = broadcastCandidateClasses.map((c) => Number(c.id));
+                  }
+                  setSelectedBroadcastCourseIds(defaultSelected);
+                  setShowBroadcastModal(true);
+                }}
+                className="flex items-center gap-1.5 bg-[#0055c9] hover:bg-[#0041a3] text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-sm transition-all whitespace-nowrap active:scale-95 cursor-pointer"
+              >
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z" />
+                </svg>
+                <span>Gửi thông báo</span>
+              </button>
+
+              <div className="text-xs font-bold text-[#0055c9] bg-[#e5eeff] px-4 py-2 rounded-xl border border-[#adc8f5] whitespace-nowrap">
+                Hiển thị: <strong>{filteredClasses.length}</strong> Lớp học phần
+              </div>
             </div>
           </div>
 
@@ -433,6 +547,30 @@ export default function ClassManagementPage() {
                         <span className="text-[10px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
                           {cg.semester || 'HK2 (2025-2026)'}
                         </span>
+                        {(() => {
+                          const semInfo = semestersList.find(s => s.name === cg.semester);
+                          const todayStr = new Date().toISOString().split('T')[0];
+                          const isFuture = !!(semInfo?.startDate && semInfo.startDate > todayStr);
+                          if (isFuture) {
+                            return (
+                              <span className="text-[10px] font-bold text-sky-800 bg-sky-100 px-2 py-0.5 rounded border border-sky-300">
+                                Chưa diễn ra
+                              </span>
+                            );
+                          }
+                          if (cg.isActive === false) {
+                            return (
+                              <span className="text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded border border-amber-300">
+                                Hết hạn
+                              </span>
+                            );
+                          }
+                          return (
+                            <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded border border-emerald-300">
+                              Đang mở
+                            </span>
+                          );
+                        })()}
                       </div>
                       <h3 className="text-lg font-black text-[#022448] mt-2 group-hover:text-[#0055c9] transition-colors">
                         Lớp: {cg.name}
@@ -860,6 +998,191 @@ export default function ClassManagementPage() {
           </div>
         </div>
       )}
+
+      {/* Modal Gửi Thông Báo Cho Nhiều Lớp */}
+      {showBroadcastModal &&
+        createPortal(
+          <div className="fixed inset-0 z-[9999] bg-[#022448]/60 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
+            <div className="bg-white rounded-3xl max-w-2xl w-full shadow-2xl border border-slate-100 overflow-hidden flex flex-col max-h-[90vh]">
+              {/* Modal Header */}
+              <div className="px-6 py-4 bg-gradient-to-r from-[#0055c9] to-[#003b8e] text-white flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-white/10 flex items-center justify-center border border-white/20">
+                    <svg className="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z" />
+                    </svg>
+                  </div>
+                  <div>
+                    <h3 className="text-base font-black">Gửi Thông Báo Cho Lớp Học Phần</h3>
+                    <p className="text-xs text-blue-100 flex items-center gap-1.5 mt-0.5">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
+                      Chỉ gửi cho các lớp thuộc học kỳ đang hoạt động
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowBroadcastModal(false)}
+                  className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition-all cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+
+              {/* Modal Body */}
+              <div className="p-6 overflow-y-auto space-y-4 flex-1">
+                {/* Tiêu đề */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1.5">
+                    Tiêu đề thông báo <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={broadcastTitle}
+                    onChange={(e) => setBroadcastTitle(e.target.value)}
+                    placeholder="Ví dụ: Nhắc nhở kiểm tra giữa kỳ, dời lịch học..."
+                    className="w-full text-xs font-medium bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 focus:bg-white focus:outline-none focus:border-[#0055c9] transition-all"
+                  />
+                </div>
+
+                {/* Nội dung */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1.5">
+                    Nội dung thông báo <span className="text-red-500">*</span>
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={broadcastContent}
+                    onChange={(e) => setBroadcastContent(e.target.value)}
+                    placeholder="Nhập nội dung chi tiết thông báo..."
+                    className="w-full text-xs font-medium bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 focus:bg-white focus:outline-none focus:border-[#0055c9] transition-all resize-none"
+                  />
+                </div>
+
+                {/* Chọn danh sách lớp học phần */}
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <label className="block text-xs font-bold text-slate-700 uppercase">
+                      Chọn các lớp học phần nhận thông báo ({selectedBroadcastCourseIds.length}/{broadcastCandidateClasses.length})
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleToggleSelectAllBroadcast}
+                      className="text-xs font-bold text-[#0055c9] hover:underline cursor-pointer"
+                    >
+                      {broadcastCandidateClasses.length > 0 &&
+                      broadcastCandidateClasses.every((c) =>
+                        selectedBroadcastCourseIds.includes(Number(c.id))
+                      )
+                        ? 'Bỏ chọn tất cả'
+                        : 'Chọn tất cả các lớp'}
+                    </button>
+                  </div>
+
+                  {/* Thanh tìm kiếm lớp trong modal */}
+                  <div className="relative mb-2">
+                    <input
+                      type="text"
+                      value={broadcastCourseSearch}
+                      onChange={(e) => setBroadcastCourseSearch(e.target.value)}
+                      placeholder="Tìm theo tên môn, mã môn, học kỳ..."
+                      className="w-full text-xs bg-slate-100/70 border border-slate-200 rounded-xl px-3 py-2 pl-8 focus:bg-white focus:outline-none focus:border-[#0055c9]"
+                    />
+                    <svg
+                      className="w-4 h-4 text-slate-400 absolute left-2.5 top-2.5"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
+                      />
+                    </svg>
+                  </div>
+
+                  {/* Danh sách checkbox lớp */}
+                  <div className="border border-slate-200 rounded-2xl max-h-56 overflow-y-auto divide-y divide-slate-100 bg-white shadow-inner">
+                    {broadcastCandidateClasses.length === 0 ? (
+                      <div className="py-8 text-center text-xs text-slate-400">
+                        Không có lớp học phần nào thuộc học kỳ đang hoạt động
+                      </div>
+                    ) : (
+                      broadcastCandidateClasses.map((cg) => {
+                        const isChecked = selectedBroadcastCourseIds.includes(Number(cg.id));
+                        return (
+                          <label
+                            key={cg.id}
+                            className={`flex items-center gap-3 p-3 cursor-pointer hover:bg-blue-50/50 transition-colors ${
+                              isChecked ? 'bg-blue-50/30' : ''
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => handleToggleBroadcastCourse(Number(cg.id))}
+                              className="w-4 h-4 rounded text-[#0055c9] focus:ring-[#0055c9] border-slate-300 cursor-pointer"
+                            />
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2 mb-0.5">
+                                <span className="text-[10px] font-bold bg-[#e5eeff] text-[#0055c9] px-2 py-0.5 rounded border border-[#adc8f5]">
+                                  {cg.courseCode || 'Mã HP'}
+                                </span>
+                                <span className="text-xs font-bold text-slate-800 truncate">
+                                  {cg.name}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-slate-500 truncate">
+                                {cg.courseName} • {cg.semester || 'Học kỳ hiện tại'}
+                              </p>
+                            </div>
+                          </label>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Modal Footer */}
+              <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
+                <span className="text-xs text-slate-500 font-medium">
+                  Đã chọn: <strong className="text-[#0055c9]">{selectedBroadcastCourseIds.length}</strong> lớp học phần
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowBroadcastModal(false)}
+                    className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSendBroadcast}
+                    disabled={isBroadcasting || selectedBroadcastCourseIds.length === 0}
+                    className="px-5 py-2 rounded-xl bg-[#0055c9] hover:bg-[#0041a3] disabled:opacity-50 text-xs font-bold text-white shadow-md shadow-iuh-500/20 flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {isBroadcasting ? (
+                      <>
+                        <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                        <span>Đang gửi...</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Gửi thông báo</span>
+                        <span>({selectedBroadcastCourseIds.length})</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Reusable Notification Modal for System Actions */}
       <NotificationModal

@@ -55,16 +55,24 @@ public class UserController {
     @PutMapping("/users/me")
     public ResponseEntity<Map<String, Object>> updateCurrentUser(
             Authentication authentication,
-            @RequestBody Map<String, String> body) {
+            @RequestBody Map<String, Object> body) {
         String userId = authentication.getName();
-        String name = body.get("name");
-        String gender = body.get("gender");
-        String phone = body.get("phone");
-        String dobStr = body.get("dob");
-        String classGroupId = body.get("classGroupId");
-        java.time.LocalDate dob = (dobStr != null && !dobStr.isBlank()) ? java.time.LocalDate.parse(dobStr) : null;
+        User currentUser = userService.getUserById(userId);
 
-        User updated = userService.updateUserProfile(userId, name, gender, phone, dob, classGroupId);
+        String name = getString(body, "name");
+        String gender = getString(body, "gender");
+        String phone = getString(body, "phone");
+        String dobStr = getString(body, "dob");
+        java.time.LocalDate dob = (dobStr != null && !dobStr.isBlank()) ? java.time.LocalDate.parse(dobStr) : null;
+        boolean clearDob = body.containsKey("dob") && (dobStr == null || dobStr.isBlank());
+
+        // Không cho phép sinh viên và giảng viên thay đổi lớp danh nghĩa, chỉ có quản trị viên được thay đổi
+        String classGroupId = null;
+        if (currentUser.getRole() == Role.ADMIN && body.containsKey("classGroupId")) {
+            classGroupId = getString(body, "classGroupId");
+        }
+
+        User updated = userService.updateUserProfile(userId, name, gender, phone, dob, clearDob, classGroupId);
         return ResponseEntity.ok(toUserMap(updated));
     }
 
@@ -79,15 +87,16 @@ public class UserController {
 
     @PostMapping("/admin/users")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<Map<String, Object>> createUser(@RequestBody Map<String, String> body) {
-        String name = body.get("name");
-        String email = body.get("email");
-        String password = body.get("password");
-        String roleStr = body.get("role");
-        String gender = body.get("gender");
-        String phone = body.get("phone");
-        String dobStr = body.get("dob");
-        String classGroupId = body.get("classGroupId");
+    public ResponseEntity<Map<String, Object>> createUser(@RequestBody Map<String, Object> body) {
+        String name = getString(body, "name");
+        String email = getString(body, "email");
+        String password = getString(body, "password");
+        String roleStr = getString(body, "role");
+        String gender = getString(body, "gender");
+        String phone = getString(body, "phone");
+        String dobStr = getString(body, "dob");
+        String classGroupId = getString(body, "classGroupId");
+        String studentCode = getString(body, "studentCode");
         java.time.LocalDate dob = (dobStr != null && !dobStr.isBlank()) ? java.time.LocalDate.parse(dobStr) : null;
 
         Role role = Role.STUDENT;
@@ -97,20 +106,21 @@ public class UserController {
             } catch (Exception ignored) {}
         }
 
-        User created = userService.createUser(name, email, password, role, gender, phone, dob, classGroupId);
+        User created = userService.createUser(name, email, password, role, gender, phone, dob, classGroupId, studentCode);
         return ResponseEntity.ok(toUserMap(created));
     }
 
     @PutMapping("/admin/users/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Map<String, Object>> updateUser(@PathVariable String id, @RequestBody Map<String, Object> body) {
-        String name = (String) body.get("name");
-        String email = (String) body.get("email");
-        String roleStr = (String) body.get("role");
-        String gender = (String) body.get("gender");
-        String phone = (String) body.get("phone");
-        String dobStr = (String) body.get("dob");
-        String classGroupId = (String) body.get("classGroupId");
+        String name = getString(body, "name");
+        String email = getString(body, "email");
+        String roleStr = getString(body, "role");
+        String gender = getString(body, "gender");
+        String phone = getString(body, "phone");
+        String dobStr = getString(body, "dob");
+        String classGroupId = getString(body, "classGroupId");
+        String studentCode = getString(body, "studentCode");
         java.time.LocalDate dob = (dobStr != null && !dobStr.isBlank()) ? java.time.LocalDate.parse(dobStr) : null;
         Boolean status = (Boolean) body.get("status");
 
@@ -121,7 +131,7 @@ public class UserController {
             } catch (Exception ignored) {}
         }
 
-        User updated = userService.updateUser(id, name, email, role, gender, phone, dob, status, classGroupId);
+        User updated = userService.updateUser(id, name, email, role, gender, phone, dob, status, classGroupId, studentCode);
         return ResponseEntity.ok(toUserMap(updated));
     }
 
@@ -142,9 +152,9 @@ public class UserController {
 
     @PostMapping("/departments")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<Department> createDepartment(@RequestBody Map<String, String> body) {
-        String code = body.get("code");
-        String name = body.get("name");
+    public ResponseEntity<Department> createDepartment(@RequestBody Map<String, Object> body) {
+        String code = getString(body, "code");
+        String name = getString(body, "name");
         if (code == null || code.isBlank() || name == null || name.isBlank()) {
             throw new IllegalArgumentException("Mã khoa và tên khoa không được để trống!");
         }
@@ -160,8 +170,9 @@ public class UserController {
     // ==========================================
     @GetMapping("/subjects")
     public ResponseEntity<List<Map<String, Object>>> getSubjects(@RequestParam(required = false) String departmentId) {
-        List<Subject> subjects = (departmentId != null && !departmentId.isBlank())
-                ? subjectRepository.findByDepartmentId(departmentId)
+        Long deptId = parseLong(departmentId);
+        List<Subject> subjects = (deptId != null)
+                ? subjectRepository.findByDepartmentId(deptId)
                 : subjectRepository.findAll();
 
         List<Map<String, Object>> result = subjects.stream().map(s -> {
@@ -182,9 +193,9 @@ public class UserController {
     @PostMapping("/subjects")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Subject> createSubject(@RequestBody Map<String, Object> body) {
-        String code = (String) body.get("code");
-        String name = (String) body.get("name");
-        String departmentId = (String) body.get("departmentId");
+        String code = getString(body, "code");
+        String name = getString(body, "name");
+        String departmentId = getString(body, "departmentId");
         Object creditsObj = body.get("credits");
 
         if (code == null || code.isBlank() || name == null || name.isBlank() || departmentId == null || departmentId.isBlank()) {
@@ -194,8 +205,11 @@ public class UserController {
             throw new IllegalArgumentException("Mã môn học đã tồn tại: " + code);
         }
 
-        Department dept = departmentRepository.findById(departmentId)
-                .orElseThrow(() -> new IllegalArgumentException("Khoa không tồn tại: " + departmentId));
+        Long deptId = parseLong(departmentId);
+        Department dept = (deptId != null) ? departmentRepository.findById(deptId).orElse(null) : null;
+        if (dept == null) {
+            throw new IllegalArgumentException("Khoa không tồn tại: " + departmentId);
+        }
 
         int credits = 3;
         if (creditsObj != null) {
@@ -227,9 +241,9 @@ public class UserController {
 
     @PostMapping({"/nominal-classes", "/admin/nominal-classes"})
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<ClassGroup> createNominalClass(@RequestBody Map<String, String> body) {
-        String name = body.get("name");
-        String departmentId = body.get("departmentId");
+    public ResponseEntity<ClassGroup> createNominalClass(@RequestBody Map<String, Object> body) {
+        String name = getString(body, "name");
+        String departmentId = getString(body, "departmentId");
 
         if (name == null || name.isBlank()) {
             throw new IllegalArgumentException("Tên lớp danh nghĩa không được để trống!");
@@ -238,8 +252,9 @@ public class UserController {
             throw new IllegalArgumentException("Lớp danh nghĩa đã tồn tại: " + name);
         }
 
-        Department dept = (departmentId != null && !departmentId.isBlank())
-                ? departmentRepository.findById(departmentId).orElse(null)
+        Long deptId = parseLong(departmentId);
+        Department dept = (deptId != null)
+                ? departmentRepository.findById(deptId).orElse(null)
                 : null;
 
         ClassGroup cg = new ClassGroup(name.trim(), dept);
@@ -251,15 +266,21 @@ public class UserController {
     // ==========================================
     @GetMapping({"/class-groups", "/courses"})
     @org.springframework.transaction.annotation.Transactional(readOnly = true)
-    public ResponseEntity<List<Map<String, Object>>> getClassGroups(Authentication authentication) {
+    public ResponseEntity<List<Map<String, Object>>> getClassGroups(
+            Authentication authentication,
+            @RequestParam(required = false, defaultValue = "false") boolean includeFuture) {
         String userId = authentication.getName();
         User user = userService.getUserById(userId);
+        java.time.LocalDate today = java.time.LocalDate.now();
 
         if (user.getRole() == Role.STUDENT) {
-            List<StudentEnrollment> enrollments = studentEnrollmentRepository.findByStudentId(userId);
+            List<StudentEnrollment> enrollments = studentEnrollmentRepository.findByStudentId(user.getId());
             List<Map<String, Object>> result = new ArrayList<>();
             for (StudentEnrollment e : enrollments) {
                 Course c = e.getCourse();
+                if (!includeFuture && c.getSemester() != null && c.getSemester().getStartDate() != null && c.getSemester().getStartDate().isAfter(today)) {
+                    continue; // Không load lớp học phần của học kỳ chưa tới thời gian diễn ra
+                }
                 Map<String, Object> map = toCourseMap(c);
                 map.put("examBanned", e.getExamBanned());
                 result.add(map);
@@ -270,8 +291,14 @@ public class UserController {
         List<Course> courses;
         switch (user.getRole()) {
             case ADMIN -> courses = courseRepository.findAll();
-            case LECTURER -> courses = courseRepository.findByLecturerId(userId);
+            case LECTURER -> courses = courseRepository.findByLecturerId(user.getId());
             default -> courses = List.of();
+        }
+
+        if (!includeFuture && user.getRole() != Role.ADMIN) {
+            courses = courses.stream()
+                    .filter(c -> c.getSemester() == null || c.getSemester().getStartDate() == null || !c.getSemester().getStartDate().isAfter(today))
+                    .collect(Collectors.toList());
         }
 
         List<Map<String, Object>> result = courses.stream()
@@ -281,16 +308,37 @@ public class UserController {
         return ResponseEntity.ok(result);
     }
 
+    @GetMapping("/student/dashboard")
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public ResponseEntity<Map<String, Object>> getStudentDashboard(Authentication authentication) {
+        String userId = authentication.getName();
+        User user = userService.getUserById(userId);
+        List<StudentEnrollment> enrollments = studentEnrollmentRepository.findByStudentId(user.getId());
+        List<Map<String, Object>> classDetails = new ArrayList<>();
+        for (StudentEnrollment e : enrollments) {
+            Course c = e.getCourse();
+            Map<String, Object> cMap = toCourseMap(c);
+            cMap.put("examBanned", e.getExamBanned());
+            Map<String, Object> detail = new HashMap<>();
+            detail.put("classGroup", cMap);
+            detail.put("course", cMap);
+            classDetails.add(detail);
+        }
+        Map<String, Object> res = new HashMap<>();
+        res.put("classDetails", classDetails);
+        return ResponseEntity.ok(res);
+    }
+
     @PostMapping({"/admin/class-groups", "/courses"})
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Map<String, Object>> createClassGroup(@RequestBody Map<String, Object> body) {
-        String name = (String) body.get("name");
-        String subjectId = (String) body.get("subjectId");
+        String name = getString(body, "name");
+        String subjectId = getString(body, "subjectId");
         if (subjectId == null || subjectId.isBlank()) {
-            subjectId = (String) body.get("courseId"); // legacy fallback
+            subjectId = getString(body, "courseId"); // legacy fallback
         }
-        String code = (String) body.get("code");
-        String lecturerId = (String) body.get("lecturerId");
+        String code = getString(body, "code");
+        String lecturerId = getString(body, "lecturerId");
         Object semesterIdObj = body.get("semesterId");
         Object totalSessionsObj = body.get("totalSessions");
 
@@ -300,20 +348,16 @@ public class UserController {
 
         // Tìm môn học được chọn
         Subject subject = null;
-        if (subjectId != null && !subjectId.isBlank()) {
-            subject = subjectRepository.findById(subjectId).orElse(null);
+        Long subId = parseLong(subjectId);
+        if (subId != null) {
+            subject = subjectRepository.findById(subId).orElse(null);
         }
         if (subject == null) {
             subject = subjectRepository.findAll().stream().findFirst()
                     .orElseThrow(() -> new IllegalArgumentException("Vui lòng chọn môn học hợp lệ hoặc tạo môn học mới!"));
         }
 
-        Long semesterId = null;
-        if (semesterIdObj != null && !semesterIdObj.toString().isBlank()) {
-            try {
-                semesterId = Long.parseLong(semesterIdObj.toString());
-            } catch (Exception ignored) {}
-        }
+        Long semesterId = parseLong(semesterIdObj);
         if (semesterId == null) {
             semesterId = semesterRepository.findAll().stream().findFirst().map(Semester::getId).orElse(null);
         }
@@ -325,7 +369,8 @@ public class UserController {
             } catch (Exception ignored) {}
         }
 
-        Course created = userService.createCourseSection(subject.getId(), name, code, semesterId, lecturerId, totalSessions);
+        Long lecId = parseLong(lecturerId);
+        Course created = userService.createCourseSection(subject.getId(), name, code, semesterId, lecId, totalSessions);
         return ResponseEntity.ok(toCourseMap(created));
     }
 
@@ -350,10 +395,10 @@ public class UserController {
             @PathVariable String studentId,
             @RequestBody Map<String, Object> body,
             Authentication authentication) {
-        String name = (String) body.get("name");
-        String email = (String) body.get("email");
-        String gender = (String) body.get("gender");
-        String classNominalId = (String) body.get("classGroupId");
+        String name = getString(body, "name");
+        String email = getString(body, "email");
+        String gender = getString(body, "gender");
+        String classNominalId = getString(body, "classGroupId");
         Boolean examBanned = (Boolean) body.get("examBanned");
 
         boolean isAdmin = authentication != null && authentication.getAuthorities().stream()
@@ -379,22 +424,68 @@ public class UserController {
         return ResponseEntity.ok(response);
     }
 
-    @PostMapping("/admin/students/import")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PostMapping("/students/check-existence")
+    @PreAuthorize("hasAnyRole('ADMIN', 'LECTURER')")
+    public ResponseEntity<Map<String, Object>> checkStudentsExistence(@RequestBody List<StudentImportDto> dtos) {
+        return ResponseEntity.ok(userService.checkStudentsExistence(dtos));
+    }
+
+    @PostMapping({"/admin/students/import", "/students/register-batch"})
+    @PreAuthorize("hasAnyRole('ADMIN', 'LECTURER')")
     public ResponseEntity<Map<String, Object>> importStudents(@RequestBody List<StudentImportDto> dtos) {
         Map<String, Object> result = userService.importStudents(dtos);
         return ResponseEntity.ok(result);
     }
 
-    @GetMapping("/admin/students/template")
-    @PreAuthorize("hasRole('ADMIN')")
+    @GetMapping({"/admin/students/template", "/classes/students/template"})
+    @PreAuthorize("hasAnyRole('ADMIN', 'LECTURER')")
     public ResponseEntity<byte[]> getStudentTemplate() {
-        String csvContent = "\uFEFFSTT,Mã Sinh Viên,Họ và Tên,Email,Giới Tính,Lớp Danh Nghĩa\n" +
-                "1,SV2025001,Nguyễn Văn An,an.nguyen@student.iuh.edu.vn,Nam,DHKTPM17A\n" +
-                "2,SV2025002,Trần Thị Bình,binh.tran@student.iuh.edu.vn,Nữ,DHKTPM17A\n" +
-                "3,SV2025003,Lê Hoàng Cường,cuong.le@student.iuh.edu.vn,Nam,DHKTPM17A\n" +
-                "4,SV2025004,Phạm Minh Đức,duc.pham@student.iuh.edu.vn,Nam,DHKTPM17B\n" +
-                "5,SV2025005,Vũ Thanh Em,em.vu@student.iuh.edu.vn,Nữ,DHKTPM17B\n";
+        String csvContent = "\uFEFFSTT,Mã Sinh Viên,Họ và Tên,Email,Giới Tính,Số Điện Thoại,Ngày Sinh,Lớp Danh Nghĩa\n" +
+                "1,SV2025001,Nguyễn Văn An,an.nguyen2025@student.iuh.edu.vn,Nam,0903123001,2004-01-15,DHKTPM17A\n" +
+                "2,SV2025002,Trần Thị Bình,binh.tran2025@student.iuh.edu.vn,Nữ,0903123002,2004-02-20,DHKTPM17A\n" +
+                "3,SV2025003,Lê Hoàng Cường,cuong.le2025@student.iuh.edu.vn,Nam,0903123003,2004-03-12,DHKTPM17A\n" +
+                "4,SV2025004,Phạm Minh Đức,duc.pham2025@student.iuh.edu.vn,Nam,0903123004,2004-04-05,DHKTPM17A\n" +
+                "5,SV2025005,Vũ Thanh Em,em.vu2025@student.iuh.edu.vn,Nữ,0903123005,2004-05-18,DHKTPM17A\n" +
+                "6,SV2025006,Đỗ Gia Phúc,phuc.do2025@student.iuh.edu.vn,Nam,0903123006,2004-06-22,DHKTPM17A\n" +
+                "7,SV2025007,Hoàng Hương Giang,giang.hoang2025@student.iuh.edu.vn,Nữ,0903123007,2004-07-09,DHKTPM17A\n" +
+                "8,SV2025008,Bùi Quốc Hùng,hung.bui2025@student.iuh.edu.vn,Nam,0903123008,2004-08-14,DHKTPM17A\n" +
+                "9,SV2025009,Đặng Hải Yến,yen.dang2025@student.iuh.edu.vn,Nữ,0903123009,2004-09-25,DHKTPM17A\n" +
+                "10,SV2025010,Hồ Đăng Khoa,khoa.ho2025@student.iuh.edu.vn,Nam,0903123010,2004-10-30,DHKTPM17A\n" +
+                "11,SV2025011,Ngô Tùng Lâm,lam.ngo2025@student.iuh.edu.vn,Nam,0903123011,2004-11-11,DHKTPM17A\n" +
+                "12,SV2025012,Dương Phương Nam,nam.duong2025@student.iuh.edu.vn,Nam,0903123012,2004-12-04,DHKTPM17A\n" +
+                "13,SV2025013,Lý Kim Oanh,oanh.ly2025@student.iuh.edu.vn,Nữ,0903123013,2004-01-28,DHKTPM17B\n" +
+                "14,SV2025014,Võ Thanh Phong,phong.vo2025@student.iuh.edu.vn,Nam,0903123014,2004-02-17,DHKTPM17B\n" +
+                "15,SV2025015,Mai Minh Quân,quan.mai2025@student.iuh.edu.vn,Nam,0903123015,2004-03-29,DHKTPM17B\n" +
+                "16,SV2025016,Đinh Thái Sơn,son.dinh2025@student.iuh.edu.vn,Nam,0903123016,2004-04-16,DHKTPM17B\n" +
+                "17,SV2025017,Trịnh Cẩm Tú,tu.trinh2025@student.iuh.edu.vn,Nữ,0903123017,2004-05-21,DHKTPM17B\n" +
+                "18,SV2025018,Lâm Phương Uyên,uyen.lam2025@student.iuh.edu.vn,Nữ,0903123018,2004-06-08,DHKTPM17B\n" +
+                "19,SV2025019,Phan Quang Vinh,vinh.phan2025@student.iuh.edu.vn,Nam,0903123019,2004-07-19,DHKTPM17B\n" +
+                "20,SV2025020,Đoàn Thanh Xuân,xuan.doan2025@student.iuh.edu.vn,Nữ,0903123020,2004-08-23,DHKTPM17B\n" +
+                "21,SV2025021,Châu Gia Bảo,bao.chau2025@student.iuh.edu.vn,Nam,0903123021,2004-09-02,DHKTPM17B\n" +
+                "22,SV2025022,Lương Diệu Châu,chau.luong2025@student.iuh.edu.vn,Nữ,0903123022,2004-10-15,DHKTPM17B\n" +
+                "23,SV2025023,Hà Tiến Đạt,dat.ha2025@student.iuh.edu.vn,Nam,0903123023,2004-11-20,DHKTPM17B\n" +
+                "24,SV2025024,Tạ Mỹ Duyên,duyen.ta2025@student.iuh.edu.vn,Nữ,0903123024,2004-12-14,DHKTPM17B\n" +
+                "25,SV2025025,Cao Trọng Hiếu,hieu.cao2025@student.iuh.edu.vn,Nam,0903123025,2004-01-08,DHKTPM17C\n" +
+                "26,SV2025026,Trương Thu Hà,ha.truong2025@student.iuh.edu.vn,Nữ,0903123026,2004-02-24,DHKTPM17C\n" +
+                "27,SV2025027,Quách Tuấn Kiệt,kiet.quach2025@student.iuh.edu.vn,Nam,0903123027,2004-03-31,DHKTPM17C\n" +
+                "28,SV2025028,Thái Trúc Linh,linh.thai2025@student.iuh.edu.vn,Nữ,0903123028,2004-04-11,DHKTPM17C\n" +
+                "29,SV2025029,Nghiêm Đức Long,long.nghiem2025@student.iuh.edu.vn,Nam,0903123029,2004-05-06,DHKTPM17C\n" +
+                "30,SV2025030,Liêu Tuyết Mai,mai.lieu2025@student.iuh.edu.vn,Nữ,0903123030,2004-06-17,DHKTPM17C\n" +
+                "31,SV2025031,Hứa Đại Nghĩa,nghia.hua2025@student.iuh.edu.vn,Nam,0903123031,2004-07-28,DHKTPM17C\n" +
+                "32,SV2025032,Tôn Thảo Nguyên,nguyen.ton2025@student.iuh.edu.vn,Nữ,0903123032,2004-08-09,DHKTPM17C\n" +
+                "33,SV2025033,Diệp Vĩnh Phát,phat.diep2025@student.iuh.edu.vn,Nam,0903123033,2004-09-18,DHKTPM17C\n" +
+                "34,SV2025034,Ôn Như Quỳnh,quynh.on2025@student.iuh.edu.vn,Nữ,0903123034,2004-10-27,DHKTPM17C\n" +
+                "35,SV2025035,Triệu Hữu Tài,tai.trieu2025@student.iuh.edu.vn,Nam,0903123035,2004-11-03,DHKTPM17C\n" +
+                "36,SV2025036,Doãn Phương Thảo,thao.doan2025@student.iuh.edu.vn,Nữ,0903123036,2004-12-22,DHKTPM17C\n" +
+                "37,SV2025037,Bạch Thanh Thịnh,thinh.bach2025@student.iuh.edu.vn,Nam,0903123037,2004-01-19,DHKTPM17D\n" +
+                "38,SV2025038,Văn Thủy Tiên,tien.van2025@student.iuh.edu.vn,Nữ,0903123038,2004-02-13,DHKTPM17D\n" +
+                "39,SV2025039,Khổng Minh Toàn,toan.khong2025@student.iuh.edu.vn,Nam,0903123039,2004-03-07,DHKTPM17D\n" +
+                "40,SV2025040,Ân Bảo Trân,tran.an2025@student.iuh.edu.vn,Nữ,0903123040,2004-04-26,DHKTPM17D\n" +
+                "41,SV2025041,Lưu Quốc Trung,trung.luu2025@student.iuh.edu.vn,Nam,0903123041,2004-05-14,DHKTPM17D\n" +
+                "42,SV2025042,Cù Thúy Vy,vy.cu2025@student.iuh.edu.vn,Nữ,0903123042,2004-06-30,DHKTPM17D\n" +
+                "43,SV2025043,Thạch Hoàng Vũ,vu.thach2025@student.iuh.edu.vn,Nam,0903123043,2004-07-12,DHKTPM17D\n" +
+                "44,SV2025044,Nông Hải Đăng,dang.nong2025@student.iuh.edu.vn,Nam,0903123044,2004-08-21,DHKTPM17D\n" +
+                "45,SV2025045,Trần Thục Đoan,doan.tran2025@student.iuh.edu.vn,Nữ,0903123045,2004-09-05,DHKTPM17D\n";
 
         byte[] bytes = csvContent.getBytes(StandardCharsets.UTF_8);
         return ResponseEntity.ok()
@@ -433,8 +524,12 @@ public class UserController {
         map.put("departmentName", (c.getSubject() != null && c.getSubject().getDepartment() != null)
                 ? c.getSubject().getDepartment().getName() : "");
         map.put("totalSessions", c.getTotalSessions());
+        map.put("studentCount", studentEnrollmentRepository.countByCourseId(c.getId()));
         map.put("semester", c.getSemester() != null ? c.getSemester().getName() : "HK2-2026");
+        map.put("semesterName", c.getSemester() != null ? c.getSemester().getName() : "");
+        map.put("semesterId", c.getSemester() != null ? c.getSemester().getId() : null);
         map.put("lecturerName", c.getLecturer() != null ? c.getLecturer().getName() : "");
+        map.put("lecturerId", c.getLecturer() != null ? c.getLecturer().getId() : null);
         map.put("isActive", c.calculateIsActive());
         map.put("status", c.getStatus());
         return map;
@@ -447,13 +542,42 @@ public class UserController {
         map.put("email", user.getEmail());
         map.put("gender", user.getGender() != null ? user.getGender() : "Nam");
         map.put("phone", user.getPhone() != null ? user.getPhone() : "");
-        map.put("dob", user.getDob() != null ? user.getDob().toString() : "");
-        map.put("classGroupId", user.getClassGroup() != null ? user.getClassGroup().getId() : null);
-        map.put("classGroupName", user.getClassGroup() != null ? user.getClassGroup().getName() : "");
+        boolean isStudent = user.getRole() == Role.STUDENT;
+        map.put("classGroupId", (isStudent && user.getClassGroup() != null) ? user.getClassGroup().getId() : null);
+        map.put("classGroupName", (isStudent && user.getClassGroup() != null) ? user.getClassGroup().getName() : "");
+        map.put("departmentId", (user.getClassGroup() != null && user.getClassGroup().getDepartment() != null)
+                ? user.getClassGroup().getDepartment().getId() : null);
+        map.put("departmentName", (user.getClassGroup() != null && user.getClassGroup().getDepartment() != null)
+                ? user.getClassGroup().getDepartment().getName() : "");
+        map.put("departmentCode", (user.getClassGroup() != null && user.getClassGroup().getDepartment() != null)
+                ? user.getClassGroup().getDepartment().getCode() : "");
         map.put("role", user.getRole().name());
         map.put("status", user.getStatus() != null ? user.getStatus() : true);
+        String studentCode = user.getStudentCode();
+        map.put("studentCode", studentCode);
+        map.put("studentId", studentCode);
         map.put("createdAt", user.getCreatedAt());
         map.put("updatedAt", user.getUpdatedAt());
         return map;
     }
+
+    private String getString(Map<String, Object> map, String key) {
+        if (map == null || !map.containsKey(key)) return null;
+        Object val = map.get(key);
+        return val != null ? val.toString().trim() : null;
+    }
+
+    private Long parseLong(Object val) {
+        if (val == null) return null;
+        if (val instanceof Number) return ((Number) val).longValue();
+        String s = val.toString().trim();
+        if (s.isBlank()) return null;
+        try {
+            return Long.parseLong(s);
+        } catch (Exception e) {
+            return null;
+        }
+    }
 }
+
+

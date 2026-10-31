@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   TouchableWithoutFeedback,
   StyleSheet,
+  ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -38,9 +39,9 @@ export const Modal: React.FC<ModalProps> = ({
       >
         <View style={styles.backdrop}>
           <TouchableWithoutFeedback>
-            <View className="w-[90%] max-w-[420px] bg-white rounded-3xl p-5 shadow-2xl">
+            <View className="w-[90%] max-w-[420px] bg-white rounded-3xl p-5 shadow-2xl max-h-[88%] flex-col">
               {title && (
-                <View className="flex-row items-center justify-between pb-3 border-b border-gray-100 mb-3">
+                <View className="flex-row items-center justify-between pb-3 border-b border-gray-100 mb-2">
                   <Text className="text-lg font-bold text-figma-navy">
                     {title}
                   </Text>
@@ -54,10 +55,17 @@ export const Modal: React.FC<ModalProps> = ({
                 </View>
               )}
 
-              <View className="py-2">{children}</View>
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={{ paddingVertical: 4 }}
+                keyboardShouldPersistTaps="handled"
+                bounces={false}
+              >
+                {children}
+              </ScrollView>
 
               {footer && (
-                <View className="pt-3 border-t border-gray-100 mt-3">
+                <View className="pt-3 border-t border-gray-100 mt-2">
                   {footer}
                 </View>
               )}

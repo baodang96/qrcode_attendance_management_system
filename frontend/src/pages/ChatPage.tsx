@@ -1,0 +1,697 @@
+import { useState, useEffect, useRef, useMemo } from 'react';
+import { useAuth } from '../contexts/AuthContext';
+import chatService, { ConversationItem, MessageItem } from '../services/chatService';
+import api from '../services/api';
+
+export default function ChatPage() {
+  const { user } = useAuth();
+  const currentUserId = user?.id ? Number(user.id) : 0;
+  const isLecturer = user?.role === 'LECTURER';
+
+  // Conversations & Messages State
+  const [conversations, setConversations] = useState<ConversationItem[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState<number | null>(null);
+  const [messages, setMessages] = useState<MessageItem[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [inputContent, setInputContent] = useState('');
+  const [loadingConversations, setLoadingConversations] = useState(true);
+  const [loadingMessages, setLoadingMessages] = useState(false);
+  const [sending, setSending] = useState(false);
+
+  // Semesters Filter State
+  const [semestersList, setSemestersList] = useState<any[]>([]);
+  const [selectedSemester, setSelectedSemester] = useState<string>('ALL');
+
+  // Lecturer Hierarchical State: Level 1 (Classes), Level 2 (Students/Conversations in Class)
+  const [lecturerClasses, setLecturerClasses] = useState<any[]>([]);
+  const [selectedClassId, setSelectedClassId] = useState<number | null>(null);
+
+  // New Chat Modal State (For Student picking Lecturer OR Lecturer picking Student)
+  const [showNewChatModal, setShowNewChatModal] = useState(false);
+  const [activeCoursesList, setActiveCoursesList] = useState<any[]>([]);
+  const [classStudentsList, setClassStudentsList] = useState<any[]>([]);
+  const [loadingModalData, setLoadingModalData] = useState(false);
+
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // Fetch Semesters
+  useEffect(() => {
+    const fetchSemesters = async () => {
+      try {
+        const res = await api.get('/semesters');
+        const list = res.data || [];
+        setSemestersList(list);
+        const current = list.find((s: any) => s.isCurrent);
+        if (current) {
+          setSelectedSemester(current.name);
+        }
+      } catch (err) {
+        console.error('Failed to load semesters:', err);
+      }
+    };
+    fetchSemesters();
+  }, []);
+
+  // Fetch Lecturer's Classes if user is LECTURER
+  useEffect(() => {
+    if (isLecturer) {
+      const fetchClasses = async () => {
+        try {
+          const res = await api.get('/class-groups');
+          setLecturerClasses(res.data || []);
+        } catch (err) {
+          console.error('Failed to load lecturer classes:', err);
+        }
+      };
+      fetchClasses();
+    }
+  }, [isLecturer]);
+
+  // Load Conversations
+  const fetchConversations = async () => {
+    try {
+      const data = await chatService.getConversations();
+      setConversations(data);
+    } catch (err) {
+      console.error('Failed to load conversations:', err);
+    } finally {
+      setLoadingConversations(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchConversations();
+    // Poll for new messages every 5 seconds
+    const interval = setInterval(() => {
+      fetchConversations();
+      if (activeConversationId !== null) {
+        chatService.getMessages(activeConversationId).then((data) => setMessages(data)).catch(() => {});
+      }
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [activeConversationId]);
+
+  // Load Messages for active conversation
+  const fetchMessages = async (convId: number) => {
+    try {
+      setLoadingMessages(true);
+      const data = await chatService.getMessages(convId);
+      setMessages(data);
+      await chatService.markAsRead(convId);
+      setConversations((prev) =>
+        prev.map((c) => (c.id === convId ? { ...c, unreadCount: 0 } : c))
+      );
+    } catch (err) {
+      console.error('Failed to load messages:', err);
+    } finally {
+      setLoadingMessages(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeConversationId !== null) {
+      fetchMessages(activeConversationId);
+    } else {
+      setMessages([]);
+    }
+  }, [activeConversationId]);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
+
+  // Determine active conversation and whether it is read-only
+  const activeConv = useMemo(() => {
+    if (activeConversationId === null) return null;
+    return conversations.find((c) => c.id === activeConversationId);
+  }, [conversations, activeConversationId]);
+
+  const isCurrentSemesterActive = useMemo(() => {
+    if (!activeConv) return true;
+    return activeConv.isSemesterActive !== false;
+  }, [activeConv]);
+
+  // Filter conversations by selected semester & search query
+  const filteredConversations = useMemo(() => {
+    return conversations.filter((c) => {
+      // Semester filter
+      if (selectedSemester !== 'ALL') {
+        if (c.semesterName && c.semesterName !== selectedSemester) {
+          return false;
+        }
+      }
+      // Lecturer class filter
+      if (isLecturer && selectedClassId) {
+        if (c.courseId !== selectedClassId) {
+          return false;
+        }
+      }
+      // Search text filter
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const matchPartner = c.partnerName?.toLowerCase().includes(q);
+        const matchCourse = c.courseName?.toLowerCase().includes(q) || c.courseCode?.toLowerCase().includes(q);
+        const matchStudentCode = c.partnerStudentCode?.toLowerCase().includes(q);
+        if (!matchPartner && !matchCourse && !matchStudentCode) return false;
+      }
+      return true;
+    });
+  }, [conversations, selectedSemester, selectedClassId, searchQuery, isLecturer]);
+
+  // Lecturer filtered classes by semester
+  const filteredLecturerClasses = useMemo(() => {
+    if (!isLecturer) return [];
+    return lecturerClasses.filter((c) => {
+      if (selectedSemester !== 'ALL') {
+        const sName = c.semester || c.semesterName;
+        if (sName && sName !== selectedSemester) return false;
+      }
+      return true;
+    });
+  }, [lecturerClasses, selectedSemester, isLecturer]);
+
+  // Auto select first class for lecturer if none selected
+  useEffect(() => {
+    if (isLecturer && filteredLecturerClasses.length > 0 && !selectedClassId) {
+      setSelectedClassId(filteredLecturerClasses[0].id || filteredLecturerClasses[0].classGroupId);
+    }
+  }, [isLecturer, filteredLecturerClasses, selectedClassId]);
+
+  // Send message
+  const handleSendMessage = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const text = inputContent.trim();
+    if (!text || activeConversationId === null || sending) return;
+
+    if (!isCurrentSemesterActive) {
+      alert('Học kỳ của lớp học phần này đã kết thúc. Cuộc trò chuyện đang ở chế độ chỉ xem, không thể gửi tin nhắn mới.');
+      return;
+    }
+
+    setInputContent('');
+    setSending(true);
+
+    try {
+      const newMsg = await chatService.sendMessage({
+        conversationId: activeConversationId,
+        content: text,
+      });
+      setMessages((prev) => [...prev, newMsg]);
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === activeConversationId
+            ? { ...c, lastMessage: text, lastMessageTime: new Date().toISOString() }
+            : c
+        )
+      );
+    } catch (err: any) {
+      console.error('Failed to send message:', err);
+      const errMsg = err.response?.data?.message || err.message || 'Không thể gửi tin nhắn. Vui lòng thử lại!';
+      alert(errMsg);
+      setInputContent(text);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  // Open modal to start new chat
+  const handleOpenNewChat = async () => {
+    setShowNewChatModal(true);
+    setLoadingModalData(true);
+
+    try {
+      if (isLecturer) {
+        // Lecturer wants to message a student from currently selected class
+        if (!selectedClassId) {
+          alert('Vui lòng chọn một Lớp học phần trước');
+          setShowNewChatModal(false);
+          return;
+        }
+        const res = await api.get(`/class-groups/${selectedClassId}/students`);
+        setClassStudentsList(res.data || []);
+      } else {
+        // Student wants to message Lecturer of an active class
+        const res = await api.get('/class-groups');
+        const rawList = res.data || [];
+        // Chỉ hiển thị các lớp thuộc học kỳ đang hoạt động
+        const activeList = rawList
+          .filter((c: any) => c.isActive !== false)
+          .map((c: any) => ({
+            courseId: c.id || c.classGroupId,
+            courseName: c.courseName || c.name,
+            courseCode: c.courseCode || c.code,
+            partnerName: c.lecturerName || 'Chưa phân công Giảng viên',
+            partnerId: c.lecturerId,
+          }));
+        setActiveCoursesList(activeList);
+      }
+    } catch (err) {
+      console.error('Failed to load new chat data:', err);
+    } finally {
+      setLoadingModalData(false);
+    }
+  };
+
+  // Start chat with partner
+  const startChat = async (courseId: number, targetUserId?: number) => {
+    if (!targetUserId) {
+      alert('Không tìm thấy thông tin đối phương để nhắn tin');
+      return;
+    }
+    try {
+      setShowNewChatModal(false);
+      const res = await chatService.getOrCreateConversation(courseId, targetUserId);
+      await fetchConversations();
+      setActiveConversationId(res.conversationId);
+    } catch (err: any) {
+      alert(err.response?.data?.message || err.message || 'Không thể tạo cuộc trò chuyện');
+    }
+  };
+
+  const selectedClassObj = lecturerClasses.find(
+    (c) => (c.id || c.classGroupId) === selectedClassId
+  );
+
+  return (
+    <div className="max-w-[1520px] mx-auto px-4 sm:px-6 py-6">
+      {/* Top Bar: Title & Semester Filter */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-4 bg-white p-4 rounded-2xl border border-slate-200/90 shadow-sm">
+        <div>
+          <h1 className="text-xl font-black text-[#022448] flex items-center gap-2">
+            <svg className="w-6 h-6 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+            </svg>
+            <span>Hệ thống Nhắn tin {isLecturer ? '(Giảng viên)' : '(Sinh viên)'}</span>
+          </h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Trao đổi thông tin học phần trực tiếp giữa Sinh viên và Giảng viên
+          </p>
+        </div>
+
+        {/* Semester Filter Selector */}
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          <div className="flex items-center gap-1.5">
+            <select
+              value={selectedSemester}
+              onChange={(e) => {
+                setSelectedSemester(e.target.value);
+                setActiveConversationId(null);
+              }}
+              className="px-3 py-1.5 text-xs font-bold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-[#0055c9] outline-none transition-all cursor-pointer shadow-sm text-[#022448]"
+            >
+              <option value="ALL">Tất cả học kỳ</option>
+              {semestersList.map((s) => (
+                <option key={s.id} value={s.name}>
+                  {s.name} {s.isCurrent ? ' [Hiện tại]' : ''}
+                </option>
+              ))}
+            </select>
+            {isCurrentSemesterActive && selectedSemester !== 'ALL' && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 whitespace-nowrap">
+                Hiện tại
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Main Container Card */}
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm flex h-[calc(100vh-185px)] min-h-[640px] overflow-hidden">
+        
+        {/* TẦNG 1: Danh sách Lớp Học Phần (Dành riêng cho Giảng viên) */}
+        {isLecturer && (
+          <div className="w-64 border-r border-slate-100 flex flex-col shrink-0 bg-slate-50/50">
+            <div className="p-3.5 border-b border-slate-100 flex items-center justify-between">
+              <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">Lớp học phần</h2>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-[#0055c9]">
+                {filteredLecturerClasses.length} lớp
+              </span>
+            </div>
+
+            <div className="flex-1 overflow-y-auto divide-y divide-slate-100 p-2 space-y-1">
+              {filteredLecturerClasses.length === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-400">
+                  Không có lớp học phần nào trong học kỳ này
+                </div>
+              ) : (
+                filteredLecturerClasses.map((c) => {
+                  const cId = c.id || c.classGroupId;
+                  const isSelected = selectedClassId === cId;
+                  const countInClass = conversations.filter((cv) => cv.courseId === cId).length;
+
+                  return (
+                    <div
+                      key={cId}
+                      onClick={() => {
+                        setSelectedClassId(cId);
+                        setActiveConversationId(null);
+                      }}
+                      className={`p-3 rounded-xl cursor-pointer transition-all ${
+                        isSelected
+                          ? 'bg-[#0055c9] text-white shadow-sm'
+                          : 'hover:bg-white text-slate-700 border border-transparent hover:border-slate-200'
+                      }`}
+                    >
+                      <p className={`text-xs font-bold truncate ${isSelected ? 'text-white' : 'text-[#022448]'}`}>
+                        {c.code || c.courseCode} — {c.name || c.courseName}
+                      </p>
+                      <div className="flex items-center justify-between mt-1.5">
+                        <span className={`text-[10px] font-semibold ${isSelected ? 'text-blue-100' : 'text-slate-500'}`}>
+                          {c.semester || 'HK2-2026'}
+                        </span>
+                        {countInClass > 0 && (
+                          <span
+                            className={`text-[10px] font-bold px-1.5 py-0.2 rounded-full ${
+                              isSelected ? 'bg-white text-[#0055c9]' : 'bg-slate-200 text-slate-700'
+                            }`}
+                          >
+                            {countInClass} hội thoại
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TẦNG 2: Danh sách Cuộc Trò Chuyện */}
+        <div className="w-80 lg:w-96 border-r border-slate-100 flex flex-col shrink-0">
+          {/* Header */}
+          <div className="p-3.5 border-b border-slate-100 flex items-center justify-between">
+            <div>
+              <h2 className="text-base font-black text-[#022448]">
+                {isLecturer ? 'Sinh viên' : 'Hội thoại'}
+              </h2>
+              {isLecturer && selectedClassObj && (
+                <p className="text-[10px] font-bold text-[#0055c9] truncate max-w-[200px]">
+                  {selectedClassObj.code || selectedClassObj.courseCode} — {selectedClassObj.name}
+                </p>
+              )}
+            </div>
+
+            {/* Start new chat button */}
+            <button
+              onClick={handleOpenNewChat}
+              className="p-2 rounded-xl bg-[#eff4ff] text-[#0055c9] hover:bg-[#0055c9] hover:text-white transition-all shadow-sm flex items-center gap-1"
+              title={isLecturer ? 'Nhắn cho sinh viên trong lớp' : 'Nhắn tin với Giảng viên'}
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+              </svg>
+              <span className="text-[11px] font-bold hidden sm:inline">
+                {isLecturer ? 'Thêm SV' : 'Tin mới'}
+              </span>
+            </button>
+          </div>
+
+          {/* Search bar */}
+          <div className="px-3.5 py-2 border-b border-slate-100">
+            <div className="relative">
+              <input
+                type="text"
+                placeholder={isLecturer ? 'Tìm tên, mã số SV...' : 'Tìm giảng viên, môn học...'}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-[#0055c9] focus:ring-1 focus:ring-[#0055c9] outline-none transition-all"
+              />
+              <svg className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+              </svg>
+            </div>
+          </div>
+
+          {/* Conversations List */}
+          <div className="flex-1 overflow-y-auto divide-y divide-slate-50">
+            {loadingConversations ? (
+              <div className="p-8 text-center text-xs text-slate-400">Đang tải cuộc trò chuyện...</div>
+            ) : filteredConversations.length === 0 ? (
+              <div className="p-8 text-center">
+                <p className="text-xs text-slate-400">Chưa có cuộc trò chuyện nào</p>
+                <button
+                  onClick={handleOpenNewChat}
+                  className="mt-3 px-3.5 py-1.5 rounded-xl bg-[#0055c9] text-white text-xs font-bold shadow-sm"
+                >
+                  {isLecturer ? 'Chọn SV để nhắn tin' : 'Bắt đầu nhắn tin'}
+                </button>
+              </div>
+            ) : (
+              filteredConversations.map((item) => {
+                const isSelected = item.id === activeConversationId;
+                const isEnded = item.isSemesterActive === false;
+
+                return (
+                  <div
+                    key={item.id}
+                    onClick={() => setActiveConversationId(item.id)}
+                    className={`p-3 flex items-start gap-3 cursor-pointer transition-colors ${
+                      isSelected ? 'bg-blue-50/70 border-l-4 border-l-[#0055c9]' : 'hover:bg-slate-50'
+                    }`}
+                  >
+                    {/* Avatar */}
+                    <div className="w-9 h-9 rounded-full bg-[#022448] text-white flex items-center justify-center text-xs font-bold shrink-0 shadow-sm">
+                      {item.partnerName ? item.partnerName.charAt(0).toUpperCase() : 'U'}
+                    </div>
+
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between mb-0.5">
+                        <h4 className="text-xs font-bold text-[#022448] truncate">
+                          {item.partnerName} {item.partnerStudentCode ? `(${item.partnerStudentCode})` : ''}
+                        </h4>
+                        <span className="text-[10px] text-slate-400 shrink-0">
+                          {item.lastMessageTime ? new Date(item.lastMessageTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : ''}
+                        </span>
+                      </div>
+
+                      {/* Course and Semester Tag */}
+                      <div className="flex items-center gap-1.5 mb-1">
+                        <span className="text-[10px] font-semibold text-[#0055c9] truncate">
+                          {item.courseCode}
+                        </span>
+                        {item.semesterName && (
+                          <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded ${
+                            isEnded ? 'bg-slate-100 text-slate-500' : 'bg-emerald-50 text-emerald-700'
+                          }`}>
+                            {item.semesterName}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Last message & unread badge */}
+                      <div className="flex items-center justify-between">
+                        <p className={`text-xs truncate ${item.unreadCount > 0 ? 'font-bold text-slate-900' : 'text-slate-500'}`}>
+                          {item.lastMessage || 'Chưa có tin nhắn'}
+                        </p>
+                        {item.unreadCount > 0 && (
+                          <span className="bg-[#0055c9] text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full min-w-[18px] text-center ml-2">
+                            {item.unreadCount}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        {/* TẦNG 3: Khung Chat Chi Tiết */}
+        <div className="flex-1 flex flex-col bg-slate-50/40">
+          {activeConv ? (
+            <>
+              {/* Chat Header */}
+              <div className="p-3.5 bg-white border-b border-slate-100 flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-full bg-[#0055c9] text-white flex items-center justify-center font-bold text-sm shadow-sm">
+                    {activeConv.partnerName ? activeConv.partnerName.charAt(0).toUpperCase() : 'U'}
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-sm font-bold text-[#022448]">
+                        {activeConv.partnerName} {activeConv.partnerStudentCode ? `(${activeConv.partnerStudentCode})` : ''}
+                      </h3>
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#eff4ff] text-[#0055c9]">
+                        {activeConv.partnerRole === 'LECTURER' ? 'Giảng viên' : 'Sinh viên'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500">
+                      {activeConv.courseCode} — {activeConv.courseName}
+                      {activeConv.semesterName ? ` • ${activeConv.semesterName}` : ''}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Status Badge */}
+                {!isCurrentSemesterActive && (
+                  <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1">
+                    <span>🔒 Học kỳ đã kết thúc</span>
+                  </span>
+                )}
+              </div>
+
+              {/* Read-Only Notice Banner if semester is ended */}
+              {!isCurrentSemesterActive && (
+                <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs font-bold text-amber-800 flex items-center justify-center gap-2">
+                  <svg className="w-4 h-4 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                  </svg>
+                  <span>Học kỳ này đã kết thúc. Cuộc trò chuyện ở chế độ chỉ xem, không thể gửi tin nhắn mới.</span>
+                </div>
+              )}
+
+              {/* Messages Scroll Area */}
+              <div className="flex-1 overflow-y-auto p-4 space-y-3">
+                {loadingMessages ? (
+                  <div className="text-center py-20 text-xs text-slate-400">Đang tải tin nhắn...</div>
+                ) : messages.length === 0 ? (
+                  <div className="text-center py-20 text-xs text-slate-400">
+                    Bắt đầu cuộc trò chuyện bằng cách nhập tin nhắn bên dưới 👇
+                  </div>
+                ) : (
+                  messages.map((msg) => {
+                    const isMe = msg.senderId === currentUserId;
+                    const timeStr = msg.createdAt
+                      ? new Date(msg.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+                      : '';
+                    return (
+                      <div
+                        key={msg.id}
+                        className={`flex ${isMe ? 'justify-end' : 'justify-start'}`}
+                      >
+                        <div
+                          className={`max-w-[70%] px-4 py-2.5 rounded-2xl shadow-sm text-sm ${
+                            isMe
+                              ? 'bg-[#0055c9] text-white rounded-br-none'
+                              : 'bg-white border border-slate-200 text-slate-800 rounded-bl-none'
+                          }`}
+                        >
+                          {!isMe && (
+                            <p className="text-[10px] font-bold text-[#0055c9] mb-0.5">{msg.senderName}</p>
+                          )}
+                          <p className="leading-relaxed whitespace-pre-wrap">{msg.content}</p>
+                          <p className={`text-[10px] mt-1 text-right ${isMe ? 'text-blue-100' : 'text-slate-400'}`}>
+                            {timeStr}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+                <div ref={messagesEndRef} />
+              </div>
+
+              {/* Chat Input Bar */}
+              <form onSubmit={handleSendMessage} className="p-3 bg-white border-t border-slate-200 flex items-center gap-2">
+                <input
+                  type="text"
+                  placeholder={
+                    isCurrentSemesterActive
+                      ? 'Nhập tin nhắn... (Nhấn Enter để gửi)'
+                      : 'Học kỳ đã kết thúc (Chế độ chỉ xem)'
+                  }
+                  disabled={!isCurrentSemesterActive || sending}
+                  value={inputContent}
+                  onChange={(e) => setInputContent(e.target.value)}
+                  className="flex-1 px-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-[#0055c9] focus:ring-1 focus:ring-[#0055c9] outline-none disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+                />
+                <button
+                  type="submit"
+                  disabled={!isCurrentSemesterActive || !inputContent.trim() || sending}
+                  className="px-5 py-2.5 rounded-xl bg-[#0055c9] hover:bg-[#0044a5] disabled:bg-slate-200 disabled:cursor-not-allowed text-white font-bold text-xs shadow-md transition-all flex items-center gap-1.5"
+                >
+                  <span>Gửi</span>
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" />
+                  </svg>
+                </button>
+              </form>
+            </>
+          ) : (
+            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-slate-400">
+              <svg className="w-16 h-16 text-slate-300 mb-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+              </svg>
+              <h3 className="text-base font-bold text-slate-700">Chọn cuộc trò chuyện</h3>
+              <p className="text-xs text-slate-400 max-w-sm mt-1">
+                {isLecturer
+                  ? 'Chọn lớp học phần ở cột trái, sau đó chọn sinh viên để trao đổi.'
+                  : 'Chọn một hội thoại từ danh sách bên trái hoặc nhấn nút "Tin mới" để bắt đầu trao đổi với Giảng viên.'}
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* MODAL: Tạo cuộc trò chuyện mới */}
+      {showNewChatModal && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-100">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
+              <h3 className="font-extrabold text-[#022448] text-base">
+                {isLecturer ? 'Chọn Sinh viên trong lớp để nhắn tin' : 'Chọn Giảng viên để nhắn tin (Học kỳ hiện tại)'}
+              </h3>
+              <button onClick={() => setShowNewChatModal(false)} className="text-slate-400 hover:text-slate-600">
+                ✕
+              </button>
+            </div>
+
+            {loadingModalData ? (
+              <div className="py-12 text-center text-xs text-slate-400">Đang tải danh sách...</div>
+            ) : isLecturer ? (
+              // Lecturer Modal Content: List of students in selected class
+              classStudentsList.length === 0 ? (
+                <div className="py-12 text-center text-xs text-slate-400">
+                  Lớp học phần này chưa có sinh viên ghi danh
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-96 overflow-y-auto">
+                  {classStudentsList.map((stu) => (
+                    <div
+                      key={stu.id}
+                      onClick={() => startChat(Number(selectedClassId), Number(stu.id))}
+                      className="p-3 rounded-xl border border-slate-200 hover:border-[#0055c9] hover:bg-blue-50/40 cursor-pointer transition-all flex items-center justify-between"
+                    >
+                      <div>
+                        <p className="text-sm font-bold text-slate-800">{stu.name}</p>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          MSSV: <span className="font-semibold text-[#0055c9]">{stu.studentId}</span> • {stu.email}
+                        </p>
+                      </div>
+                      <span className="text-xs font-bold text-[#0055c9]">Nhắn tin →</span>
+                    </div>
+                  ))}
+                </div>
+              )
+            ) : (
+              // Student Modal Content: Active courses only
+              activeCoursesList.length === 0 ? (
+                <div className="py-12 text-center text-xs text-slate-400">
+                  Không tìm thấy lớp học phần nào đang hoạt động trong học kỳ hiện tại
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-96 overflow-y-auto">
+                  {activeCoursesList.map((item, index) => (
+                    <div
+                      key={index}
+                      onClick={() => startChat(item.courseId, item.partnerId)}
+                      className="p-3.5 rounded-xl border border-slate-200 hover:border-[#0055c9] hover:bg-blue-50/40 cursor-pointer transition-all flex items-center justify-between"
+                    >
+                      <div>
+                        <p className="text-xs font-bold text-[#0055c9]">{item.courseCode} — {item.courseName}</p>
+                        <p className="text-sm font-bold text-slate-800 mt-0.5">{item.partnerName}</p>
+                      </div>
+                      <span className="text-xs font-bold text-[#0055c9]">Nhắn tin →</span>
+                    </div>
+                  ))}
+                </div>
+              )
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

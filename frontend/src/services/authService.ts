@@ -14,6 +14,11 @@ export interface LoginResponse {
   gender?: string;
   phone?: string;
   dob?: string;
+  classGroupId?: string;
+  classGroupName?: string;
+  departmentName?: string;
+  studentCode?: string;
+  status?: boolean;
 }
 
 export interface UserInfo {
@@ -24,6 +29,11 @@ export interface UserInfo {
   gender?: string;
   phone?: string;
   dob?: string;
+  classGroupId?: string;
+  classGroupName?: string;
+  departmentName?: string;
+  studentCode?: string;
+  status?: boolean;
 }
 
 export const authService = {
@@ -37,6 +47,13 @@ export const authService = {
       email: data.email,
       role: data.role,
       gender: data.gender || 'Nam',
+      phone: data.phone || '',
+      dob: data.dob || '',
+      classGroupId: data.classGroupId || '',
+      classGroupName: data.classGroupName || '',
+      departmentName: data.departmentName || '',
+      studentCode: data.studentCode || (data.email ? data.email.split('@')[0] : data.userId),
+      status: data.status !== false,
     }));
     return data;
   },

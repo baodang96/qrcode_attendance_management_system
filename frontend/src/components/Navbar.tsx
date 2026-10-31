@@ -1,6 +1,8 @@
 import { useState, useRef, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import notificationService, { NotificationItem } from '../services/notificationService';
+import { chatService } from '../services/chatService';
 
 export default function Navbar() {
   const { user, logout } = useAuth();
@@ -8,25 +10,133 @@ export default function Navbar() {
   const navigate = useNavigate();
 
   const [menuOpen, setMenuOpen] = useState(false);
-  const [showProfileModal, setShowProfileModal] = useState(false);
-  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [unreadCount, setUnreadCount] = useState<number>(0);
+  const [unreadMessages, setUnreadMessages] = useState<number>(0);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [loadingNotifs, setLoadingNotifs] = useState(false);
 
   // Settings State
   const [language, setLanguage] = useState<'VI' | 'EN'>('VI');
   const [darkMode, setDarkMode] = useState<boolean>(false);
 
   const menuRef = useRef<HTMLDivElement>(null);
+  const notifRef = useRef<HTMLDivElement>(null);
 
-  // Click outside to close submenu
+  // Load unread counts & listen for click outside
+  useEffect(() => {
+    const loadCounts = async () => {
+      try {
+        const count = await notificationService.getUnreadCount();
+        setUnreadCount(count);
+      } catch (err) {
+        // quiet error
+      }
+
+      if (user?.role === 'STUDENT' || user?.role === 'LECTURER') {
+        try {
+          const convs = await chatService.getConversations();
+          const totalUnreadChat = (convs || []).reduce((sum, c) => sum + (c.unreadCount || 0), 0);
+          setUnreadMessages(totalUnreadChat);
+        } catch (err) {
+          // quiet error
+        }
+      }
+    };
+
+    if (user) {
+      loadCounts();
+      const interval = setInterval(loadCounts, 10000);
+      return () => clearInterval(interval);
+    }
+  }, [user]);
+
+  // Click outside to close submenu & notifications
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
         setMenuOpen(false);
       }
+      if (notifRef.current && !notifRef.current.contains(event.target as Node)) {
+        setNotifOpen(false);
+      }
     }
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
+
+  const handleOpenNotif = async () => {
+    const nextState = !notifOpen;
+    setNotifOpen(nextState);
+    if (nextState) {
+      setLoadingNotifs(true);
+      try {
+        const [list, count] = await Promise.all([
+          notificationService.getNotifications(0, 10),
+          notificationService.getUnreadCount()
+        ]);
+        // Sắp xếp: Ưu tiên Hệ thống trước (tagType === 'SYSTEM' || type === 'SYSTEM'), sau đó Giảng viên, cùng cấp xếp theo thời gian mới nhất
+        const sorted = [...list].sort((a, b) => {
+          const pA = a.tagType === 'SYSTEM' || a.type === 'SYSTEM' ? 1 : 2;
+          const pB = b.tagType === 'SYSTEM' || b.type === 'SYSTEM' ? 1 : 2;
+          if (pA !== pB) return pA - pB;
+          return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+        });
+        setNotifications(sorted);
+        setUnreadCount(count);
+      } catch (err) {
+        console.error('Failed to load notifications dropdown:', err);
+      } finally {
+        setLoadingNotifs(false);
+      }
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    try {
+      await notificationService.markAllAsRead();
+      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      setUnreadCount(0);
+    } catch (err) {
+      console.error('Failed to mark all as read:', err);
+    }
+  };
+
+  const handleNotifItemClick = async (item: NotificationItem) => {
+    if (!item.isRead) {
+      try {
+        await notificationService.markAsRead(item.id);
+        setNotifications((prev) =>
+          prev.map((n) => (n.id === item.id ? { ...n, isRead: true } : n))
+        );
+        setUnreadCount((prev) => Math.max(0, prev - 1));
+      } catch (err) {
+        console.error('Failed to mark as read:', err);
+      }
+    }
+    setNotifOpen(false);
+    navigate('/notifications');
+  };
+
+  const formatTimestamp = (dateString?: string) => {
+    if (!dateString) return '';
+    const date = new Date(dateString);
+    const hours = date.getHours().toString().padStart(2, '0');
+    const minutes = date.getMinutes().toString().padStart(2, '0');
+    const day = date.getDate().toString().padStart(2, '0');
+    const month = (date.getMonth() + 1).toString().padStart(2, '0');
+    const year = date.getFullYear();
+    return `${hours}:${minutes} ${day}/${month}/${year}`;
+  };
+
+  const getInitials = (name?: string) => {
+    if (!name) return 'U';
+    const parts = name.trim().split(/\s+/);
+    if (parts.length >= 2) {
+      return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+    }
+    return name.slice(0, 2).toUpperCase();
+  };
 
   const isActive = (path: string) => location.pathname === path;
   const navItems = getNavItems(user?.role);
@@ -96,36 +206,157 @@ export default function Navbar() {
                 }`}
               >
                 {item.icon}
-                {item.label}
+                <span>{item.label}</span>
+                {item.path === '/messages' && unreadMessages > 0 && (
+                  <span className="bg-red-500 text-white text-[10px] font-black rounded-full min-w-[18px] h-[18px] px-1 flex items-center justify-center shadow-sm -ml-0.5">
+                    {unreadMessages > 99 ? '99+' : unreadMessages}
+                  </span>
+                )}
               </Link>
             ))}
           </div>
 
-          {/* User Menu Avatar Trigger with Dropdown Popover */}
-          <div className="relative shrink-0" ref={menuRef}>
-            <div className="flex items-center gap-3">
+          {/* Right Action Area: Bell Notifications + User Menu */}
+          <div className="flex items-center gap-3 shrink-0">
+            {/* Notification Bell Dropdown Trigger (Ảnh 1) */}
+            <div className="relative" ref={notifRef}>
+              <button
+                onClick={handleOpenNotif}
+                className="w-10 h-10 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center transition-all relative focus:outline-none"
+                aria-label="Thông báo"
+                title="Thông báo"
+              >
+                <svg className="w-5 h-5 text-slate-700" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                </svg>
+                {unreadCount > 0 && (
+                  <span className="absolute -top-1 -right-1 bg-[#adc8f5] text-[#0055c9] text-[11px] font-bold rounded-full min-w-[20px] h-5 px-1 flex items-center justify-center border-2 border-white shadow-sm">
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
+                )}
+              </button>
+
+              {/* Notification Popover Dropdown (Ảnh 1) */}
+              {notifOpen && (
+                <div className="absolute right-0 sm:-right-16 mt-3 w-80 sm:w-96 bg-white rounded-2xl shadow-2xl border border-slate-200 p-0 z-50 animate-fade-in flex flex-col max-h-[500px] overflow-hidden">
+                  {/* Dropdown Header */}
+                  <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+                    <div>
+                      <h3 className="font-extrabold text-sm text-[#022448]">Thông báo</h3>
+                      <p className="text-[11px] text-slate-500 font-medium">
+                        {unreadCount > 0 ? `${unreadCount} thông báo chưa đọc` : '0 thông báo chưa đọc'}
+                      </p>
+                    </div>
+                    {unreadCount > 0 && (
+                      <button
+                        onClick={handleMarkAllRead}
+                        className="text-xs font-semibold text-slate-600 hover:text-[#0055c9] flex items-center gap-1 transition-colors"
+                      >
+                        <span>✓</span>
+                        <span>Đánh dấu tất cả đã đọc</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Dropdown Items List */}
+                  <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+                    {loadingNotifs ? (
+                      <div className="py-8 text-center text-xs text-slate-400">Đang tải thông báo...</div>
+                    ) : notifications.length === 0 ? (
+                      <div className="py-8 text-center text-xs text-slate-400">Không có thông báo nào</div>
+                    ) : (
+                      notifications.map((item) => (
+                        <div
+                          key={item.id}
+                          onClick={() => handleNotifItemClick(item)}
+                          className={`p-3.5 hover:bg-slate-50 cursor-pointer transition-colors ${
+                            !item.isRead ? 'bg-blue-50/25' : ''
+                          }`}
+                        >
+                          {/* Title & Tag */}
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-2 flex-1 min-w-0">
+                              {!item.isRead && (
+                                <span className="w-2 h-2 rounded-full bg-[#0055c9] shrink-0" />
+                              )}
+                              <h4 className="text-xs font-bold text-[#022448] truncate">
+                                {item.title}
+                              </h4>
+                            </div>
+
+                            {item.tagType === 'USER' ? (
+                              <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-[#0055c9] border border-blue-200">
+                                <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                                </svg>
+                                <span>{item.tag || 'Giảng viên'}</span>
+                              </span>
+                            ) : (
+                              <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+                                <svg className="w-3 h-3 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                                </svg>
+                                <span>{item.tag || 'Hệ thống'}</span>
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Body snippet */}
+                          {item.body && (
+                            <p className="text-[11px] text-slate-600 line-clamp-2 mt-1 leading-relaxed pl-4">
+                              {item.body}
+                            </p>
+                          )}
+
+                          {/* Time */}
+                          <p className="text-[10px] text-slate-400 mt-1 pl-4">
+                            {formatTimestamp(item.createdAt)}
+                          </p>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  {/* Dropdown Footer: Xem tất cả */}
+                  <div className="p-2 border-t border-slate-100 text-center bg-white">
+                    <button
+                      onClick={() => {
+                        setNotifOpen(false);
+                        navigate('/notifications');
+                      }}
+                      className="text-xs font-bold text-[#0055c9] hover:underline w-full py-1.5 transition-colors"
+                    >
+                      Xem tất cả
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* User Menu Avatar Trigger with Dropdown Popover */}
+            <div className="relative shrink-0" ref={menuRef}>
               <div
                 onClick={() => setMenuOpen(!menuOpen)}
-                className="hidden sm:flex flex-col items-end cursor-pointer group shrink-0"
+                className="flex items-center gap-2.5 cursor-pointer group shrink-0"
               >
-                <span className="text-xs xl:text-sm font-bold text-[#022448] group-hover:text-[#0055c9] transition-colors whitespace-nowrap">
-                  {user?.name}
-                </span>
-                <span className={`text-[10px] font-bold px-2 py-0.5 rounded border whitespace-nowrap ${roleInfo.bg}`}>
-                  {roleInfo.label}
-                </span>
-              </div>
+                {/* Avatar Button */}
+                <div
+                  className="w-10 h-10 rounded-full bg-[#022448] group-hover:bg-[#0055c9] text-white flex items-center justify-center text-xs font-black shadow-md transition-all ring-2 ring-[#e5eeff] shrink-0"
+                  title="Tài khoản cá nhân"
+                >
+                  {getInitials(user?.name)}
+                </div>
 
-              {/* Clickable Avatar Button */}
-              <button
-                onClick={() => setMenuOpen(!menuOpen)}
-                className="w-10 h-10 rounded-full bg-[#022448] hover:bg-[#0055c9] text-white flex items-center justify-center text-sm font-black shadow-md transition-all ring-2 ring-[#e5eeff] focus:ring-[#0055c9] outline-none shrink-0"
-                aria-expanded={menuOpen}
-                title="Tài khoản cá nhân"
-              >
-                {user?.name ? user.name.charAt(0).toUpperCase() : 'U'}
-              </button>
-            </div>
+                {/* Name & Role */}
+                <div className="hidden sm:flex flex-col items-start shrink-0">
+                  <span className="text-xs xl:text-sm font-bold text-[#022448] group-hover:text-[#0055c9] transition-colors whitespace-nowrap">
+                    {user?.name}
+                  </span>
+                  <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded border whitespace-nowrap ${roleInfo.bg}`}>
+                    {roleInfo.label}
+                  </span>
+                </div>
+              </div>
 
             {/* Account Submenu Dropdown Popover (Matching Image 1 IUH Portal style) */}
             {menuOpen && (
@@ -196,7 +427,7 @@ export default function Navbar() {
                   <button
                     onClick={() => {
                       setMenuOpen(false);
-                      alert('Không có thông báo mới!');
+                      navigate('/notifications');
                     }}
                     className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-[#022448] hover:bg-[#f0f4fc] hover:text-[#0055c9] flex items-center gap-3 transition-colors"
                   >
@@ -255,6 +486,7 @@ export default function Navbar() {
             )}
           </div>
         </div>
+      </div>
 
         {/* Mobile Nav */}
         <div className="md:hidden flex gap-1 pb-3 overflow-x-auto">
@@ -268,7 +500,12 @@ export default function Navbar() {
                   : 'text-[#022448] hover:bg-[#e5eeff] bg-white border border-iuh-200'
               }`}
             >
-              {item.label}
+              <span>{item.label}</span>
+              {item.path === '/messages' && unreadMessages > 0 && (
+                <span className="bg-red-500 text-white text-[10px] font-black rounded-full min-w-[16px] h-4 px-1 flex items-center justify-center">
+                  {unreadMessages > 99 ? '99+' : unreadMessages}
+                </span>
+              )}
             </Link>
           ))}
         </div>
@@ -357,6 +594,19 @@ function getNavItems(role?: string) {
       icon: (
         <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+        </svg>
+      )
+    });
+  }
+
+  // Tin nhắn / Chat chỉ dành cho Giảng viên và Sinh viên (bỏ Quản trị viên)
+  if (role === 'STUDENT' || role === 'LECTURER') {
+    items.push({
+      path: '/messages',
+      label: 'Tin nhắn',
+      icon: (
+        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
         </svg>
       )
     });

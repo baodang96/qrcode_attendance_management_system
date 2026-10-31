@@ -8,8 +8,8 @@ import java.time.Instant;
 public class Department {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    private String id;
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
 
     @Column(nullable = false, unique = true)
     private String code; // Mã khoa, vd: CNTT, DTVT, QTKD
@@ -27,6 +27,13 @@ public class Department {
     private Instant updatedAt;
 
     public Department() {}
+
+    public Department(Long id, String code, String name) {
+        this.id = id;
+        this.code = code;
+        this.name = name;
+        this.status = true;
+    }
 
     public Department(String code, String name) {
         this.code = code;
@@ -52,8 +59,8 @@ public class Department {
         this.updatedAt = Instant.now();
     }
 
-    public String getId() { return id; }
-    public void setId(String id) { this.id = id; }
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
 
     public String getCode() { return code; }
     public void setCode(String code) { this.code = code; }
