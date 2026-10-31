@@ -5,9 +5,8 @@ public class ScoreConfigResponse {
     private String classGroupId;
     private Boolean enabled;
     private Double defaultScore;
-    private Double absentExcusedPenalty;
-    private Double absentUnexcusedPenalty;
-    private Double bonusScore;
+    private Double absentPenalty;
+    private Double latePenalty;
 
     public ScoreConfigResponse() {}
 
@@ -23,12 +22,9 @@ public class ScoreConfigResponse {
     public Double getDefaultScore() { return defaultScore; }
     public void setDefaultScore(Double defaultScore) { this.defaultScore = defaultScore; }
 
-    public Double getAbsentExcusedPenalty() { return absentExcusedPenalty; }
-    public void setAbsentExcusedPenalty(Double absentExcusedPenalty) { this.absentExcusedPenalty = absentExcusedPenalty; }
+    public Double getAbsentPenalty() { return absentPenalty; }
+    public void setAbsentPenalty(Double absentPenalty) { this.absentPenalty = absentPenalty; }
 
-    public Double getAbsentUnexcusedPenalty() { return absentUnexcusedPenalty; }
-    public void setAbsentUnexcusedPenalty(Double absentUnexcusedPenalty) { this.absentUnexcusedPenalty = absentUnexcusedPenalty; }
-
-    public Double getBonusScore() { return bonusScore; }
-    public void setBonusScore(Double bonusScore) { this.bonusScore = bonusScore; }
+    public Double getLatePenalty() { return latePenalty; }
+    public void setLatePenalty(Double latePenalty) { this.latePenalty = latePenalty; }
 }

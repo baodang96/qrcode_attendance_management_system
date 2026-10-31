@@ -5,9 +5,8 @@ export interface ScoreConfig {
   classGroupId: string;
   enabled: boolean;
   defaultScore: number;
-  absentExcusedPenalty: number;
-  absentUnexcusedPenalty: number;
-  bonusScore: number;
+  absentPenalty: number;
+  latePenalty: number;
 }
 
 export interface AttendanceScore {
@@ -28,7 +27,8 @@ export interface StudentScoreSummary {
   studentName: string;
   studentEmail: string;
   sessionScores: AttendanceScore[];
-  averageScore: number;
+  averageScore?: number;
+  totalScore: number;
 }
 
 export interface SessionScoreStat {

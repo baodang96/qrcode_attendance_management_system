@@ -2,8 +2,13 @@ import React from 'react';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Platform } from 'react-native';
+import { useChatStore } from '@/stores/chatStore';
+import { useNotificationStore } from '@/stores/notificationStore';
 
 export default function StudentLayout() {
+  const unreadMessages = useChatStore((state) => state.unreadTotal);
+  const unreadNotifications = useNotificationStore((state) => state.unreadCount);
+
   return (
     <Tabs
       screenOptions={{
@@ -50,12 +55,17 @@ export default function StudentLayout() {
         }}
       />
       <Tabs.Screen
-        name="attendance"
+        name="messages"
         options={{
-          title: 'Lịch sử',
+          title: 'Tin nhắn',
+          tabBarBadge: unreadMessages > 0 ? unreadMessages : undefined,
+          tabBarBadgeStyle: {
+            backgroundColor: '#0055c9',
+            fontSize: 10,
+          },
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons
-              name={focused ? 'time' : 'time-outline'}
+              name={focused ? 'chatbubbles' : 'chatbubbles-outline'}
               size={size}
               color={color}
             />
@@ -63,12 +73,12 @@ export default function StudentLayout() {
         }}
       />
       <Tabs.Screen
-        name="scores"
+        name="attendance"
         options={{
-          title: 'Điểm số',
+          title: 'Lịch sử',
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons
-              name={focused ? 'bar-chart' : 'bar-chart-outline'}
+              name={focused ? 'time' : 'time-outline'}
               size={size}
               color={color}
             />
@@ -86,6 +96,27 @@ export default function StudentLayout() {
               color={color}
             />
           ),
+        }}
+      />
+
+      {/* Hidden sub-screens in tab navigation */}
+      <Tabs.Screen
+        name="notifications"
+        options={{
+          href: null,
+        }}
+      />
+      <Tabs.Screen
+        name="chat/[id]"
+        options={{
+          href: null,
+          tabBarStyle: { display: 'none' },
+        }}
+      />
+      <Tabs.Screen
+        name="scores"
+        options={{
+          href: null,
         }}
       />
     </Tabs>

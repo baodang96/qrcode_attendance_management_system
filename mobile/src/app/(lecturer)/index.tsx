@@ -9,10 +9,13 @@ import { useAuth } from '@/hooks/useAuth';
 import { useLecturerDashboardQuery } from '@/hooks/queries/useLecturerDashboardQuery';
 import { generatePinFromToken } from '@/services/api';
 
+import { useNotificationStore } from '@/stores/notificationStore';
+
 export default function LecturerDashboardScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const { data, isLoading, refetch, isRefetching } = useLecturerDashboardQuery();
+  const unreadNotiCount = useNotificationStore((state) => state.unreadCount);
 
   const activeSession = data?.activeSessions && data.activeSessions.length > 0 ? data.activeSessions[0] : null;
 
@@ -36,12 +39,23 @@ export default function LecturerDashboardScreen() {
               {user?.name || 'ThS. Nguyễn Văn Giảng'}
             </Text>
           </View>
-          <TouchableOpacity
-            onPress={() => router.push('/(lecturer)/profile' as any)}
-            className="w-11 h-11 rounded-full bg-white items-center justify-center shadow-sm border border-gray-100"
-          >
-            <Ionicons name="school" size={22} color="#0055c9" />
-          </TouchableOpacity>
+          <View className="flex-row items-center">
+            <TouchableOpacity
+              onPress={() => router.push('/(lecturer)/notifications' as any)}
+              className="w-11 h-11 rounded-full bg-white items-center justify-center shadow-sm border border-gray-100 mr-2 relative"
+            >
+              <Ionicons name="notifications-outline" size={22} color="#0055c9" />
+              {unreadNotiCount > 0 && (
+                <View className="absolute top-2 right-2 bg-red-500 rounded-full w-2.5 h-2.5 border-2 border-white" />
+              )}
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => router.push('/(lecturer)/profile' as any)}
+              className="w-11 h-11 rounded-full bg-white items-center justify-center shadow-sm border border-gray-100"
+            >
+              <Ionicons name="school" size={22} color="#0055c9" />
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Active Session Alert (If any) */}

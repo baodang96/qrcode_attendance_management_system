@@ -23,8 +23,8 @@ export default function ClassScoresScreen() {
 
   // Score config form states
   const [defaultScore, setDefaultScore] = useState('10');
-  const [absentPenalty, setAbsentPenalty] = useState('2');
-  const [unexcusedPenalty, setUnexcusedPenalty] = useState('5');
+  const [absentPenalty, setAbsentPenalty] = useState('1');
+  const [latePenalty, setLatePenalty] = useState('0.5');
   const [savingConfig, setSavingConfig] = useState(false);
   const [calculating, setCalculating] = useState(false);
 
@@ -47,9 +47,8 @@ export default function ClassScoresScreen() {
           classGroupId,
           enabled: true,
           defaultScore: 10,
-          absentExcusedPenalty: 2,
-          absentUnexcusedPenalty: 5,
-          bonusScore: 0,
+          absentPenalty: 1,
+          latePenalty: 0.5,
         })),
         apiService.getClassScores(classGroupId).catch(() => []),
         apiService.getClassGroupStudents(classGroupId).catch(() => []),
@@ -57,8 +56,8 @@ export default function ClassScoresScreen() {
 
       setConfig(cfg);
       setDefaultScore(cfg.defaultScore?.toString() || '10');
-      setAbsentPenalty(cfg.absentExcusedPenalty?.toString() || '2');
-      setUnexcusedPenalty(cfg.absentUnexcusedPenalty?.toString() || '5');
+      setAbsentPenalty(cfg.absentPenalty?.toString() || '1');
+      setLatePenalty(cfg.latePenalty?.toString() || '0.5');
 
       if (scoreData.length > 0) {
         setScores(scoreData);
@@ -69,6 +68,7 @@ export default function ClassScoresScreen() {
           studentName: st.name,
           studentEmail: st.email,
           sessionScores: [],
+          totalScore: cfg.defaultScore || 10.0,
           averageScore: cfg.defaultScore || 10.0,
         }));
         setScores(mapped);
@@ -118,9 +118,8 @@ export default function ClassScoresScreen() {
         classGroupId,
         enabled: true,
         defaultScore: parseFloat(defaultScore) || 10,
-        absentExcusedPenalty: parseFloat(absentPenalty) || 2,
-        absentUnexcusedPenalty: parseFloat(unexcusedPenalty) || 5,
-        bonusScore: 0,
+        absentPenalty: parseFloat(absentPenalty) || 1,
+        latePenalty: parseFloat(latePenalty) || 0.5,
       });
       setConfig(updated);
       Toast.show({
@@ -140,14 +139,27 @@ export default function ClassScoresScreen() {
 
   const handleSaveAdjust = async () => {
     if (!adjustStudent || !classGroupId) return;
+    if (!adjustReason.trim()) {
+      Toast.show({
+        type: 'error',
+        text1: 'Thiếu lý do điều chỉnh',
+        text2: 'Vui lòng nhập lý do điều chỉnh điểm (bắt buộc).',
+      });
+      return;
+    }
     setSavingAdjust(true);
     try {
-      // Adjust score for the student
       const scoreVal = parseFloat(adjustScoreValue) || 10;
-      await apiService.updateStudentScore('manual_' + adjustStudent.studentId, { defaultScore: scoreVal } as any).catch(() => {});
+      if (adjustStudent.sessionScores && adjustStudent.sessionScores.length > 0) {
+        const latestSessionId = adjustStudent.sessionScores[adjustStudent.sessionScores.length - 1].sessionId;
+        await apiService.adjustStudentScore(latestSessionId, adjustStudent.studentId, {
+          newScore: scoreVal,
+          reason: adjustReason.trim(),
+        });
+      }
 
       setScores((prev) =>
-        prev.map((s) => (s.studentId === adjustStudent.studentId ? { ...s, averageScore: scoreVal } : s))
+        prev.map((s) => (s.studentId === adjustStudent.studentId ? { ...s, totalScore: scoreVal, averageScore: scoreVal } : s))
       );
 
       Toast.show({
@@ -160,6 +172,7 @@ export default function ClassScoresScreen() {
       Toast.show({
         type: 'error',
         text1: 'Lỗi điều chỉnh điểm',
+        text2: 'Không thể cập nhật điểm cho sinh viên.',
       });
     } finally {
       setSavingAdjust(false);
@@ -268,14 +281,15 @@ export default function ClassScoresScreen() {
               />
             }
             renderItem={({ item }) => {
-              const isEligible = item.averageScore >= 7.0;
+              const currentScore = item.totalScore ?? item.averageScore ?? 10.0;
+              const isEligible = currentScore >= 7.0;
 
               return (
                 <TouchableOpacity
                   activeOpacity={0.7}
                   onPress={() => {
                     setAdjustStudent(item);
-                    setAdjustScoreValue(item.averageScore.toString());
+                    setAdjustScoreValue(currentScore.toString());
                     setAdjustReason('');
                   }}
                 >
@@ -291,14 +305,14 @@ export default function ClassScoresScreen() {
                     <View className="items-end">
                       <Text
                         className={`text-lg font-extrabold ${
-                          item.averageScore >= 8.0
+                          currentScore >= 8.0
                             ? 'text-iuh-600'
-                            : item.averageScore >= 5.0
+                            : currentScore >= 5.0
                             ? 'text-amber-600'
                             : 'text-rose-600'
                         }`}
                       >
-                        {item.averageScore.toFixed(1)}
+                        {currentScore.toFixed(1)}
                       </Text>
                       <Badge
                         label={isEligible ? 'Đạt' : 'Cảnh báo'}
@@ -320,27 +334,27 @@ export default function ClassScoresScreen() {
               Cấu hình quy tắc chuyên cần
             </Text>
             <Text className="text-xs text-figma-muted mb-4">
-              Thiết lập thang điểm gốc và mức điểm trừ khi vắng học
+              Thiết lập điểm mặc định cả học kỳ, điểm trừ khi vắng và điểm trừ khi đi trễ
             </Text>
 
             <Input
-              label="Điểm gốc ban đầu (thường là 10)"
+              label="Điểm mặc định cả học kỳ (10.0)"
               value={defaultScore}
               onChangeText={setDefaultScore}
               keyboardType="numeric"
             />
 
             <Input
-              label="Điểm trừ mỗi buổi vắng có phép"
+              label="Điểm trừ mỗi buổi vắng (1.0)"
               value={absentPenalty}
               onChangeText={setAbsentPenalty}
               keyboardType="numeric"
             />
 
             <Input
-              label="Điểm trừ mỗi buổi vắng không phép"
-              value={unexcusedPenalty}
-              onChangeText={setUnexcusedPenalty}
+              label="Điểm trừ khi đi học muộn / QR mở lại (0.5)"
+              value={latePenalty}
+              onChangeText={setLatePenalty}
               keyboardType="numeric"
             />
 
@@ -370,7 +384,7 @@ export default function ClassScoresScreen() {
                 {adjustStudent.studentName}
               </Text>
               <Text className="text-xs text-figma-subtext mt-0.5">
-                MSSV: {adjustStudent.studentId} • Điểm hiện tại: {adjustStudent.averageScore.toFixed(1)}
+                MSSV: {adjustStudent.studentId} • Điểm hiện tại: {(adjustStudent.totalScore ?? adjustStudent.averageScore ?? 10).toFixed(1)}
               </Text>
             </View>
 
@@ -382,7 +396,7 @@ export default function ClassScoresScreen() {
             />
 
             <Input
-              label="Lý do điều chỉnh (cộng điểm phát biểu, thi đua...)"
+              label="Lý do điều chỉnh (bắt buộc: phát biểu, thi đua...)"
               placeholder="VD: Cộng điểm tích cực tham gia phát biểu bài"
               value={adjustReason}
               onChangeText={setAdjustReason}
@@ -393,6 +407,7 @@ export default function ClassScoresScreen() {
               variant="primary"
               size="lg"
               fullWidth
+              disabled={!adjustReason.trim()}
               loading={savingAdjust}
               onPress={handleSaveAdjust}
               className="mt-2"

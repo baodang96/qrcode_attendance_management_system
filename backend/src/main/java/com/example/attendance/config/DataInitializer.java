@@ -11,7 +11,9 @@ import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Component
 public class DataInitializer implements CommandLineRunner {
@@ -82,25 +84,28 @@ public class DataInitializer implements CommandLineRunner {
                     .or(() -> subjectRepository.findAll().stream().findFirst())
                     .orElseGet(() -> subjectRepository.save(new Subject("CS201", "Lập Trình Web (Java Spring)", defaultDept, 3)));
 
-            // 0. Initialize Semesters
-            Semester semExpired = semesterRepository.findByName("HK1-2025").orElse(null);
-            if (semExpired == null) {
+            // 0. Initialize Semesters if none exist
+            Semester semExpired = null;
+            Semester sem2 = null;
+            if (semesterRepository.count() == 0) {
                 try {
-                    semExpired = semesterRepository.save(new Semester("HK1-2025", LocalDate.of(2025, 1, 5), LocalDate.of(2025, 5, 30)));
+                    semExpired = semesterRepository.save(new Semester("HK1-2025-2026", LocalDate.of(2025, 8, 1), LocalDate.of(2025, 12, 31)));
+                    sem2 = semesterRepository.save(new Semester("HK1-2026-2027", LocalDate.of(2026, 8, 1), LocalDate.of(2026, 12, 31)));
                 } catch (Exception ex) {
-                    log.warn("Semester HK1-2025 save note: {}", ex.getMessage());
-                    semExpired = semesterRepository.findByName("HK1-2025").orElse(null);
+                    log.warn("Semester save note: {}", ex.getMessage());
                 }
-            }
-
-            Semester sem2 = semesterRepository.findByName("HK2-2026").orElse(null);
-            if (sem2 == null) {
-                try {
-                    sem2 = semesterRepository.save(new Semester("HK2-2026", LocalDate.of(2026, 6, 1), LocalDate.of(2026, 10, 15)));
-                } catch (Exception ex) {
-                    log.warn("Semester HK2-2026 save note: {}", ex.getMessage());
-                    sem2 = semesterRepository.findByName("HK2-2026").orElse(null);
-                }
+            } else {
+                // Clean up unused legacy test semesters HK1-2025 and HK2-2026 if they have 0 courses
+                semesterRepository.findByName("HK1-2025").ifPresent(s -> {
+                    if (courseRepository.findBySemesterId(s.getId()).isEmpty()) {
+                        semesterRepository.delete(s);
+                    }
+                });
+                semesterRepository.findByName("HK2-2026").ifPresent(s -> {
+                    if (courseRepository.findBySemesterId(s.getId()).isEmpty()) {
+                        semesterRepository.delete(s);
+                    }
+                });
             }
 
             // Seed nominal classes (Lớp danh nghĩa)
@@ -112,16 +117,48 @@ public class DataInitializer implements CommandLineRunner {
             // Only seed users and initial courses if database is empty
             long userCount = userRepository.count();
             if (userCount > 0) {
-                // Ensure existing student users have nominal classes assigned if missing
+                // Ensure existing student users have nominal classes assigned if missing and studentCode is set
                 List<User> existingStudents = userRepository.findByRole(Role.STUDENT);
+                String[] sampleEmails = {
+                    "an.nguyen2025@student.iuh.edu.vn", "binh.tran2025@student.iuh.edu.vn", "cuong.le2025@student.iuh.edu.vn", "duc.pham2025@student.iuh.edu.vn", "em.vu2025@student.iuh.edu.vn",
+                    "phuc.do2025@student.iuh.edu.vn", "giang.hoang2025@student.iuh.edu.vn", "hung.bui2025@student.iuh.edu.vn", "yen.dang2025@student.iuh.edu.vn", "khoa.ho2025@student.iuh.edu.vn",
+                    "lam.ngo2025@student.iuh.edu.vn", "nam.duong2025@student.iuh.edu.vn", "oanh.ly2025@student.iuh.edu.vn", "phong.vo2025@student.iuh.edu.vn", "quan.mai2025@student.iuh.edu.vn",
+                    "son.dinh2025@student.iuh.edu.vn", "tu.trinh2025@student.iuh.edu.vn", "uyen.lam2025@student.iuh.edu.vn", "vinh.phan2025@student.iuh.edu.vn", "xuan.doan2025@student.iuh.edu.vn",
+                    "bao.chau2025@student.iuh.edu.vn", "chau.luong2025@student.iuh.edu.vn", "dat.ha2025@student.iuh.edu.vn", "duyen.ta2025@student.iuh.edu.vn", "hieu.cao2025@student.iuh.edu.vn",
+                    "ha.truong2025@student.iuh.edu.vn", "kiet.quach2025@student.iuh.edu.vn", "linh.thai2025@student.iuh.edu.vn", "long.nghiem2025@student.iuh.edu.vn", "mai.lieu2025@student.iuh.edu.vn",
+                    "nghia.hua2025@student.iuh.edu.vn", "nguyen.ton2025@student.iuh.edu.vn", "phat.diep2025@student.iuh.edu.vn", "quynh.on2025@student.iuh.edu.vn", "tai.trieu2025@student.iuh.edu.vn",
+                    "thao.doan2025@student.iuh.edu.vn", "thinh.bach2025@student.iuh.edu.vn", "tien.van2025@student.iuh.edu.vn", "toan.khong2025@student.iuh.edu.vn", "tran.an2025@student.iuh.edu.vn",
+                    "trung.luu2025@student.iuh.edu.vn", "vy.cu2025@student.iuh.edu.vn", "vu.thach2025@student.iuh.edu.vn", "dang.nong2025@student.iuh.edu.vn", "doan.tran2025@student.iuh.edu.vn"
+                };
+                Map<String, String> emailToCodeMap = new HashMap<>();
+                for (int i = 0; i < sampleEmails.length; i++) {
+                    emailToCodeMap.put(sampleEmails[i], String.format("SV2025%03d", i + 1));
+                }
+
                 for (int i = 0; i < existingStudents.size(); i++) {
                     User s = existingStudents.get(i);
+                    boolean modified = false;
                     if (s.getClassGroup() == null) {
                         s.setClassGroup(i % 2 == 0 ? nominalA : nominalB);
+                        modified = true;
+                    }
+                    if (emailToCodeMap.containsKey(s.getEmail())) {
+                        s.setStudentCode(emailToCodeMap.get(s.getEmail()));
+                        modified = true;
+                    } else if (s.getEmail() != null && s.getEmail().startsWith("student")) {
+                        try {
+                            String numStr = s.getEmail().replaceAll("[^0-9]", "");
+                            if (!numStr.isEmpty()) {
+                                s.setStudentCode(String.format("SV2025%03d", Integer.parseInt(numStr)));
+                                modified = true;
+                            }
+                        } catch (Exception ignored) {}
+                    }
+                    if (modified) {
                         userRepository.save(s);
                     }
                 }
-                log.info("[DataInitializer] Database already initialized (found {} users).", userCount);
+                log.info("[DataInitializer] Database already initialized (found {} users). Updated student codes.", userCount);
                 return;
             }
 
@@ -151,6 +188,7 @@ public class DataInitializer implements CommandLineRunner {
                 String name = hoNames[i % hoNames.length] + " " + demNames[i % demNames.length] + " " + tenNames[i % tenNames.length];
                 String gender = (i % 2 == 0) ? "Nữ" : "Nam";
                 User student = new User(name, email, passwordEncoder.encode("student123"), Role.STUDENT, gender);
+                student.setStudentCode(String.format("SV2025%03d", i));
                 student.setClassGroup(i % 2 == 0 ? nominalA : nominalB);
                 student = userRepository.save(student);
                 students.add(student);

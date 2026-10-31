@@ -19,8 +19,8 @@ import java.time.LocalDate;
 public class Course {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    private String id;
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
 
     @Column(name = "code")
     private String code;
@@ -56,6 +56,17 @@ public class Course {
     private Instant updatedAt;
 
     public Course() {}
+
+    public Course(Long id, Subject subject, String name, Semester semester, User lecturer, Integer totalSessions) {
+        this.id = id;
+        this.subject = subject;
+        this.name = name;
+        this.semester = semester;
+        this.lecturer = lecturer;
+        this.totalSessions = totalSessions != null ? totalSessions : 15;
+        this.isActive = true;
+        this.status = true;
+    }
 
     public Course(Subject subject, String name, Semester semester, User lecturer, Integer totalSessions) {
         this.subject = subject;
@@ -127,8 +138,8 @@ public class Course {
         return this.isActive != null ? this.isActive : true;
     }
 
-    public String getId() { return id; }
-    public void setId(String id) { this.id = id; }
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
 
     public String getCode() {
         return (code != null && !code.isBlank()) ? code : (subject != null ? subject.getCode() : "");

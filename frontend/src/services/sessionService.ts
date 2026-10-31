@@ -12,13 +12,15 @@ export interface SessionResponse {
   endedAt: string | null;
   qrToken: string;
   qrExpiresAt: string;
-  status: 'ACTIVE' | 'EXPIRED' | 'CLOSED';
+  status: 'ACTIVE' | 'EXPIRED' | 'CLOSED' | 'REOPENED';
   attendanceCount: number;
   enrolledCount: number;
   latitude?: number;
   longitude?: number;
   maxRadiusMeters?: number;
   geofencingEnabled?: boolean;
+  canReopen?: boolean;
+  reopenedAt?: string;
 }
 
 export interface ClassGroup {
@@ -63,6 +65,30 @@ export const sessionService = {
     return response.data;
   },
 
+  async reopenSession(
+    id: string,
+    durationMinutes: number = 15,
+    latitude?: number,
+    longitude?: number,
+    maxRadiusMeters?: number
+  ): Promise<SessionResponse> {
+    const payload: {
+      durationMinutes: number;
+      latitude?: number;
+      longitude?: number;
+      maxRadiusMeters?: number;
+    } = { durationMinutes };
+    if (latitude !== undefined && longitude !== undefined) {
+      payload.latitude = latitude;
+      payload.longitude = longitude;
+    }
+    if (maxRadiusMeters !== undefined) {
+      payload.maxRadiusMeters = maxRadiusMeters;
+    }
+    const response = await api.put<SessionResponse>(`/sessions/${id}/reopen`, payload);
+    return response.data;
+  },
+
   async getClassGroups(): Promise<ClassGroup[]> {
     const response = await api.get<ClassGroup[]>('/class-groups');
     return response.data;
@@ -79,15 +105,16 @@ export const sessionService = {
   },
 
   isExpired(session: SessionResponse): boolean {
-    if (session.status !== 'ACTIVE') return true;
+    if (session.status === 'CLOSED' || session.status === 'EXPIRED') return true;
     if (!session.qrExpiresAt) return false;
     return new Date(session.qrExpiresAt).getTime() <= Date.now();
   },
 
   checkAndUpdateStatus(session: SessionResponse): SessionResponse {
-    if (session.status === 'ACTIVE' && session.qrExpiresAt) {
+    if ((session.status === 'ACTIVE' || session.status === 'REOPENED') && session.qrExpiresAt) {
       if (new Date(session.qrExpiresAt).getTime() <= Date.now()) {
-        return { ...session, status: 'EXPIRED', endedAt: session.qrExpiresAt };
+        const newStatus = session.status === 'REOPENED' ? 'CLOSED' : 'EXPIRED';
+        return { ...session, status: newStatus, endedAt: session.qrExpiresAt };
       }
     }
     return session;

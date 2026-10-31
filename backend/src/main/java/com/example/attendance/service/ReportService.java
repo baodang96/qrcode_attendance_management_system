@@ -30,15 +30,19 @@ public class ReportService {
     }
 
     public ReportResponse getReportForClassGroup(String classGroupId) {
-        Course course = courseRepository.findById(classGroupId)
+        Long cid = parseLong(classGroupId);
+        if (cid == null) {
+            throw new ResourceNotFoundException("Course not found: " + classGroupId);
+        }
+        Course course = courseRepository.findById(cid)
                 .orElseThrow(() -> new ResourceNotFoundException("Course not found: " + classGroupId));
 
         // Báo cáo & thống kê: Chỉ tính và hiển thị các phiên điểm danh đã đóng (CLOSED)
-        List<ClassSession> sessions = sessionRepository.findByCourseIdOrderByStartedAtDesc(classGroupId)
+        List<ClassSession> sessions = sessionRepository.findByCourseIdOrderByStartedAtDesc(cid)
                 .stream()
                 .filter(session -> session.getStatus() == SessionStatus.CLOSED)
                 .collect(Collectors.toList());
-        long enrolledCount = enrollmentRepository.findByCourseId(classGroupId).size();
+        long enrolledCount = enrollmentRepository.findByCourseId(cid).size();
 
         List<ReportResponse.SessionSummary> sessionSummaries = sessions.stream()
                 .map(session -> {
@@ -46,7 +50,7 @@ public class ReportService {
                     double percent = enrolledCount > 0 ? (attended * 100.0 / enrolledCount) : 0;
 
                     ReportResponse.SessionSummary summary = new ReportResponse.SessionSummary();
-                    summary.setSessionId(session.getId());
+                    summary.setSessionId(session.getId() != null ? session.getId().toString() : null);
                     summary.setStartedAt(session.getStartedAt().toString());
                     summary.setAttendedCount(attended);
                     summary.setEnrolledCount(enrolledCount);
@@ -60,7 +64,7 @@ public class ReportService {
                 .average()
                 .orElse(0);
 
-        var enrollments = enrollmentRepository.findByCourseId(classGroupId);
+        var enrollments = enrollmentRepository.findByCourseId(cid);
         long warningCount = 0;
         int courseTotalSessions = (course.getTotalSessions() != null && course.getTotalSessions() > 0)
                 ? course.getTotalSessions()
@@ -75,7 +79,7 @@ public class ReportService {
                 if (totalConductedSessions == 0) {
                     return false;
                 }
-                long studentAttended = attendanceRecordRepository.countVerifiedByStudentIdAndClassGroupId(e.getStudent().getId(), classGroupId);
+                long studentAttended = attendanceRecordRepository.countVerifiedByStudentIdAndClassGroupId(e.getStudent().getId(), cid);
                 long missedSessions = Math.max(0, totalConductedSessions - studentAttended);
                 // Tỉ lệ an toàn = (Tổng số tiết môn - số buổi vắng) / Tổng số tiết môn * 100%
                 double safetyRate = Math.max(0.0, Math.round(((courseTotalSessions - missedSessions) * 100.0) / courseTotalSessions));
@@ -85,7 +89,7 @@ public class ReportService {
         }
 
         ReportResponse report = new ReportResponse();
-        report.setClassGroupId(course.getId());
+        report.setClassGroupId(course.getId() != null ? course.getId().toString() : null);
         report.setClassGroupName(course.getName());
         report.setCourseName(course.getSubject() != null ? course.getSubject().getName() : "");
         report.setCourseCode(course.getSubject() != null ? course.getSubject().getCode() : "");
@@ -103,15 +107,25 @@ public class ReportService {
     }
 
     public List<ReportResponse> getReportsForLecturer(String lecturerId) {
-        List<Course> courses = courseRepository.findByLecturerId(lecturerId);
+        Long lid = parseLong(lecturerId);
+        List<Course> courses = lid != null ? courseRepository.findByLecturerId(lid) : List.of();
         return courses.stream()
-                .map(course -> getReportForClassGroup(course.getId()))
+                .map(course -> getReportForClassGroup(String.valueOf(course.getId())))
                 .collect(Collectors.toList());
     }
 
     public List<ReportResponse> getAllReports() {
         return courseRepository.findAll().stream()
-                .map(course -> getReportForClassGroup(course.getId()))
+                .map(course -> getReportForClassGroup(String.valueOf(course.getId())))
                 .collect(Collectors.toList());
+    }
+
+    private Long parseLong(String s) {
+        if (s == null || s.isBlank()) return null;
+        try {
+            return Long.parseLong(s.trim());
+        } catch (Exception e) {
+            return null;
+        }
     }
 }

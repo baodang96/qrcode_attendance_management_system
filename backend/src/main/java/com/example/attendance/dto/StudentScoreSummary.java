@@ -8,6 +8,7 @@ public class StudentScoreSummary {
     private String studentEmail;
     private List<AttendanceScoreResponse> sessionScores;
     private Double averageScore;
+    private Double totalScore;
 
     public StudentScoreSummary() {}
 
@@ -25,4 +26,7 @@ public class StudentScoreSummary {
 
     public Double getAverageScore() { return averageScore; }
     public void setAverageScore(Double averageScore) { this.averageScore = averageScore; }
+
+    public Double getTotalScore() { return totalScore; }
+    public void setTotalScore(Double totalScore) { this.totalScore = totalScore; }
 }

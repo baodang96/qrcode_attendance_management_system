@@ -8,6 +8,9 @@ export interface UserInfo {
   dob?: string;
   classGroupId?: string;
   classGroupName?: string;
+  departmentName?: string;
+  studentCode?: string;
+  status?: boolean;
 }
 
 export interface UserData {
@@ -20,6 +23,8 @@ export interface UserData {
   dob?: string;
   classGroupId?: string;
   classGroupName?: string;
+  departmentName?: string;
+  studentCode?: string;
   status?: boolean;
   createdAt?: string;
   updatedAt?: string;
@@ -49,6 +54,9 @@ export interface LoginResponse {
   dob?: string;
   classGroupId?: string;
   classGroupName?: string;
+  departmentName?: string;
+  studentCode?: string;
+  status?: boolean;
 }
 
 export interface SessionResponse {
@@ -63,13 +71,15 @@ export interface SessionResponse {
   endedAt: string | null;
   qrToken: string;
   qrExpiresAt: string;
-  status: 'ACTIVE' | 'EXPIRED' | 'CLOSED';
+  status: 'ACTIVE' | 'EXPIRED' | 'CLOSED' | 'REOPENED';
   attendanceCount: number;
   enrolledCount: number;
   latitude?: number;
   longitude?: number;
   maxRadiusMeters?: number;
   geofencingEnabled?: boolean;
+  canReopen?: boolean;
+  reopenedAt?: string;
 }
 
 export interface AttendanceResponse {
@@ -79,12 +89,13 @@ export interface AttendanceResponse {
   studentName: string;
   studentEmail: string;
   scannedAt: string | null;
-  verificationStatus: 'VERIFIED' | 'DUPLICATE' | 'REJECTED' | 'EXCUSED';
+  verificationStatus: 'VERIFIED' | 'LATE' | 'DUPLICATE' | 'REJECTED' | 'EXCUSED' | 'ABSENT';
   note?: string | null;
   message: string | null;
   latitude?: number | null;
   longitude?: number | null;
   distanceMeters?: number | null;
+  deviceId?: string | null;
 }
 
 export interface ClassGroupDto {
@@ -122,6 +133,8 @@ export interface StudentDto {
   name: string;
   email: string;
   gender?: string;
+  phone?: string;
+  dob?: string;
   enrolledAt?: string;
   classGroupName?: string;
   examBanned?: boolean;
@@ -134,9 +147,8 @@ export interface ScoreConfig {
   classGroupId: string;
   enabled: boolean;
   defaultScore: number;
-  absentExcusedPenalty: number;
-  absentUnexcusedPenalty: number;
-  bonusScore: number;
+  absentPenalty: number;
+  latePenalty: number;
 }
 
 export interface AttendanceScore {
@@ -157,7 +169,8 @@ export interface StudentScoreSummary {
   studentName: string;
   studentEmail: string;
   sessionScores: AttendanceScore[];
-  averageScore: number;
+  averageScore?: number;
+  totalScore: number;
 }
 
 export interface SessionScoreStat {
@@ -197,3 +210,72 @@ export interface ReportResponse {
   averageAttendancePercent: number;
   sessions: SessionSummary[];
 }
+
+// ==========================================
+// REAL-TIME MESSAGING & NOTIFICATION TYPES
+// ==========================================
+
+export interface MessageDto {
+  id: number;
+  conversationId: number;
+  senderId: number;
+  senderName: string;
+  senderRole: 'STUDENT' | 'LECTURER' | 'ADMIN' | string;
+  content: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export interface ConversationDto {
+  id: number;
+  courseId: number;
+  courseName: string;
+  courseCode: string;
+  partnerId: number;
+  partnerName: string;
+  partnerRole: string;
+  partnerStudentCode?: string;
+  semesterId?: number;
+  semesterName?: string;
+  isSemesterActive?: boolean;
+  lastMessage?: string;
+  lastMessageTime: string;
+  unreadCount: number;
+}
+
+export interface SendMessageRequest {
+  conversationId?: number;
+  courseId?: number;
+  recipientId?: number;
+  content: string;
+}
+
+export interface AnnouncementDto {
+  id: number;
+  title: string;
+  content: string;
+  senderId: number;
+  senderName: string;
+  courseNames: string[];
+  courseIds: number[];
+  createdAt: string;
+}
+
+export interface CreateAnnouncementRequest {
+  title: string;
+  content: string;
+  courseIds: number[];
+}
+
+export interface NotificationLogDto {
+  id: number;
+  type: 'MESSAGE' | 'ANNOUNCEMENT' | 'SESSION_OPENED' | string;
+  title: string;
+  body: string;
+  tag?: string;
+  tagType?: 'SYSTEM' | 'USER' | string;
+  dataJson?: string;
+  isRead: boolean;
+  createdAt: string;
+}
+

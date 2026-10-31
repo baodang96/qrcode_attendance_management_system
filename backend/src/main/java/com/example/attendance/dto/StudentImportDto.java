@@ -5,6 +5,8 @@ public class StudentImportDto {
     private String name;
     private String email;
     private String gender;
+    private String phone;
+    private String dob;
     private String classGroupName;
 
     public StudentImportDto() {}
@@ -22,6 +24,16 @@ public class StudentImportDto {
         this.name = name;
         this.email = email;
         this.gender = gender;
+        this.classGroupName = classGroupName;
+    }
+
+    public StudentImportDto(String studentId, String name, String email, String gender, String phone, String dob, String classGroupName) {
+        this.studentId = studentId;
+        this.name = name;
+        this.email = email;
+        this.gender = gender;
+        this.phone = phone;
+        this.dob = dob;
         this.classGroupName = classGroupName;
     }
 
@@ -55,6 +67,22 @@ public class StudentImportDto {
 
     public void setGender(String gender) {
         this.gender = gender;
+    }
+
+    public String getPhone() {
+        return phone;
+    }
+
+    public void setPhone(String phone) {
+        this.phone = phone;
+    }
+
+    public String getDob() {
+        return dob;
+    }
+
+    public void setDob(String dob) {
+        this.dob = dob;
     }
 
     public String getClassGroupName() {

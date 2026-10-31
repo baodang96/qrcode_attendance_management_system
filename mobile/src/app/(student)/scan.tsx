@@ -159,48 +159,68 @@ export default function StudentScanScreen() {
         {/* Center Scanner Frame or Success Card */}
         {lastResult ? (
           <View className="items-center px-4">
-            <Card className="w-full bg-white p-5 rounded-3xl shadow-xl">
-              <View className="w-14 h-14 rounded-full bg-emerald-100 items-center justify-center self-center mb-3">
-                <Ionicons name="checkmark-circle" size={32} color="#10b981" />
-              </View>
-              <Text className="text-lg font-bold text-figma-navy text-center mb-1">
-                Điểm danh thành công!
-              </Text>
-              <Text className="text-xs text-figma-muted text-center mb-4">
-                {lastResult.message || 'Hệ thống đã ghi nhận chuyên cần của bạn'}
-              </Text>
-
-              <View className="bg-gray-50 rounded-2xl p-3.5 mb-4">
-                <View className="flex-row justify-between mb-1">
-                  <Text className="text-xs text-figma-subtext">Sinh viên:</Text>
-                  <Text className="text-xs font-bold text-figma-navy">{lastResult.studentName}</Text>
-                </View>
-                <View className="flex-row justify-between mb-1">
-                  <Text className="text-xs text-figma-subtext">MSSV:</Text>
-                  <Text className="text-xs font-bold text-figma-navy">{lastResult.studentId}</Text>
-                </View>
-                <View className="flex-row justify-between">
-                  <Text className="text-xs text-figma-subtext">Trạng thái:</Text>
-                  <Badge label="Có mặt" variant="present" size="sm" />
-                </View>
-                {lastResult.distanceMeters != null && (
-                  <View className="flex-row justify-between mt-1 pt-1 border-t border-gray-100">
-                    <Text className="text-xs text-figma-subtext">Khoảng cách:</Text>
-                    <Text className="text-xs font-semibold text-emerald-600">
-                      ~{Math.round(lastResult.distanceMeters)}m (Hợp lệ)
-                    </Text>
+            {(() => {
+              const isLate = lastResult.verificationStatus === 'LATE';
+              return (
+                <Card className="w-full bg-white p-5 rounded-3xl shadow-xl">
+                  <View
+                    className={`w-14 h-14 rounded-full items-center justify-center self-center mb-3 ${
+                      isLate ? 'bg-amber-100' : 'bg-emerald-100'
+                    }`}
+                  >
+                    <Ionicons
+                      name={isLate ? 'time' : 'checkmark-circle'}
+                      size={32}
+                      color={isLate ? '#d97706' : '#10b981'}
+                    />
                   </View>
-                )}
-              </View>
+                  <Text className="text-lg font-bold text-figma-navy text-center mb-1">
+                    {isLate ? 'Điểm danh (Đi trễ)' : 'Điểm danh thành công!'}
+                  </Text>
+                  <Text className="text-xs text-figma-muted text-center mb-4">
+                    {lastResult.message ||
+                      (isLate
+                        ? 'Bạn đã điểm danh qua mã QR mở lại và được ghi nhận đi trễ.'
+                        : 'Hệ thống đã ghi nhận chuyên cần của bạn')}
+                  </Text>
 
-              <Button
-                title="Quét buổi học khác"
-                variant="primary"
-                size="md"
-                fullWidth
-                onPress={handleResetScan}
-              />
-            </Card>
+                  <View className="bg-gray-50 rounded-2xl p-3.5 mb-4">
+                    <View className="flex-row justify-between mb-1">
+                      <Text className="text-xs text-figma-subtext">Sinh viên:</Text>
+                      <Text className="text-xs font-bold text-figma-navy">{lastResult.studentName}</Text>
+                    </View>
+                    <View className="flex-row justify-between mb-1">
+                      <Text className="text-xs text-figma-subtext">MSSV:</Text>
+                      <Text className="text-xs font-bold text-figma-navy">{lastResult.studentId}</Text>
+                    </View>
+                    <View className="flex-row justify-between">
+                      <Text className="text-xs text-figma-subtext">Trạng thái:</Text>
+                      <Badge
+                        label={isLate ? 'Đi trễ (Mở lại)' : 'Có mặt'}
+                        variant={isLate ? 'late' : 'present'}
+                        size="sm"
+                      />
+                    </View>
+                    {lastResult.distanceMeters != null && (
+                      <View className="flex-row justify-between mt-1 pt-1 border-t border-gray-100">
+                        <Text className="text-xs text-figma-subtext">Khoảng cách:</Text>
+                        <Text className="text-xs font-semibold text-emerald-600">
+                          ~{Math.round(lastResult.distanceMeters)}m (Hợp lệ)
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+
+                  <Button
+                    title="Quét buổi học khác"
+                    variant="primary"
+                    size="md"
+                    fullWidth
+                    onPress={handleResetScan}
+                  />
+                </Card>
+              );
+            })()}
           </View>
         ) : (
           <View className="items-center justify-center">

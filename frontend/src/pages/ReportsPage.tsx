@@ -29,20 +29,37 @@ export default function ReportsPage() {
         setReports(reportData);
 
         setSemestersList(semData);
-        const semNamesFromApi = semData.map((s) => s.name);
         const semNamesFromReports = reportData
           .map((r) => r.semester)
           .filter((s): s is string => !!s);
-        const combinedSemesters = Array.from(
-          new Set([...semNamesFromApi, ...semNamesFromReports])
-        );
+        let combinedSemesters: string[];
+        if (user?.role === 'ADMIN') {
+          const semNamesFromApi = semData.map((s) => s.name);
+          combinedSemesters = Array.from(
+            new Set([...semNamesFromApi, ...semNamesFromReports])
+          );
+        } else {
+          // Giảng viên: chỉ load học kì mà bản thân có dữ liệu học phần/báo cáo
+          combinedSemesters = Array.from(new Set(semNamesFromReports));
+        }
+
+        // Sort semesters chronologically by start date
+        combinedSemesters.sort((a, b) => {
+          const semA = semData.find(s => s.name === a);
+          const semB = semData.find(s => s.name === b);
+          if (semA?.startDate && semB?.startDate) {
+            return semA.startDate.localeCompare(semB.startDate);
+          }
+          return a.localeCompare(b);
+        });
+
         setSemesters(combinedSemesters);
 
         const currentSem = semData.find((s) => s.isCurrent);
-        if (currentSem) {
+        if (currentSem && combinedSemesters.includes(currentSem.name)) {
           setSelectedSemester(currentSem.name);
         } else if (combinedSemesters.length > 0) {
-          setSelectedSemester(combinedSemesters[0]);
+          setSelectedSemester(combinedSemesters[combinedSemesters.length - 1]);
         }
 
         if (reportData.length > 0) {
@@ -209,7 +226,7 @@ export default function ReportsPage() {
                   const isCurrent = semestersList.find((s) => s.name === sem)?.isCurrent;
                   return (
                     <option key={sem} value={sem}>
-                      📅 {sem} {isCurrent ? ' (Học kỳ hiện tại)' : ''}
+                      📅 {sem} {isCurrent ? ' [Hiện tại]' : ''}
                     </option>
                   );
                 })}

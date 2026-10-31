@@ -9,7 +9,9 @@ import com.example.attendance.util.GeoUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 @Service
@@ -36,6 +38,23 @@ public class AttendanceService {
         this.scoreService = scoreService;
     }
 
+    private Long parseLong(String val) {
+        if (val == null || val.isBlank()) return null;
+        try {
+            return Long.parseLong(val.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private User resolveStudent(String studentId) {
+        Long stdId = parseLong(studentId);
+        return (stdId != null ? userRepository.findById(stdId) : Optional.<User>empty())
+                .or(() -> userRepository.findByStudentCode(studentId))
+                .or(() -> userRepository.findByEmail(studentId))
+                .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + studentId));
+    }
+
     /**
      * Records attendance for a student using a QR token without GPS coordinates.
      */
@@ -51,14 +70,22 @@ public class AttendanceService {
      */
     @Transactional
     public AttendanceResponse recordAttendance(String qrToken, String studentId, Double studentLat, Double studentLon) {
+        return recordAttendance(qrToken, studentId, studentLat, studentLon, null);
+    }
+
+    @Transactional
+    public AttendanceResponse recordAttendance(String qrToken, String studentId, Double studentLat, Double studentLon, String deviceId) {
         // Find session by QR token
         ClassSession session = sessionService.findByQrToken(qrToken);
 
         // Validate session is active and QR not expired
         sessionService.validateSessionForAttendance(session);
 
+        // Fetch student
+        User student = resolveStudent(studentId);
+
         // Validate student is enrolled in this class group
-        if (!enrollmentRepository.existsByClassGroupIdAndStudentId(session.getClassGroup().getId(), studentId)) {
+        if (!enrollmentRepository.existsByClassGroupIdAndStudentId(session.getCourse().getId(), student.getId())) {
             throw new IllegalArgumentException("Bạn không thuộc lớp học này, không thể điểm danh");
         }
 
@@ -80,40 +107,64 @@ public class AttendanceService {
             }
         }
 
+        // Kiểm tra trùng Device ID trong cùng session (Mỗi session chỉ cho phép 1 Device ID điểm danh duy nhất)
+        if (deviceId != null && !deviceId.trim().isEmpty()) {
+            Optional<AttendanceRecord> existingDeviceRecord = attendanceRecordRepository.findFirstBySessionIdAndDeviceId(session.getId(), deviceId.trim());
+            if (existingDeviceRecord.isPresent() && !existingDeviceRecord.get().getStudent().getId().equals(student.getId())) {
+                User otherStudent = existingDeviceRecord.get().getStudent();
+                String codeSuffix = (otherStudent.getStudentCode() != null && !otherStudent.getStudentCode().isEmpty())
+                        ? " - MSSV: " + otherStudent.getStudentCode()
+                        : "";
+                throw new IllegalArgumentException("Thiết bị này đã được sử dụng để điểm danh cho sinh viên khác (" +
+                        otherStudent.getName() + codeSuffix +
+                        ") trong buổi học này! Mỗi thiết bị chỉ được phép điểm danh cho 1 tài khoản sinh viên duy nhất.");
+            }
+        }
+
         // Check for duplicate
-        if (attendanceRecordRepository.existsBySessionIdAndStudentId(session.getId(), studentId)) {
+        if (attendanceRecordRepository.existsBySessionIdAndStudentId(session.getId(), student.getId())) {
             throw new DuplicateAttendanceException("Attendance already recorded for this session");
         }
 
-        // Fetch student
-        User student = userRepository.findById(studentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Student not found"));
-
         // Create attendance record
-        AttendanceRecord record = new AttendanceRecord(session, student, VerificationStatus.VERIFIED);
+        VerificationStatus verificationStatus = (session.getStatus() == SessionStatus.REOPENED)
+                ? VerificationStatus.LATE
+                : VerificationStatus.VERIFIED;
+        AttendanceRecord record = new AttendanceRecord(session, student, verificationStatus);
         if (studentLat != null && studentLon != null) {
             record.setLatitude(studentLat);
             record.setLongitude(studentLon);
             record.setDistanceMeters(distanceMeters);
         }
+        if (deviceId != null && !deviceId.trim().isEmpty()) {
+            record.setDeviceId(deviceId.trim());
+        }
         record = attendanceRecordRepository.save(record);
 
         // Recalculate score if feature enabled
         try {
-            scoreService.calculateScoresForSession(session.getId());
+            scoreService.calculateScoresForSession(session.getId() != null ? session.getId().toString() : null);
         } catch (Exception e) {
             // Ignore if scoring not configured
         }
 
-        return toResponse(record, "Attendance recorded successfully");
+        String message = (verificationStatus == VerificationStatus.LATE)
+                ? "Điểm danh thành công (Ghi nhận đi học muộn)"
+                : "Điểm danh thành công";
+        return toResponse(record, message);
     }
 
     public List<AttendanceResponse> getAttendanceForSession(String sessionId) {
-        ClassSession session = sessionRepository.findById(sessionId)
-                .orElseThrow(() -> new ResourceNotFoundException("Session not found: " + sessionId));
+        Long sid = parseLong(sessionId);
+        ClassSession session = (sid != null)
+                ? sessionRepository.findById(sid).orElseThrow(() -> new ResourceNotFoundException("Session not found: " + sessionId))
+                : null;
+        if (session == null) {
+            throw new ResourceNotFoundException("Session not found: " + sessionId);
+        }
 
-        var enrollments = enrollmentRepository.findByClassGroupId(session.getClassGroup().getId());
-        List<AttendanceRecord> existingRecords = attendanceRecordRepository.findBySessionId(sessionId);
+        var enrollments = enrollmentRepository.findByClassGroupId(session.getCourse().getId());
+        List<AttendanceRecord> existingRecords = attendanceRecordRepository.findBySessionId(session.getId());
 
         return enrollments.stream().map(enrollment -> {
             User student = enrollment.getStudent();
@@ -127,7 +178,7 @@ public class AttendanceService {
                 AttendanceResponse resp = new AttendanceResponse();
                 resp.setId("absent-" + student.getId());
                 resp.setSessionId(sessionId);
-                resp.setStudentId(student.getId());
+                resp.setStudentId(String.valueOf(student.getId()));
                 resp.setStudentName(student.getName());
                 resp.setStudentEmail(student.getEmail());
                 resp.setScannedAt(null);
@@ -140,11 +191,15 @@ public class AttendanceService {
 
     @Transactional
     public AttendanceResponse updateAttendanceRecord(String sessionId, String studentId, String statusStr, String note) {
-        ClassSession session = sessionRepository.findById(sessionId)
-                .orElseThrow(() -> new ResourceNotFoundException("Session not found: " + sessionId));
+        Long sid = parseLong(sessionId);
+        ClassSession session = (sid != null)
+                ? sessionRepository.findById(sid).orElseThrow(() -> new ResourceNotFoundException("Session not found: " + sessionId))
+                : null;
+        if (session == null) {
+            throw new ResourceNotFoundException("Session not found: " + sessionId);
+        }
 
-        User student = userRepository.findById(studentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + studentId));
+        User student = resolveStudent(studentId);
 
         VerificationStatus status;
         try {
@@ -153,7 +208,7 @@ public class AttendanceService {
             status = VerificationStatus.VERIFIED;
         }
 
-        var recordOpt = attendanceRecordRepository.findBySessionIdAndStudentId(sessionId, studentId);
+        var recordOpt = attendanceRecordRepository.findBySessionIdAndStudentId(session.getId(), student.getId());
         AttendanceRecord record;
         if (recordOpt.isPresent()) {
             record = recordOpt.get();
@@ -168,7 +223,7 @@ public class AttendanceService {
 
         // Recalculate score if feature enabled
         try {
-            scoreService.calculateScoresForSession(sessionId);
+            scoreService.calculateScoresForSession(session.getId() != null ? session.getId().toString() : sessionId);
         } catch (Exception e) {
             // Ignore if scoring not configured
         }
@@ -177,18 +232,19 @@ public class AttendanceService {
     }
 
     public List<AttendanceResponse> getAttendanceForStudent(String studentId) {
-        return attendanceRecordRepository.findByStudentIdOrderByScannedAtDesc(studentId).stream()
+        User student = resolveStudent(studentId);
+        return attendanceRecordRepository.findByStudentIdOrderByScannedAtDesc(student.getId()).stream()
                 .map(record -> toResponse(record, null))
                 .collect(Collectors.toList());
     }
 
     private AttendanceResponse toResponse(AttendanceRecord record, String message) {
         AttendanceResponse response = new AttendanceResponse();
-        response.setId(record.getId());
-        response.setSessionId(record.getSession().getId());
-        response.setStudentId(record.getStudent().getId());
-        response.setStudentName(record.getStudent().getName());
-        response.setStudentEmail(record.getStudent().getEmail());
+        response.setId(record.getId() != null ? record.getId().toString() : null);
+        response.setSessionId(record.getSession() != null && record.getSession().getId() != null ? record.getSession().getId().toString() : null);
+        response.setStudentId(record.getStudent() != null && record.getStudent().getId() != null ? record.getStudent().getId().toString() : null);
+        response.setStudentName(record.getStudent() != null ? record.getStudent().getName() : "");
+        response.setStudentEmail(record.getStudent() != null ? record.getStudent().getEmail() : "");
         response.setScannedAt(record.getScannedAt());
         response.setVerificationStatus(record.getVerificationStatus().name());
         response.setNote(record.getNote());
@@ -196,6 +252,7 @@ public class AttendanceService {
         response.setLatitude(record.getLatitude());
         response.setLongitude(record.getLongitude());
         response.setDistanceMeters(record.getDistanceMeters());
+        response.setDeviceId(record.getDeviceId());
         return response;
     }
 }

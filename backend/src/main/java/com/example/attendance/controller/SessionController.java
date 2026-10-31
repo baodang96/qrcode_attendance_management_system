@@ -1,6 +1,7 @@
 package com.example.attendance.controller;
 
 import com.example.attendance.dto.CreateSessionRequest;
+import com.example.attendance.dto.ReopenSessionRequest;
 import com.example.attendance.dto.SessionResponse;
 import com.example.attendance.service.QrCodeService;
 import com.example.attendance.service.SessionService;
@@ -68,6 +69,25 @@ public class SessionController {
             Authentication authentication) {
         String lecturerId = authentication.getName();
         return ResponseEntity.ok(sessionService.closeSession(id, lecturerId));
+    }
+
+    @PutMapping("/{id}/reopen")
+    @PreAuthorize("hasRole('LECTURER')")
+    public ResponseEntity<SessionResponse> reopenSession(
+            @PathVariable String id,
+            @RequestBody(required = false) ReopenSessionRequest request,
+            @RequestParam(required = false) Integer durationMinutes,
+            Authentication authentication) {
+        String lecturerId = authentication.getName();
+        if (request == null) {
+            request = new ReopenSessionRequest();
+            if (durationMinutes != null) {
+                request.setDurationMinutes(durationMinutes);
+            }
+        } else if (request.getDurationMinutes() == null && durationMinutes != null) {
+            request.setDurationMinutes(durationMinutes);
+        }
+        return ResponseEntity.ok(sessionService.reopenSession(id, request, lecturerId));
     }
 
     @GetMapping("/class-group/{classGroupId}")

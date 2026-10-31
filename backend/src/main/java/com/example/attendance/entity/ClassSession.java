@@ -2,14 +2,15 @@ package com.example.attendance.entity;
 
 import jakarta.persistence.*;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 
 @Entity
 @Table(name = "class_sessions")
 public class ClassSession {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    private String id;
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "course_id", nullable = false)
@@ -34,6 +35,12 @@ public class ClassSession {
     @Column(nullable = false)
     private SessionStatus status;
 
+    @Column(name = "reopened_at")
+    private Instant reopenedAt;
+
+    @Column(name = "original_expired_at")
+    private Instant originalExpiredAt;
+
     @Column(name = "latitude")
     private Double latitude;
 
@@ -47,6 +54,17 @@ public class ClassSession {
     private Instant updatedAt;
 
     public ClassSession() {}
+
+    public ClassSession(Long id, Course course, User lecturer, Instant startedAt,
+                        String qrToken, Instant qrExpiresAt) {
+        this.id = id;
+        this.course = course;
+        this.lecturer = lecturer;
+        this.startedAt = startedAt;
+        this.qrToken = qrToken;
+        this.qrExpiresAt = qrExpiresAt;
+        this.status = SessionStatus.ACTIVE;
+    }
 
     public ClassSession(Course course, User lecturer, Instant startedAt,
                         String qrToken, Instant qrExpiresAt) {
@@ -70,8 +88,8 @@ public class ClassSession {
         this.updatedAt = Instant.now();
     }
 
-    public String getId() { return id; }
-    public void setId(String id) { this.id = id; }
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
 
     public Course getCourse() { return course; }
     public void setCourse(Course course) { this.course = course; }
@@ -98,6 +116,12 @@ public class ClassSession {
     public SessionStatus getStatus() { return status; }
     public void setStatus(SessionStatus status) { this.status = status; }
 
+    public Instant getReopenedAt() { return reopenedAt; }
+    public void setReopenedAt(Instant reopenedAt) { this.reopenedAt = reopenedAt; }
+
+    public Instant getOriginalExpiredAt() { return originalExpiredAt; }
+    public void setOriginalExpiredAt(Instant originalExpiredAt) { this.originalExpiredAt = originalExpiredAt; }
+
     public Double getLatitude() { return latitude; }
     public void setLatitude(Double latitude) { this.latitude = latitude; }
 
@@ -114,9 +138,26 @@ public class ClassSession {
     public Instant getUpdatedAt() { return updatedAt != null ? updatedAt : startedAt; }
     public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
 
-    /** Returns true if the session is active and the QR code has not expired. */
+    /**
+     * Kiểm tra phiên có thể mở lại không:
+     * - Trạng thái phải là EXPIRED (chưa đóng sang CLOSED)
+     * - Trong vòng 1 giờ tính từ thời điểm QR hết hạn ban đầu
+     */
+    public boolean canReopen() {
+        if (this.status != SessionStatus.EXPIRED) return false;
+        Instant expiryRef = this.originalExpiredAt != null ? this.originalExpiredAt : this.qrExpiresAt;
+        if (expiryRef == null) return false;
+        return Instant.now().isBefore(expiryRef.plus(1, ChronoUnit.HOURS));
+    }
+
+    public boolean isReopened() {
+        return this.status == SessionStatus.REOPENED;
+    }
+
+    /** Returns true if the session is active (or reopened) and the QR code has not expired. */
     public boolean isActiveAndValid() {
-        return this.status == SessionStatus.ACTIVE
+        return (this.status == SessionStatus.ACTIVE || this.status == SessionStatus.REOPENED)
+                && this.qrExpiresAt != null
                 && this.qrExpiresAt.isAfter(Instant.now());
     }
 }

@@ -1,5 +1,6 @@
 package com.example.attendance.dto;
 
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
 public class AdjustScoreRequest {
@@ -7,6 +8,7 @@ public class AdjustScoreRequest {
     @NotNull
     private Double score;
 
+    @NotBlank(message = "Lý do điều chỉnh điểm là bắt buộc")
     private String reason;
 
     public AdjustScoreRequest() {}

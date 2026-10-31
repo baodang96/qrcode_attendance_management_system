@@ -3,6 +3,7 @@ import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
 import Toast from 'react-native-toast-message';
 import { apiService } from '@/services/api';
+import { getDeviceId } from '@/services/deviceService';
 import { AttendanceResponse } from '@/types';
 
 export function useSubmitAttendanceMutation() {
@@ -37,10 +38,19 @@ export function useSubmitAttendanceMutation() {
         // GPS không khả dụng hoặc timeout → gửi token để backend kiểm tra
       }
 
+      // 📱 Lấy Device ID duy nhất từ SecureStore (iOS Keychain)
+      let deviceId: string | undefined;
+      try {
+        deviceId = await getDeviceId();
+      } catch (err) {
+        console.warn('Không lấy được Device ID:', err);
+      }
+
       return await apiService.submitAttendance({
         qrToken: tokenToUse,
         latitude,
         longitude,
+        deviceId,
       });
     },
     onSuccess: async (data) => {

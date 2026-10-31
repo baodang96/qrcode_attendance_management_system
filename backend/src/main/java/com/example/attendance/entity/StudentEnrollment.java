@@ -9,8 +9,8 @@ import java.time.Instant;
 public class StudentEnrollment {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    private String id;
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "course_id", nullable = false)
@@ -30,6 +30,13 @@ public class StudentEnrollment {
     private Instant updatedAt;
 
     public StudentEnrollment() {}
+
+    public StudentEnrollment(Long id, Course course, User student) {
+        this.id = id;
+        this.course = course;
+        this.student = student;
+        this.examBanned = false;
+    }
 
     public StudentEnrollment(Course course, User student) {
         this.course = course;
@@ -55,8 +62,8 @@ public class StudentEnrollment {
         this.updatedAt = Instant.now();
     }
 
-    public String getId() { return id; }
-    public void setId(String id) { this.id = id; }
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
 
     public Course getCourse() { return course; }
     public void setCourse(Course course) { this.course = course; }

@@ -2,8 +2,15 @@ import { useEffect, useState, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { classService, ClassGroupDto, CourseDto, SemesterDto } from '../services/classService';
-import { ParsedStudent } from '../utils/fileUtils';
+import {
+  classService,
+  ClassGroupDto,
+  CourseDto,
+  SemesterDto,
+  DepartmentDto,
+  SubjectDto,
+} from '../services/classService';
+import { ParsedStudent, SAMPLE_45_STUDENTS } from '../utils/fileUtils';
 
 interface ValidatedStudent {
   student: ParsedStudent;
@@ -16,12 +23,8 @@ export default function ImportReviewPage() {
   const location = useLocation();
   const navigate = useNavigate();
 
-  // Passed state from Dashboard or initial state
-  const initialStudents: ParsedStudent[] = location.state?.students || [
-    { studentId: 'SV2025001', name: 'Nguyễn Văn An', email: 'an.nguyen@student.iuh.edu.vn', gender: 'Nam', classGroupName: 'DHKTPM16A' },
-    { studentId: 'SV2025002', name: 'Trần Thị Bình', email: 'binh.tran@student.iuh.edu.vn', gender: 'Nữ', classGroupName: 'DHKTPM16A' },
-    { studentId: 'SV2025003', name: 'Lê Hoàng Cường', email: 'cuong.le@student.iuh.edu.vn', gender: 'Nam', classGroupName: 'DHKTPM16A' },
-  ];
+  // Passed state from Dashboard or initial state (45 sample students)
+  const initialStudents: ParsedStudent[] = location.state?.students || SAMPLE_45_STUDENTS;
 
   const fileName = location.state?.fileName || 'mau_danh_sach_sinh_vien.csv';
 
@@ -32,27 +35,37 @@ export default function ImportReviewPage() {
   const [submitting, setSubmitting] = useState(false);
   const [validating, setValidating] = useState(false);
 
-  // Modal State for Validation Check
+  // Non-existent students state (chưa tồn tại trong hệ thống)
+  const [nonExistentStudents, setNonExistentStudents] = useState<ParsedStudent[]>([]);
+  const [addingToSystem, setAddingToSystem] = useState(false);
+
+  // Modal State for Class Roster Validation Check
   const [showValidationModal, setShowValidationModal] = useState(false);
   const [validationResults, setValidationResults] = useState<ValidatedStudent[]>([]);
 
-  // Modal State for Admin Class Creation
+  // Modal State for Admin Class Creation (Tương tự Dashboard)
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [departmentsList, setDepartmentsList] = useState<DepartmentDto[]>([]);
+  const [subjectsList, setSubjectsList] = useState<SubjectDto[]>([]);
   const [semestersList, setSemestersList] = useState<SemesterDto[]>([]);
-  const [coursesList, setCoursesList] = useState<CourseDto[]>([]);
   const [lecturersList, setLecturersList] = useState<Array<{ id: string; name: string; email: string }>>([]);
+
+  const [selectedDepartmentId, setSelectedDepartmentId] = useState<string>('');
+  const [newDepartmentCode, setNewDepartmentCode] = useState<string>('');
+  const [newDepartmentName, setNewDepartmentName] = useState<string>('');
+
+  const [selectedSubjectId, setSelectedSubjectId] = useState<string>('');
+  const [newSubjectCode, setNewSubjectCode] = useState<string>('');
+  const [newSubjectName, setNewSubjectName] = useState<string>('');
+  const [newSubjectCredits, setNewSubjectCredits] = useState<number>(3);
 
   const [selectedSemesterOption, setSelectedSemesterOption] = useState<string>('');
   const [newSemesterName, setNewSemesterName] = useState<string>('');
   const [newSemesterStartDate, setNewSemesterStartDate] = useState<string>('');
   const [newSemesterEndDate, setNewSemesterEndDate] = useState<string>('');
 
-  const [selectedCourseOption, setSelectedCourseOption] = useState<string>('');
-  const [newCourseCode, setNewCourseCode] = useState<string>('');
-  const [newCourseName, setNewCourseName] = useState<string>('');
-  const [newCourseTotalSessions, setNewCourseTotalSessions] = useState<number>(15);
-
   const [newClassGroupName, setNewClassGroupName] = useState<string>('');
+  const [newTotalSessions, setNewTotalSessions] = useState<number>(15);
 
   const [selectedLecturerId, setSelectedLecturerId] = useState<string>('');
   const [lecturerSearchQuery, setLecturerSearchQuery] = useState<string>('');
@@ -62,19 +75,13 @@ export default function ImportReviewPage() {
   const isAdmin = user?.role === 'ADMIN';
 
   useEffect(() => {
-    Promise.all([
-      classService.getClassGroups().catch(() => []),
-      classService.getCourses().catch(() => []),
-    ]).then(([groups, crs]) => {
-      setClassGroups(groups);
-      if (groups.length > 0) {
-        setSelectedClassId(groups[0].id);
-      }
-      setCoursesList(crs);
-      if (crs.length > 0) {
-        setSelectedCourseOption(crs[0].id);
-      }
-    }).finally(() => setLoading(false));
+    classService
+      .getClassGroups()
+      .then((groups) => {
+        setClassGroups(groups);
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
   }, []);
 
   const handleFieldChange = (index: number, field: keyof ParsedStudent, value: string) => {
@@ -86,7 +93,18 @@ export default function ImportReviewPage() {
   };
 
   const handleRemoveRow = (index: number) => {
+    const studentToRemove = students[index];
     setStudents((prev) => prev.filter((_, i) => i !== index));
+    // Nếu sinh viên bị xóa cũng nằm trong nonExistentStudents thì đồng thời xóa ra
+    if (studentToRemove) {
+      setNonExistentStudents((prev) =>
+        prev.filter(
+          (s) =>
+            s.studentId !== studentToRemove.studentId ||
+            s.email !== studentToRemove.email
+        )
+      );
+    }
   };
 
   const handleAddRow = () => {
@@ -98,12 +116,14 @@ export default function ImportReviewPage() {
         name: '',
         email: '',
         gender: 'Nam',
-        classGroupName: selectedClassGroup?.name || 'DHKTPM16A',
+        phone: '',
+        dob: '',
+        classGroupName: selectedClassGroup?.name || 'DHKTPM17A',
       },
     ]);
   };
 
-  const selectedClassGroup = classGroups.find((g) => g.id === selectedClassId);
+  const selectedClassGroup = classGroups.find((g) => String(g.id) === String(selectedClassId));
 
   const filteredLecturers = useMemo(() => {
     const q = lecturerSearchQuery.toLowerCase().trim();
@@ -116,31 +136,43 @@ export default function ImportReviewPage() {
   const openCreateModalHandler = async () => {
     setShowCreateModal(true);
     try {
-      const [sems, crses, lecs] = await Promise.all([
-        classService.getSemesters().catch(() => []),
-        classService.getCourses().catch(() => []),
+      const [depts, sbjs, sems, lecs] = await Promise.all([
+        classService.getDepartments().catch(() => []),
+        classService.getSubjects().catch(() => []),
+        classService.getSemesters(true).catch(() => []),
         classService.getLecturers().catch(() => []),
       ]);
 
+      setDepartmentsList(depts);
+      setSubjectsList(sbjs);
       setSemestersList(sems);
-      setCoursesList(crses);
       setLecturersList(lecs);
+
+      if (depts.length > 0) {
+        setSelectedDepartmentId(depts[0].id);
+        const filteredSubs = sbjs.filter((s) => s.departmentId === depts[0].id);
+        if (filteredSubs.length > 0) {
+          setSelectedSubjectId(filteredSubs[0].id);
+        } else {
+          setSelectedSubjectId('__NEW__');
+        }
+      } else {
+        setSelectedDepartmentId('__NEW__');
+        setSelectedSubjectId('__NEW__');
+      }
 
       const todayStr = new Date().toISOString().split('T')[0];
       const futureSems = sems.filter((s) => s.startDate && s.startDate > todayStr);
 
-      if (futureSems.length > 0) {
+      const currentSem = sems.find((s) => s.isCurrent);
+      if (currentSem) {
+        setSelectedSemesterOption(String(currentSem.id));
+      } else if (futureSems.length > 0) {
         setSelectedSemesterOption(String(futureSems[0].id));
       } else if (sems.length > 0) {
         setSelectedSemesterOption(String(sems[0].id));
       } else {
         setSelectedSemesterOption('__NEW__');
-      }
-
-      if (crses.length > 0) {
-        setSelectedCourseOption(crses[0].id);
-      } else {
-        setSelectedCourseOption('__NEW__');
       }
 
       if (lecs.length > 0) {
@@ -161,8 +193,34 @@ export default function ImportReviewPage() {
 
     setCreatingClass(true);
     try {
-      let targetSemesterId: number | undefined;
+      let targetDeptId = selectedDepartmentId;
+      if (selectedDepartmentId === '__NEW__') {
+        if (!newDepartmentCode.trim() || !newDepartmentName.trim()) {
+          alert('Vui lòng nhập Mã khoa và Tên khoa mới!');
+          setCreatingClass(false);
+          return;
+        }
+        const createdDept = await classService.createDepartment(newDepartmentCode.trim(), newDepartmentName.trim());
+        targetDeptId = createdDept.id;
+      }
 
+      let targetSubjectId = selectedSubjectId;
+      if (selectedSubjectId === '__NEW__') {
+        if (!newSubjectCode.trim() || !newSubjectName.trim()) {
+          alert('Vui lòng nhập Mã môn học và Tên môn học mới!');
+          setCreatingClass(false);
+          return;
+        }
+        const createdSub = await classService.createSubject(
+          newSubjectCode.trim(),
+          newSubjectName.trim(),
+          targetDeptId,
+          newSubjectCredits || 3
+        );
+        targetSubjectId = createdSub.id;
+      }
+
+      let targetSemesterId: number | undefined;
       if (selectedSemesterOption === '__NEW__') {
         if (!newSemesterName.trim()) {
           alert('Vui lòng nhập Tên Học Kỳ Mới!');
@@ -179,92 +237,157 @@ export default function ImportReviewPage() {
         targetSemesterId = Number(selectedSemesterOption);
       }
 
-      let targetCourseId: string | undefined;
-      if (selectedCourseOption === '__NEW__') {
-        if (!newCourseCode.trim() || !newCourseName.trim()) {
-          alert('Vui lòng nhập Mã và Tên Học Phần Mới!');
-          setCreatingClass(false);
-          return;
-        }
-        const createdCourse = await classService.createCourse(
-          newCourseName.trim(),
-          newCourseCode.trim(),
-          targetSemesterId,
-          newCourseTotalSessions
-        );
-        targetCourseId = createdCourse.id;
-      } else {
-        targetCourseId = selectedCourseOption;
-      }
+      const createdClassGroup = await classService.createCourseSection({
+        name: newClassGroupName.trim(),
+        subjectId: targetSubjectId,
+        semesterId: targetSemesterId,
+        lecturerId: selectedLecturerId || undefined,
+        totalSessions: newTotalSessions || 15,
+      });
 
-      const createdClassGroup = await classService.createClassGroup(
-        newClassGroupName.trim(),
-        targetCourseId,
-        selectedLecturerId
-      );
+      alert(`Khởi tạo thành công Lớp Học Phần: ${createdClassGroup.name}!`);
+      setShowCreateModal(false);
+      setNewClassGroupName('');
+      setNewSubjectCode('');
+      setNewSubjectName('');
+      setNewDepartmentCode('');
+      setNewDepartmentName('');
+      setNewSemesterName('');
 
       const groups = await classService.getClassGroups();
       setClassGroups(groups);
-      setSelectedClassId(createdClassGroup.id);
-
-      setShowCreateModal(false);
-      setNewClassGroupName('');
-      setNewCourseCode('');
-      setNewCourseName('');
-      setNewSemesterName('');
-      alert(`Khởi tạo thành công Lớp Học Phần: ${createdClassGroup.name}!`);
+      setSelectedClassId(String(createdClassGroup.id));
     } catch (err: any) {
-      console.error('Lỗi tạo lớp mới:', err);
-      alert(err.response?.data?.message || 'Không thể tạo lớp học mới!');
+      console.error('Lỗi tạo lớp học phần:', err);
+      alert(err.response?.data?.message || 'Không thể tạo lớp học phần mới! (Trong cùng học kỳ và môn học, tên lớp học phần không được trùng nhau)');
     } finally {
       setCreatingClass(false);
     }
   };
 
+  // Bước 1: Kiểm tra sinh viên trong file có tồn tại trong hệ thống (users) hay không
   const handleValidateAndOpenModal = async () => {
     if (students.length === 0) {
       alert('Danh sách sinh viên rỗng! Vui lòng thêm ít nhất 1 sinh viên.');
       return;
     }
-    if (!selectedClassId) {
+    if (!selectedClassId || String(selectedClassId).trim() === '') {
       alert('Vui lòng chọn lớp học phần để thêm sinh viên.');
       return;
     }
 
     setValidating(true);
     try {
-      // 1. Fetch entire existing student list of the selected class
-      const existingRoster = await classService.getClassGroupStudents(selectedClassId).catch(() => []);
-      const existingIds = new Set(existingRoster.map((s) => s.studentId?.toLowerCase().trim()));
-      
-      const seenImportIds = new Set<string>();
+      const existCheck = await classService.checkStudentsExistence(students);
+      if (existCheck.nonExistent && existCheck.nonExistent.length > 0) {
+        setNonExistentStudents(existCheck.nonExistent);
+        setValidating(false);
+        // Cuộn lên phần cảnh báo sinh viên chưa tồn tại
+        window.scrollTo({ top: 120, behavior: 'smooth' });
+        return;
+      }
 
-      // 2. Compare each student in import file with class roster
-      const results: ValidatedStudent[] = students.map((s) => {
-        const normId = s.studentId?.toLowerCase().trim();
-
-        if (!normId) {
-          return { student: s, isValid: false, reason: 'Mã sinh viên không được để trống' };
-        }
-        if (existingIds.has(normId)) {
-          return { student: s, isValid: false, reason: `Mã SV "${s.studentId}" đã tồn tại trong danh sách lớp này` };
-        }
-        if (seenImportIds.has(normId)) {
-          return { student: s, isValid: false, reason: `Mã SV "${s.studentId}" bị lặp lại trong file` };
-        }
-
-        seenImportIds.add(normId);
-        return { student: s, isValid: true, reason: 'Hợp lệ (Chưa có trong lớp)' };
-      });
-
-      setValidationResults(results);
-      setShowValidationModal(true);
+      // Nếu không có sinh viên nào chưa tồn tại trong hệ thống, tiếp tục kiểm tra trùng lớp
+      setNonExistentStudents([]);
+      await proceedClassRosterValidation();
     } catch (err) {
-      console.error('Lỗi kiểm tra danh sách sinh viên lớp:', err);
-      alert('Không thể kết nối đến máy chủ để kiểm tra trùng lặp sinh viên. Vui lòng thử lại!');
+      console.error('Lỗi kiểm tra danh sách sinh viên:', err);
+      alert('Không thể kết nối đến máy chủ để kiểm tra tài khoản sinh viên. Vui lòng thử lại!');
     } finally {
       setValidating(false);
     }
+  };
+
+  // Bước 2: Kiểm tra trùng lặp với danh sách sinh viên hiện tại của lớp học phần
+  const proceedClassRosterValidation = async () => {
+    const existingRoster = await classService.getClassGroupStudents(selectedClassId).catch(() => []);
+    const existingIds = new Set(existingRoster.map((s) => s.studentId?.toLowerCase().trim()));
+    const existingEmails = new Set(existingRoster.map((s) => s.email?.toLowerCase().trim()));
+
+    const seenImportIds = new Set<string>();
+    const seenImportEmails = new Set<string>();
+
+    const results: ValidatedStudent[] = students.map((s) => {
+      const normId = s.studentId?.toLowerCase().trim();
+      const normEmail = s.email?.toLowerCase().trim();
+
+      if (!normId && !normEmail) {
+        return { student: s, isValid: false, reason: 'Mã sinh viên và email không được để trống' };
+      }
+      if (normId && existingIds.has(normId)) {
+        return { student: s, isValid: false, reason: `Mã SV "${s.studentId}" đã có trong danh sách lớp này` };
+      }
+      if (normEmail && existingEmails.has(normEmail)) {
+        return { student: s, isValid: false, reason: `Email "${s.email}" đã có trong danh sách lớp này` };
+      }
+      if (normId && seenImportIds.has(normId)) {
+        return { student: s, isValid: false, reason: `Mã SV "${s.studentId}" bị lặp lại trong file` };
+      }
+      if (normEmail && seenImportEmails.has(normEmail)) {
+        return { student: s, isValid: false, reason: `Email "${s.email}" bị lặp lại trong file` };
+      }
+
+      if (normId) seenImportIds.add(normId);
+      if (normEmail) seenImportEmails.add(normEmail);
+      return { student: s, isValid: true, reason: 'Hợp lệ (Chưa có trong lớp)' };
+    });
+
+    setValidationResults(results);
+    setShowValidationModal(true);
+  };
+
+  // Thêm tất cả sinh viên chưa tồn tại vào hệ thống với role STUDENT và mật khẩu mặc định 1111
+  const handleAddAllNonExistentToSystem = async () => {
+    if (nonExistentStudents.length === 0) return;
+    setAddingToSystem(true);
+    try {
+      await classService.registerStudentsBatch(nonExistentStudents);
+      alert(`Đã thêm thành công ${nonExistentStudents.length} sinh viên vào hệ thống với vai trò Sinh viên và mật khẩu mặc định là 1111!`);
+      setNonExistentStudents([]);
+    } catch (err: any) {
+      console.error('Lỗi khi thêm sinh viên vào hệ thống:', err);
+      alert(err.response?.data?.message || 'Không thể thêm sinh viên vào hệ thống. Vui lòng thử lại!');
+    } finally {
+      setAddingToSystem(false);
+    }
+  };
+
+  // Loại bỏ các sinh viên chưa tồn tại khỏi danh sách file excel
+  const handleRemoveAllNonExistentFromList = () => {
+    const nonExistentKeys = new Set(
+      nonExistentStudents
+        .flatMap((s) => [s.studentId?.toLowerCase().trim(), s.email?.toLowerCase().trim()])
+        .filter(Boolean)
+    );
+
+    setStudents((prev) =>
+      prev.filter((s) => {
+        const idMatch = s.studentId && nonExistentKeys.has(s.studentId.toLowerCase().trim());
+        const emailMatch = s.email && nonExistentKeys.has(s.email.toLowerCase().trim());
+        return !idMatch && !emailMatch;
+      })
+    );
+
+    alert(`Đã loại bỏ ${nonExistentStudents.length} sinh viên chưa tồn tại khỏi danh sách file excel.`);
+    setNonExistentStudents([]);
+  };
+
+  // Xóa một sinh viên cụ thể khỏi danh sách chưa tồn tại và danh sách chính
+  const handleRemoveSingleNonExistent = (targetStudent: ParsedStudent) => {
+    setNonExistentStudents((prev) =>
+      prev.filter(
+        (s) =>
+          s.studentId !== targetStudent.studentId ||
+          s.email !== targetStudent.email
+      )
+    );
+    setStudents((prev) =>
+      prev.filter(
+        (s) =>
+          s.studentId !== targetStudent.studentId ||
+          s.email !== targetStudent.email
+      )
+    );
   };
 
   const handleExecuteImportValidOnly = async () => {
@@ -275,7 +398,7 @@ export default function ImportReviewPage() {
     }
 
     setSubmitting(true);
-    const selectedGroup = classGroups.find((g) => g.id === selectedClassId);
+    const selectedGroup = classGroups.find((g) => String(g.id) === String(selectedClassId));
 
     try {
       await classService.addStudentsToClassGroup(selectedClassId, validStudents);
@@ -287,16 +410,9 @@ export default function ImportReviewPage() {
           addedStudents: validStudents,
         },
       });
-    } catch (err) {
+    } catch (err: any) {
       console.error('Lỗi thêm sinh viên:', err);
-      alert(`Đã lưu thành công ${validStudents.length} sinh viên hợp lệ vào lớp "${selectedGroup?.name || 'đã chọn'}"!`);
-      setShowValidationModal(false);
-      navigate(`/classes/${selectedClassId}/students`, {
-        state: {
-          message: `Đã chèn thêm thành công ${validStudents.length} sinh viên hợp lệ vào lớp ${selectedGroup?.name}`,
-          addedStudents: validStudents,
-        },
-      });
+      alert(err.response?.data?.message || 'Có lỗi xảy ra khi lưu sinh viên vào lớp học phần!');
     } finally {
       setSubmitting(false);
     }
@@ -370,8 +486,11 @@ export default function ImportReviewPage() {
             onChange={(e) => setSelectedClassId(e.target.value)}
             className="input-field text-sm font-bold bg-white cursor-pointer py-3 border-[#adc8f5] focus:border-[#0055c9]"
           >
+            <option value="" disabled className="text-slate-400 bg-white">
+              -- Chọn lớp học phần --
+            </option>
             {classGroups.map((g) => (
-              <option key={g.id} value={g.id} className="bg-white text-[#022448]">
+              <option key={String(g.id)} value={String(g.id)} className="bg-white text-[#022448]">
                 Lớp: {g.name} — [{g.courseCode || 'IUH'}] {g.courseName} (Giảng Viên: {g.lecturerName || 'IUH'})
               </option>
             ))}
@@ -398,6 +517,103 @@ export default function ImportReviewPage() {
           )}
         </div>
       </div>
+
+      {/* Warning & Action Section for Non-Existent Students in System */}
+      {nonExistentStudents.length > 0 && (
+        <div className="bg-amber-50 border-2 border-amber-300 rounded-3xl p-6 shadow-xl space-y-4 animate-scale-up">
+          {/* Header & Warning Banner */}
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-amber-200">
+            <div className="flex items-start sm:items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-amber-500 text-white flex items-center justify-center font-black text-2xl shrink-0 shadow-md">
+                ⚠️
+              </div>
+              <div>
+                <h3 className="text-base font-black text-amber-950 flex items-center gap-2">
+                  Phát Hiện {nonExistentStudents.length} Sinh Viên Chưa Tồn Tại Trong Hệ Thống!
+                </h3>
+                <p className="text-xs text-amber-800 mt-1 font-medium leading-relaxed">
+                  Những sinh viên dưới đây chưa có tài khoản trong hệ thống trường. Bạn có thể <strong>"Thêm tất cả vào hệ thống"</strong> (mật khẩu mặc định: <span className="font-mono font-bold text-amber-950 bg-amber-200 px-1 rounded">1111</span>) hoặc <strong>"Xoá khỏi danh sách"</strong> để tiếp tục:
+                </p>
+              </div>
+            </div>
+
+            {/* 2 Main Action Buttons */}
+            <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
+              <button
+                type="button"
+                onClick={handleAddAllNonExistentToSystem}
+                disabled={addingToSystem}
+                className="btn-primary text-xs py-2.5 px-4 font-bold flex items-center gap-2 shadow-md hover:scale-105 transition-all bg-emerald-600 hover:bg-emerald-700 cursor-pointer"
+              >
+                {addingToSystem ? (
+                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                ) : (
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
+                  </svg>
+                )}
+                Thêm tất cả vào hệ thống
+              </button>
+
+              <button
+                type="button"
+                onClick={handleRemoveAllNonExistentFromList}
+                className="btn-secondary text-xs py-2.5 px-4 font-bold flex items-center gap-2 text-rose-600 border-rose-300 hover:bg-rose-50 cursor-pointer"
+              >
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                </svg>
+                Xoá khỏi danh sách
+              </button>
+            </div>
+          </div>
+
+          {/* Table of Non-Existent Students */}
+          <div className="overflow-x-auto bg-white rounded-2xl border border-amber-200">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead className="bg-amber-100/70 text-amber-950 font-bold border-b border-amber-200">
+                <tr>
+                  <th className="px-4 py-3 w-12 text-center">STT</th>
+                  <th className="px-4 py-3 w-28">MSSV</th>
+                  <th className="px-4 py-3">Họ & Tên Sinh Viên</th>
+                  <th className="px-4 py-3">Email Sinh Viên</th>
+                  <th className="px-4 py-3 w-20">Giới Tính</th>
+                  <th className="px-4 py-3 w-28">Số Điện Thoại</th>
+                  <th className="px-4 py-3 w-28">Ngày Sinh</th>
+                  <th className="px-4 py-3 w-28">Lớp Danh Nghĩa</th>
+                  <th className="px-4 py-3 text-center w-16">Xóa</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-amber-100 font-medium">
+                {nonExistentStudents.map((st, idx) => (
+                  <tr key={idx} className="hover:bg-amber-50/50 transition-colors">
+                    <td className="px-4 py-2.5 text-center font-bold text-slate-500">{idx + 1}</td>
+                    <td className="px-4 py-2.5 font-bold font-mono text-[#0055c9]">{st.studentId}</td>
+                    <td className="px-4 py-2.5 font-bold text-[#022448]">{st.name}</td>
+                    <td className="px-4 py-2.5 text-slate-600 font-mono">{st.email}</td>
+                    <td className="px-4 py-2.5">{st.gender || 'Nam'}</td>
+                    <td className="px-4 py-2.5 font-mono">{st.phone || '-'}</td>
+                    <td className="px-4 py-2.5 font-mono">{st.dob || '-'}</td>
+                    <td className="px-4 py-2.5 font-bold text-slate-700">{st.classGroupName || '-'}</td>
+                    <td className="px-4 py-2.5 text-center">
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveSingleNonExistent(st)}
+                        className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                        title="Xóa sinh viên này khỏi danh sách"
+                      >
+                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                        </svg>
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Editable Student Table */}
       <div className="glass-card overflow-hidden">
@@ -432,63 +648,82 @@ export default function ImportReviewPage() {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-[#f0f4fc] text-xs font-bold text-[#022448] uppercase tracking-wider border-b border-iuh-100">
-                  <th className="px-6 py-3.5 w-16">STT</th>
-                  <th className="px-6 py-3.5">Mã Sinh Viên (MSSV)</th>
-                  <th className="px-6 py-3.5">Họ & Tên Sinh Viên</th>
-                  <th className="px-6 py-3.5">Email Sinh Viên</th>
-                  <th className="px-6 py-3.5 w-32">Giới Tính</th>
-                  <th className="px-6 py-3.5">Ghi Chú Lớp</th>
-                  <th className="px-6 py-3.5 text-center w-24">Thao Tác</th>
+                  <th className="px-4 py-3.5 w-12 text-center">STT</th>
+                  <th className="px-4 py-3.5 w-28">MSSV</th>
+                  <th className="px-4 py-3.5">Họ & Tên Sinh Viên</th>
+                  <th className="px-4 py-3.5">Email Sinh Viên</th>
+                  <th className="px-4 py-3.5 w-24">Giới Tính</th>
+                  <th className="px-4 py-3.5 w-32">Số Điện Thoại</th>
+                  <th className="px-4 py-3.5 w-32">Ngày Sinh</th>
+                  <th className="px-4 py-3.5 w-32">Lớp Danh Nghĩa</th>
+                  <th className="px-4 py-3.5 text-center w-16">Xóa</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-iuh-100 text-xs font-medium">
                 {students.map((st, idx) => (
                   <tr key={idx} className="hover:bg-[#f8fafc] transition-colors">
-                    <td className="px-6 py-3 font-bold text-slate-500">{idx + 1}</td>
-                    <td className="px-6 py-3">
+                    <td className="px-4 py-2.5 text-center font-bold text-slate-500">{idx + 1}</td>
+                    <td className="px-4 py-2.5">
                       <input
                         type="text"
                         value={st.studentId}
                         onChange={(e) => handleFieldChange(idx, 'studentId', e.target.value)}
-                        className="w-full px-3 py-1.5 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0055c9] font-mono font-bold text-[#022448] bg-white"
+                        className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0055c9] font-mono font-bold text-[#022448] bg-white text-xs"
                       />
                     </td>
-                    <td className="px-6 py-3">
+                    <td className="px-4 py-2.5">
                       <input
                         type="text"
                         value={st.name}
                         onChange={(e) => handleFieldChange(idx, 'name', e.target.value)}
-                        className="w-full px-3 py-1.5 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0055c9] font-bold text-[#022448] bg-white"
+                        className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0055c9] font-bold text-[#022448] bg-white text-xs"
                       />
                     </td>
-                    <td className="px-6 py-3">
+                    <td className="px-4 py-2.5">
                       <input
                         type="email"
                         value={st.email}
                         onChange={(e) => handleFieldChange(idx, 'email', e.target.value)}
-                        className="w-full px-3 py-1.5 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0055c9] font-mono text-[#43474e] bg-white"
+                        className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0055c9] font-mono text-[#43474e] bg-white text-xs"
                       />
                     </td>
-                    <td className="px-6 py-3">
+                    <td className="px-4 py-2.5">
                       <select
                         value={st.gender || 'Nam'}
                         onChange={(e) => handleFieldChange(idx, 'gender', e.target.value)}
-                        className="w-full px-3 py-1.5 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0055c9] font-bold text-[#022448] bg-white cursor-pointer"
+                        className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0055c9] font-bold text-[#022448] bg-white cursor-pointer text-xs"
                       >
                         <option value="Nam">Nam</option>
                         <option value="Nữ">Nữ</option>
-                        <option value="Khác">Khác</option>
                       </select>
                     </td>
-                    <td className="px-6 py-3">
+                    <td className="px-4 py-2.5">
                       <input
                         type="text"
-                        value={st.classGroupName || selectedClassGroup?.name || ''}
-                        onChange={(e) => handleFieldChange(idx, 'classGroupName', e.target.value)}
-                        className="w-full px-3 py-1.5 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0055c9] font-medium text-[#022448] bg-white"
+                        placeholder="0901234567"
+                        value={st.phone || ''}
+                        onChange={(e) => handleFieldChange(idx, 'phone', e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0055c9] font-mono text-[#43474e] bg-white text-xs"
                       />
                     </td>
-                    <td className="px-6 py-3 text-center">
+                    <td className="px-4 py-2.5">
+                      <input
+                        type="date"
+                        value={st.dob || ''}
+                        onChange={(e) => handleFieldChange(idx, 'dob', e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0055c9] font-medium text-[#43474e] bg-white text-xs"
+                      />
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <input
+                        type="text"
+                        placeholder="DHKTPM17A"
+                        value={st.classGroupName || ''}
+                        onChange={(e) => handleFieldChange(idx, 'classGroupName', e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0055c9] font-medium text-[#022448] bg-white text-xs"
+                      />
+                    </td>
+                    <td className="px-4 py-2.5 text-center">
                       <button
                         onClick={() => handleRemoveRow(idx)}
                         className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 transition-colors"
@@ -642,7 +877,7 @@ export default function ImportReviewPage() {
         </div>
       )}
 
-      {/* Modal: Create New Class (Admin Only) */}
+      {/* Modal: Create New Class (Admin Only) - Chuẩn hóa 6 bước giống Dashboard */}
       {showCreateModal && createPortal(
         <div className="fixed inset-0 bg-[#022448]/60 backdrop-blur-sm flex items-center justify-center z-[9999] p-4 animate-fade-in overflow-y-auto">
           <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-xl w-full shadow-2xl border border-iuh-200 my-auto animate-scale-up text-[#022448] space-y-5">
@@ -670,14 +905,157 @@ export default function ImportReviewPage() {
               </button>
             </div>
 
-            <div className="space-y-4 text-xs font-medium">
-              {/* 1. SELECTION: HỌC KỲ */}
+            <div className="space-y-4 text-xs font-medium max-h-[75vh] overflow-y-auto pr-1">
+              {/* 1. SELECTION: KHOA (DEPARTMENT) */}
+              <div className="space-y-1.5">
+                <label className="block font-extrabold text-[#022448] uppercase tracking-wider flex items-center gap-1.5">
+                  <svg className="w-4 h-4 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+                  </svg>
+                  1. Chọn Khoa / Viện (hoặc Tạo mới)
+                </label>
+                <select
+                  value={selectedDepartmentId}
+                  onChange={(e) => {
+                    const deptId = e.target.value;
+                    setSelectedDepartmentId(deptId);
+                    if (deptId === '__NEW__') {
+                      if (subjectsList.length > 0) {
+                        const exists = subjectsList.some((s) => s.id === selectedSubjectId);
+                        if (!exists && selectedSubjectId !== '__NEW__') {
+                          setSelectedSubjectId(subjectsList[0].id);
+                        }
+                      } else {
+                        setSelectedSubjectId('__NEW__');
+                      }
+                    } else {
+                      const subs = subjectsList.filter((s) => s.departmentId === deptId);
+                      if (subs.length > 0) {
+                        setSelectedSubjectId(subs[0].id);
+                      } else {
+                        setSelectedSubjectId('__NEW__');
+                      }
+                    }
+                  }}
+                  className="input-field font-bold bg-[#f0f4fc] cursor-pointer"
+                >
+                  {departmentsList.map((dept) => (
+                    <option key={dept.id} value={dept.id}>
+                      🏛️ {dept.name} ({dept.code})
+                    </option>
+                  ))}
+                  <option value="__NEW__" className="text-[#0055c9] font-black">
+                    ➕ TẠO KHOA MỚI KHÁC...
+                  </option>
+                </select>
+
+                {/* Sub-form: Create New Department */}
+                {selectedDepartmentId === '__NEW__' && (
+                  <div className="p-3.5 bg-[#e5eeff]/60 border border-[#adc8f5] rounded-xl space-y-3 mt-2 animate-fade-in">
+                    <div className="text-[11px] font-bold text-[#0055c9]">
+                      <span>➕ Thông tin Khoa mới</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Mã Khoa:</label>
+                        <input
+                          type="text"
+                          placeholder="VD: CNTT, DTVT..."
+                          value={newDepartmentCode}
+                          onChange={(e) => setNewDepartmentCode(e.target.value)}
+                          className="input-field bg-white font-bold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Tên Khoa:</label>
+                        <input
+                          type="text"
+                          placeholder="VD: Khoa Công Nghệ Thông Tin"
+                          value={newDepartmentName}
+                          onChange={(e) => setNewDepartmentName(e.target.value)}
+                          className="input-field bg-white font-bold"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 2. SELECTION: MÔN HỌC (SUBJECT) */}
+              <div className="space-y-1.5">
+                <label className="block font-extrabold text-[#022448] uppercase tracking-wider flex items-center gap-1.5">
+                  <svg className="w-4 h-4 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+                  </svg>
+                  2. Chọn Môn Học Thuộc Khoa (hoặc Tạo mới)
+                </label>
+                <select
+                  value={selectedSubjectId}
+                  onChange={(e) => setSelectedSubjectId(e.target.value)}
+                  className="input-field font-bold bg-[#f0f4fc] cursor-pointer"
+                >
+                  {subjectsList
+                    .filter((s) => selectedDepartmentId === '__NEW__' || s.departmentId === selectedDepartmentId)
+                    .map((sbj) => (
+                      <option key={sbj.id} value={sbj.id}>
+                        📘 {sbj.code} - {sbj.name} ({sbj.credits} tín chỉ)
+                      </option>
+                    ))}
+                  <option value="__NEW__" className="text-[#0055c9] font-black">
+                    ➕ TẠO MÔN HỌC MỚI KHÁC...
+                  </option>
+                </select>
+
+                {/* Sub-form: Create New Subject */}
+                {selectedSubjectId === '__NEW__' && (
+                  <div className="p-3.5 bg-[#e5eeff]/60 border border-[#adc8f5] rounded-xl space-y-3 mt-2 animate-fade-in">
+                    <div className="text-[11px] font-bold text-[#0055c9]">
+                      <span>➕ Thông tin Môn học mới</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Mã Môn Học:</label>
+                        <input
+                          type="text"
+                          placeholder="VD: CS205"
+                          value={newSubjectCode}
+                          onChange={(e) => setNewSubjectCode(e.target.value)}
+                          className="input-field bg-white font-bold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Tên Môn Học:</label>
+                        <input
+                          type="text"
+                          placeholder="VD: Công Nghệ Phần Mềm"
+                          value={newSubjectName}
+                          onChange={(e) => setNewSubjectName(e.target.value)}
+                          className="input-field bg-white font-bold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Số Tín Chỉ:</label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={10}
+                          value={newSubjectCredits}
+                          onChange={(e) => setNewSubjectCredits(Number(e.target.value) || 3)}
+                          className="input-field bg-white font-bold"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 3. SELECTION: HỌC KỲ */}
               <div className="space-y-1.5">
                 <label className="block font-extrabold text-[#022448] uppercase tracking-wider flex items-center gap-1.5">
                   <svg className="w-4 h-4 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
                   </svg>
-                  1. Chọn Học Kỳ (Có ngày bắt đầu sau hôm nay hoặc Tạo mới)
+                  3. Chọn Học Kỳ (hoặc Tạo mới)
                 </label>
                 <select
                   value={selectedSemesterOption}
@@ -689,112 +1067,48 @@ export default function ImportReviewPage() {
                       const isFuture = sem.startDate && sem.startDate > new Date().toISOString().split('T')[0];
                       return (
                         <option key={sem.id} value={sem.id}>
-                          {sem.name} {isFuture ? '🟢 (Bắt đầu sau hôm nay)' : ''}
+                          📅 {sem.name} {sem.startDate ? `(Từ ${sem.startDate})` : ''} {sem.isCurrent ? ' [Hiện tại]' : isFuture ? ' (Chưa diễn ra)' : ''}
                         </option>
                       );
                     })}
                   </optgroup>
-                  <option value="__NEW__" className="font-extrabold text-[#0055c9]">
-                    ➕ [+] Tạo Học Kỳ Mới...
+                  <option value="__NEW__" className="text-[#0055c9] font-black">
+                    ➕ TẠO HỌC KỲ MỚI KHÁC...
                   </option>
                 </select>
 
-                {/* Form phụ nếu chọn Tạo Học Kỳ Mới */}
+                {/* Sub-form: Create New Semester */}
                 {selectedSemesterOption === '__NEW__' && (
-                  <div className="p-3 bg-blue-50/70 rounded-2xl border border-blue-200 space-y-2.5 mt-2 animate-fade-in">
-                    <p className="text-[11px] font-bold text-[#0055c9]">Tạo Học Kỳ Mới Hệ Thống:</p>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      <div className="sm:col-span-1">
-                        <label className="block text-[10px] font-bold text-slate-600 mb-1">Tên Học Kỳ (*):</label>
-                        <input
-                          type="text"
-                          placeholder="VD: HK1-2027"
-                          value={newSemesterName}
-                          onChange={(e) => setNewSemesterName(e.target.value)}
-                          className="input-field bg-white font-bold"
-                        />
-                      </div>
+                  <div className="p-3.5 bg-[#e5eeff]/60 border border-[#adc8f5] rounded-xl space-y-3 mt-2 animate-fade-in">
+                    <div className="text-[11px] font-bold text-[#0055c9]">
+                      <span>➕ Thông tin Học kỳ mới</span>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Tên Học Kỳ mới:</label>
+                      <input
+                        type="text"
+                        placeholder="Ví dụ: HK1-2027"
+                        value={newSemesterName}
+                        onChange={(e) => setNewSemesterName(e.target.value)}
+                        className="input-field bg-white font-bold"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-[10px] font-bold text-slate-600 mb-1">Ngày Bắt Đầu:</label>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Ngày bắt đầu:</label>
                         <input
                           type="date"
                           value={newSemesterStartDate}
                           onChange={(e) => setNewSemesterStartDate(e.target.value)}
-                          className="input-field bg-white"
+                          className="input-field bg-white font-bold"
                         />
                       </div>
                       <div>
-                        <label className="block text-[10px] font-bold text-slate-600 mb-1">Ngày Kết Thúc:</label>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Ngày kết thúc:</label>
                         <input
                           type="date"
                           value={newSemesterEndDate}
                           onChange={(e) => setNewSemesterEndDate(e.target.value)}
-                          className="input-field bg-white"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* 2. SELECTION: HỌC PHẦN / MÔN HỌC */}
-              <div className="space-y-1.5">
-                <label className="block font-extrabold text-[#022448] uppercase tracking-wider flex items-center gap-1.5">
-                  <svg className="w-4 h-4 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-                  </svg>
-                  2. Chọn Học Phần / Môn Học (hoặc Tạo mới)
-                </label>
-                <select
-                  value={selectedCourseOption}
-                  onChange={(e) => setSelectedCourseOption(e.target.value)}
-                  className="input-field font-bold bg-[#f0f4fc] cursor-pointer"
-                >
-                  <optgroup label="-- Danh sách Học Phần Hiện Có --">
-                    {coursesList.map((crs) => (
-                      <option key={crs.id} value={crs.id}>
-                        [{crs.code}] {crs.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                  <option value="__NEW__" className="font-extrabold text-[#0055c9]">
-                    ➕ [+] Tạo Học Phần Mới...
-                  </option>
-                </select>
-
-                {/* Form phụ tạo Học Phần Mới */}
-                {selectedCourseOption === '__NEW__' && (
-                  <div className="p-3 bg-blue-50/70 rounded-2xl border border-blue-200 space-y-2.5 mt-2 animate-fade-in">
-                    <p className="text-[11px] font-bold text-[#0055c9]">Tạo Học Phần Mới:</p>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      <div>
-                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Mã HP (*):</label>
-                        <input
-                          type="text"
-                          placeholder="VD: CS305"
-                          value={newCourseCode}
-                          onChange={(e) => setNewCourseCode(e.target.value)}
-                          className="input-field bg-white font-bold"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Tên Môn Học:</label>
-                        <input
-                          type="text"
-                          placeholder="VD: Kỹ Thuật Phần Mềm Nâng Cao"
-                          value={newCourseName}
-                          onChange={(e) => setNewCourseName(e.target.value)}
-                          className="input-field bg-white font-bold"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Tổng Buổi Học (Mặc định 15):</label>
-                        <input
-                          type="number"
-                          min={1}
-                          max={100}
-                          value={newCourseTotalSessions}
-                          onChange={(e) => setNewCourseTotalSessions(Number(e.target.value) || 15)}
                           className="input-field bg-white font-bold"
                         />
                       </div>
@@ -803,30 +1117,50 @@ export default function ImportReviewPage() {
                 )}
               </div>
 
-              {/* 3. TÊN LỚP HỌC PHẦN */}
+              {/* 4. TÊN LỚP HỌC PHẦN */}
               <div className="space-y-1.5">
                 <label className="block font-extrabold text-[#022448] uppercase tracking-wider flex items-center gap-1.5">
                   <svg className="w-4 h-4 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
                   </svg>
-                  3. Tên Lớp Học Phần (Tạo mới)
+                  4. Tên Lớp Học Phần (Nhập tuỳ ý - không trùng nhau trong cùng môn & học kỳ)
                 </label>
                 <input
                   type="text"
-                  placeholder="Ví dụ: DHKTPM18A, DHKTPM17B..."
+                  placeholder="Ví dụ: DHKTPM18A - Nhóm 1, Lớp Thứ 2 Ca 1..."
                   value={newClassGroupName}
                   onChange={(e) => setNewClassGroupName(e.target.value)}
                   className="input-field font-bold"
+                  required
+                />
+                <p className="text-[11px] text-slate-500 font-medium">Trong cùng học kỳ và môn học, tên lớp học phần không được trùng nhau.</p>
+              </div>
+
+              {/* 5. TỔNG SỐ BUỔI HỌC */}
+              <div className="space-y-1.5">
+                <label className="block font-extrabold text-[#022448] uppercase tracking-wider flex items-center gap-1.5">
+                  <svg className="w-4 h-4 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+                  </svg>
+                  5. Tổng Số Buổi Học (Mặc định 15 buổi)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={newTotalSessions}
+                  onChange={(e) => setNewTotalSessions(Number(e.target.value) || 15)}
+                  className="input-field font-bold bg-[#f8fafc]"
                 />
               </div>
 
-              {/* 4. CHỌN GIẢNG VIÊN (Searchable Select Option) */}
+              {/* 6. CHỌN GIẢNG VIÊN */}
               <div className="space-y-1.5 relative">
                 <label className="block font-extrabold text-[#022448] uppercase tracking-wider flex items-center gap-1.5">
                   <svg className="w-4 h-4 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
                   </svg>
-                  4. Chọn Giảng Viên Phụ Trách
+                  6. Chọn Giảng Viên Phụ Trách
                 </label>
 
                 {/* Simulated Select Input Trigger Box */}

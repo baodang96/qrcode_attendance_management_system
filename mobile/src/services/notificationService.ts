@@ -1,6 +1,8 @@
 import { Platform } from 'react-native';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import Toast from 'react-native-toast-message';
+import api from './api';
+import { NotificationLogDto } from '@/types';
 
 // In Expo Go on Android (SDK 53+), expo-notifications throws an error when imported
 // because push notifications were removed from Expo Go. Development builds are recommended for full push support.
@@ -34,42 +36,134 @@ export const notificationService = {
    * Request push notification permissions and get device push token
    */
   async registerForPushNotificationsAsync(): Promise<string | null> {
+    let token: string | null = null;
+
     if (!Notifications) {
-      return 'expo-go-mock-token';
-    }
+      token = 'expo-go-mock-token';
+    } else {
+      try {
+        const { status: existingStatus } = await Notifications.getPermissionsAsync();
+        let finalStatus = existingStatus;
 
-    try {
-      const { status: existingStatus } = await Notifications.getPermissionsAsync();
-      let finalStatus = existingStatus;
+        if (existingStatus !== 'granted') {
+          const { status } = await Notifications.requestPermissionsAsync();
+          finalStatus = status;
+        }
 
-      if (existingStatus !== 'granted') {
-        const { status } = await Notifications.requestPermissionsAsync();
-        finalStatus = status;
-      }
+        if (finalStatus !== 'granted') {
+          return null;
+        }
 
-      if (finalStatus !== 'granted') {
+        if (Platform.OS === 'android') {
+          await Notifications.setNotificationChannelAsync('iuh-attendance-channel', {
+            name: 'IUH Thông Báo Điểm Danh',
+            importance: Notifications.AndroidImportance.MAX,
+            vibrationPattern: [0, 250, 250, 250],
+            lightColor: '#0055c9',
+            lockscreenVisibility: Notifications.AndroidNotificationVisibility?.PUBLIC ?? 1,
+            bypassDnd: false,
+            enableLights: true,
+            enableVibrate: true,
+            showBadge: true,
+            sound: 'default',
+          });
+        }
+
+        // 1. Trên Android, luôn ưu tiên lấy Native FCM Device Token để gửi trực tiếp qua Firebase Cloud Messaging
+        try {
+          const deviceToken = await Notifications.getDevicePushTokenAsync();
+          if (
+            deviceToken?.data &&
+            typeof deviceToken.data === 'string' &&
+            !deviceToken.data.startsWith('ExponentPushToken')
+          ) {
+            token = deviceToken.data;
+            console.log('[NotificationService] Obtained native FCM token successfully');
+          }
+        } catch (e) {
+          console.log('[NotificationService] Native FCM token not available, fallback to Expo token:', e);
+        }
+
+        // 2. Nếu không lấy được Native FCM token (ví dụ trên môi trường Expo Go), mới fallback sang Expo Push Token
+        if (!token) {
+          try {
+            const tokenData = await Notifications.getExpoPushTokenAsync();
+            token = tokenData.data;
+            console.log('[NotificationService] Obtained Expo push token:', token);
+          } catch (e) {
+            token = 'mock-device-push-token';
+          }
+        }
+      } catch (e) {
+        console.warn('Notifications permission or token error:', e);
         return null;
       }
-
-      if (Platform.OS === 'android') {
-        await Notifications.setNotificationChannelAsync('iuh-attendance-channel', {
-          name: 'IUH Thông Báo Điểm Danh',
-          importance: Notifications.AndroidImportance.MAX,
-          vibrationPattern: [0, 250, 250, 250],
-          lightColor: '#0055c9',
-        });
-      }
-
-      try {
-        const tokenData = await Notifications.getExpoPushTokenAsync();
-        return tokenData.data;
-      } catch {
-        return 'mock-device-push-token';
-      }
-    } catch (e) {
-      console.warn('Notifications permission or token error:', e);
-      return null;
     }
+
+    // Đăng ký token lên backend Spring Boot
+    if (token) {
+      try {
+        await api.post('/device-tokens/register', {
+          fcmToken: token,
+          deviceInfo: `${Platform.OS} ${Platform.Version || ''}`,
+        });
+        console.log('[NotificationService] Registered FCM token with backend successfully');
+      } catch (err) {
+        console.warn('[NotificationService] Could not register token with backend:', err);
+      }
+    }
+
+    return token;
+  },
+
+  /**
+   * Hủy đăng ký device token khi logout
+   */
+  async unregisterDeviceToken(fcmToken: string): Promise<void> {
+    try {
+      await api.post('/device-tokens/unregister', { fcmToken });
+    } catch (err) {
+      console.warn('Failed to unregister device token:', err);
+    }
+  },
+
+  /**
+   * Lấy danh sách lịch sử thông báo từ server
+   */
+  async getNotifications(page = 0, size = 20): Promise<NotificationLogDto[]> {
+    const response = await api.get('/notifications', {
+      params: { page, size },
+    });
+    return response.data;
+  },
+
+  /**
+   * Đếm số thông báo chưa đọc
+   */
+  async getUnreadCount(): Promise<number> {
+    const response = await api.get('/notifications/unread-count');
+    return response.data?.unreadCount || 0;
+  },
+
+  /**
+   * Đánh dấu 1 thông báo là đã đọc
+   */
+  async markAsRead(notificationId: number): Promise<void> {
+    await api.put(`/notifications/${notificationId}/read`);
+  },
+
+  /**
+   * Đánh dấu tất cả thông báo là đã đọc
+   */
+  async markAllAsRead(): Promise<void> {
+    await api.put('/notifications/read-all');
+  },
+
+  /**
+   * Xóa thông báo theo ID
+   */
+  async deleteNotification(notificationId: number): Promise<void> {
+    await api.delete(`/notifications/${notificationId}`);
   },
 
   /**
@@ -105,28 +199,55 @@ export const notificationService = {
   },
 
   /**
-   * Schedule a reminder notification
+   * Schedule a notification after a given delay (useful for testing lock screen)
    */
-  async scheduleSessionReminder(title: string, body: string, secondsFromNow: number): Promise<string | null> {
+  async scheduleDelayedNotification(seconds: number, title: string, body: string, data: Record<string, any> = {}): Promise<void> {
     if (!Notifications) {
-      return null;
+      setTimeout(() => {
+        Toast.show({
+          type: 'info',
+          text1: title,
+          text2: body,
+        });
+      }, seconds * 1000);
+      return;
     }
 
     try {
-      const id = await Notifications.scheduleNotificationAsync({
+      await Notifications.scheduleNotificationAsync({
         content: {
           title,
           body,
-          sound: true,
+          data,
+          sound: 'default',
+          priority: Notifications.AndroidNotificationPriority?.MAX,
+          channelId: 'iuh-attendance-channel',
         },
         trigger: {
-          type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
-          seconds: secondsFromNow,
+          seconds,
+          type: Notifications.SchedulableTriggerInputTypes?.TIME_INTERVAL || 'timeInterval',
         },
       });
-      return id;
-    } catch {
-      return null;
+    } catch (e) {
+      console.log('Error scheduling delayed notification:', e);
+      Toast.show({
+        type: 'info',
+        text1: title,
+        text2: body,
+      });
     }
   },
+
+  /**
+   * Lắng nghe sự kiện người dùng bấm vào push notification (Deep link)
+   */
+  addNotificationResponseReceivedListener(listener: (response: any) => void) {
+    if (!Notifications) return () => {};
+    const subscription = Notifications.addNotificationResponseReceivedListener(listener);
+    return () => {
+      subscription.remove();
+    };
+  },
 };
+
+export default notificationService;

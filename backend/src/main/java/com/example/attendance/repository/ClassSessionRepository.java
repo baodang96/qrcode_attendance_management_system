@@ -11,19 +11,19 @@ import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface ClassSessionRepository extends JpaRepository<ClassSession, String> {
-    List<ClassSession> findByCourseId(String courseId);
-    List<ClassSession> findByCourseIdOrderByStartedAtDesc(String courseId);
-    List<ClassSession> findByLecturerId(String lecturerId);
-    List<ClassSession> findByLecturerIdOrderByStartedAtDesc(String lecturerId);
+public interface ClassSessionRepository extends JpaRepository<ClassSession, Long> {
+    List<ClassSession> findByCourseId(Long courseId);
+    List<ClassSession> findByCourseIdOrderByStartedAtDesc(Long courseId);
+    List<ClassSession> findByLecturerId(Long lecturerId);
+    List<ClassSession> findByLecturerIdOrderByStartedAtDesc(Long lecturerId);
     List<ClassSession> findAllByOrderByStartedAtDesc();
     List<ClassSession> findByStatus(SessionStatus status);
     Optional<ClassSession> findByQrToken(String qrToken);
 
     // Compatibility aliases
     @Query("SELECT s FROM ClassSession s WHERE s.course.id = :classGroupId")
-    List<ClassSession> findByClassGroupId(@Param("classGroupId") String classGroupId);
+    List<ClassSession> findByClassGroupId(@Param("classGroupId") Long classGroupId);
 
     @Query("SELECT s FROM ClassSession s WHERE s.course.id = :classGroupId ORDER BY s.startedAt DESC")
-    List<ClassSession> findByClassGroupIdOrderByStartedAtDesc(@Param("classGroupId") String classGroupId);
+    List<ClassSession> findByClassGroupIdOrderByStartedAtDesc(@Param("classGroupId") Long classGroupId);
 }

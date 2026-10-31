@@ -32,6 +32,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       email: response.email,
       role: response.role,
       gender: response.gender || 'Nam',
+      phone: response.phone || '',
+      dob: response.dob || '',
+      classGroupId: response.classGroupId || '',
+      classGroupName: response.classGroupName || '',
+      departmentName: response.departmentName || '',
+      studentCode: response.studentCode || (response.email ? response.email.split('@')[0] : response.userId),
+      status: response.status !== false,
     });
   };
 

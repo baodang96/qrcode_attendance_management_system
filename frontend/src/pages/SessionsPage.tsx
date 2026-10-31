@@ -1,11 +1,14 @@
 import { useEffect, useState, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { useAuth } from '../contexts/AuthContext';
 import { sessionService, SessionResponse, ClassGroup } from '../services/sessionService';
 import { classService, SemesterDto } from '../services/classService';
 import { QRCodeSVG } from 'qrcode.react';
 import { NotificationModal } from '../components/NotificationModal';
 
 export default function SessionsPage() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'ADMIN';
   const [sessions, setSessions] = useState<SessionResponse[]>([]);
   const [classGroups, setClassGroups] = useState<ClassGroup[]>([]);
   const [semesters, setSemesters] = useState<string[]>([]);
@@ -19,6 +22,7 @@ export default function SessionsPage() {
   const [qrModal, setQrModal] = useState<SessionResponse | null>(null);
   const [secondsRemaining, setSecondsRemaining] = useState(15);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showPinCode, setShowPinCode] = useState(false);
   const modalRef = useRef<HTMLDivElement>(null);
 
   // Geofencing GPS States
@@ -28,6 +32,16 @@ export default function SessionsPage() {
   const [maxRadius, setMaxRadius] = useState(100);
   const [gettingLocation, setGettingLocation] = useState(false);
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
+
+  // Reopen Session Modal States
+  const [reopenModalSession, setReopenModalSession] = useState<SessionResponse | null>(null);
+  const [reopenDuration, setReopenDuration] = useState<number>(15);
+  const [reopenEnableGeofencing, setReopenEnableGeofencing] = useState(true);
+  const [reopenMaxRadius, setReopenMaxRadius] = useState<number>(100);
+  const [reopenGpsCoords, setReopenGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [reopenGettingLocation, setReopenGettingLocation] = useState(false);
+  const [reopenLocationNotice, setReopenLocationNotice] = useState<string | null>(null);
+  const [reopening, setReopening] = useState(false);
 
   const handleGetLocation = () => {
     if (!navigator.geolocation) {
@@ -91,16 +105,33 @@ export default function SessionsPage() {
       setClassGroups(g);
 
       setSemestersList(semList);
-      const semNamesFromApi = semList.map((item: SemesterDto) => item.name);
       const semNamesFromGroups = g.map(item => item.semester).filter((sem): sem is string => !!sem);
-      const combinedSemesters = Array.from(new Set([...semNamesFromApi, ...semNamesFromGroups]));
+      let combinedSemesters: string[];
+      if (isAdmin) {
+        const semNamesFromApi = semList.map((item: SemesterDto) => item.name);
+        combinedSemesters = Array.from(new Set([...semNamesFromApi, ...semNamesFromGroups]));
+      } else {
+        // Giảng viên: chỉ load học kì mà bản thân có dữ liệu học phần
+        combinedSemesters = Array.from(new Set(semNamesFromGroups));
+      }
+
+      // Sort semesters chronologically by start date
+      combinedSemesters.sort((a, b) => {
+        const semA = semList.find(s => s.name === a);
+        const semB = semList.find(s => s.name === b);
+        if (semA?.startDate && semB?.startDate) {
+          return semA.startDate.localeCompare(semB.startDate);
+        }
+        return a.localeCompare(b);
+      });
+
       setSemesters(combinedSemesters);
 
       const currentSem = semList.find((item: SemesterDto) => item.isCurrent);
-      if (currentSem) {
+      if (currentSem && combinedSemesters.includes(currentSem.name)) {
         setSelectedSemester(currentSem.name);
       } else if (combinedSemesters.length > 0) {
-        setSelectedSemester(combinedSemesters[0]);
+        setSelectedSemester(combinedSemesters[combinedSemesters.length - 1]);
       }
 
       if (g.length > 0) setSelectedGroupId(g[0].id);
@@ -129,31 +160,31 @@ export default function SessionsPage() {
       setSessions(prevSessions => {
         let hasChanges = false;
         const updatedSessions = prevSessions.map(session => {
-          if (session.status === 'ACTIVE' && sessionService.isExpired(session)) {
+          if ((session.status === 'ACTIVE' || session.status === 'REOPENED') && sessionService.isExpired(session)) {
             hasChanges = true;
-            // Optionally notify backend to close session
-            sessionService.closeSession(session.id).catch(() => {});
-            return { ...session, status: 'EXPIRED' as const, endedAt: session.qrExpiresAt };
+            const newStatus = session.status === 'REOPENED' ? ('CLOSED' as const) : ('EXPIRED' as const);
+            return { ...session, status: newStatus, endedAt: session.qrExpiresAt };
           }
           return session;
         });
         return hasChanges ? updatedSessions : prevSessions;
       });
 
-      if (qrModal && qrModal.status === 'ACTIVE' && sessionService.isExpired(qrModal)) {
-        setQrModal(prev => prev ? { ...prev, status: 'EXPIRED', endedAt: prev.qrExpiresAt } : null);
+      if (qrModal && (qrModal.status === 'ACTIVE' || qrModal.status === 'REOPENED') && sessionService.isExpired(qrModal)) {
+        const newStatus = qrModal.status === 'REOPENED' ? 'CLOSED' : 'EXPIRED';
+        setQrModal(prev => prev ? { ...prev, status: newStatus, endedAt: prev.qrExpiresAt } : null);
       }
     };
 
     // Immediate check on mount
     checkActiveSessionsExpiry();
 
-    const interval30s = setInterval(checkActiveSessionsExpiry, 30000);
-    return () => clearInterval(interval30s);
+    const interval1s = setInterval(checkActiveSessionsExpiry, 1000);
+    return () => clearInterval(interval1s);
   }, [qrModal?.id]);
 
   useEffect(() => {
-    if (!qrModal || qrModal.status !== 'ACTIVE') return;
+    if (!qrModal || (qrModal.status !== 'ACTIVE' && qrModal.status !== 'REOPENED')) return;
     const interval = setInterval(() => {
       setSecondsRemaining(prev => (prev <= 1 ? 15 : prev - 1));
     }, 1000);
@@ -197,6 +228,7 @@ export default function SessionsPage() {
       setShowCreate(false);
       setQrModal(session);
       setSecondsRemaining(15);
+      setShowPinCode(false);
     } catch (err: any) {
       setModalNotification({
         isOpen: true,
@@ -231,6 +263,91 @@ export default function SessionsPage() {
         title: 'Lỗi Đóng Phiên',
         message: err.response?.data?.message || 'Không thể đóng phiên điểm danh.',
       });
+    }
+  };
+
+  const handleReopenGetLocation = () => {
+    if (!navigator.geolocation) {
+      setReopenLocationNotice('Trình duyệt không hỗ trợ Geolocation. Tạm dùng tọa độ IUH Gò Vấp.');
+      setReopenGpsCoords({ lat: 10.822159, lng: 106.687497 });
+      return;
+    }
+    setReopenGettingLocation(true);
+    setReopenLocationNotice(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setReopenGpsCoords({
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+        });
+        setReopenLocationNotice('Đã lấy tọa độ thực tế thành công.');
+        setReopenGettingLocation(false);
+      },
+      (err) => {
+        setReopenLocationNotice('Không lấy được GPS (' + err.message + '). Dùng tọa độ mặc định.');
+        setReopenGpsCoords({ lat: 10.822159, lng: 106.687497 });
+        setReopenGettingLocation(false);
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
+
+  const openReopenModal = (session: SessionResponse) => {
+    setReopenModalSession(session);
+    setReopenDuration(15);
+    const hasGeofencing = session.geofencingEnabled ?? (session.maxRadiusMeters != null && session.maxRadiusMeters > 0);
+    setReopenEnableGeofencing(hasGeofencing);
+    setReopenMaxRadius(session.maxRadiusMeters || 100);
+    if (session.latitude && session.longitude) {
+      setReopenGpsCoords({ lat: session.latitude, lng: session.longitude });
+      setReopenLocationNotice('Sử dụng tọa độ phòng học từ phiên trước.');
+    } else if (gpsCoords) {
+      setReopenGpsCoords(gpsCoords);
+      setReopenLocationNotice('Sử dụng tọa độ hiện tại của thiết bị.');
+    } else {
+      setReopenGpsCoords({ lat: 10.822159, lng: 106.687497 });
+      setReopenLocationNotice('Tọa độ mặc định IUH Gò Vấp.');
+    }
+  };
+
+  const handleConfirmReopen = async () => {
+    if (!reopenModalSession) return;
+    setReopening(true);
+    try {
+      const lat = reopenEnableGeofencing && reopenGpsCoords ? reopenGpsCoords.lat : undefined;
+      const lng = reopenEnableGeofencing && reopenGpsCoords ? reopenGpsCoords.lng : undefined;
+      const radius = reopenEnableGeofencing ? reopenMaxRadius : undefined;
+      const updated = await sessionService.reopenSession(
+        reopenModalSession.id,
+        reopenDuration,
+        lat,
+        lng,
+        radius
+      );
+      setSessions(prev => prev.map(s => s.id === reopenModalSession.id ? updated : s));
+      setQrModal(updated);
+      setSecondsRemaining(15);
+      setShowPinCode(false);
+      setReopenModalSession(null);
+      setModalNotification({
+        isOpen: true,
+        type: 'success',
+        title: 'Đã Mở Lại Phiên Điểm Danh',
+        message: `Phiên điểm danh đã được mở lại trong ${reopenDuration} phút${reopenEnableGeofencing ? ` (Bán kính GPS: ${reopenMaxRadius}m)` : ''}.`,
+        subMessage: 'Sinh viên quét mã QR trong lần mở lại này sẽ được ghi nhận là Đi Học Muộn (Late) và trừ điểm chuyên cần theo cấu hình.',
+      });
+    } catch (err: any) {
+      setModalNotification({
+        isOpen: true,
+        type: 'error',
+        title: 'Không Thể Mở Lại Phiên',
+        message: err.response?.data?.message || err.message || 'Phiên đã quá 1 giờ hoặc đã đóng hoàn toàn.',
+        subMessage: 'Phiên điểm danh chỉ có thể mở lại trong vòng 1 giờ sau khi mã QR ban đầu hết hạn.',
+      });
+      // Refresh list to sync CLOSED status if backend rejected
+      sessionService.getSessions().then(s => setSessions(s));
+    } finally {
+      setReopening(false);
     }
   };
 
@@ -323,7 +440,7 @@ export default function SessionsPage() {
                     const isCurrent = semestersList.find((s) => s.name === sem)?.isCurrent;
                     return (
                       <option key={sem} value={sem} className="bg-white text-[#022448] py-2">
-                        📅 {sem} {isCurrent ? ' (Học kỳ hiện tại)' : ''}
+                        📅 {sem} {isCurrent ? ' [Hiện tại]' : ''}
                       </option>
                     );
                   })}
@@ -506,6 +623,194 @@ export default function SessionsPage() {
         document.body
       )}
 
+      {/* Reopen Session Modal */}
+      {reopenModalSession && createPortal(
+        <div className="fixed inset-0 bg-[#022448]/60 backdrop-blur-sm flex items-center justify-center z-[9999] p-4 overflow-y-auto animate-fade-in">
+          <div className="bg-white border border-iuh-200 rounded-3xl p-6 sm:p-7 max-w-lg w-full shadow-2xl relative my-auto">
+            <div className="flex items-center justify-between pb-4 border-b border-iuh-100 mb-5">
+              <div>
+                <h3 className="text-lg font-black text-[#022448]">Mở Lại Mã QR Điểm Danh</h3>
+                <p className="text-xs text-[#43474e] mt-0.5 font-medium">
+                  {reopenModalSession.classGroupName} • Mã HP: {reopenModalSession.courseCode}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReopenModalSession(null)}
+                className="p-2 rounded-xl bg-[#f0f4fc] hover:bg-slate-200 text-[#022448] transition-colors cursor-pointer"
+              >
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              {/* Warning Policy Banner */}
+              <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-2xl text-xs text-amber-900 space-y-1.5">
+                <div className="font-extrabold flex items-center gap-1.5 text-amber-800">
+                  <svg className="w-4 h-4 text-amber-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                  </svg>
+                  <span>Quy định khi mở lại phiên:</span>
+                </div>
+                <p>• Phiên chỉ được mở lại trong vòng <strong>1 giờ</strong> kể từ khi hết hạn ban đầu.</p>
+                <p>• Sinh viên quét mã QR mở lại sẽ được ghi nhận là <strong>ĐI TRỄ (Late)</strong> và tự động trừ điểm chuyên cần theo quy chế môn.</p>
+                <p>• Khi hết thời gian hiệu lực, phiên sẽ tự động chuyển sang <strong>ĐÃ ĐÓNG (CLOSED)</strong>.</p>
+              </div>
+
+              {/* 1. Duration Selection */}
+              <div>
+                <label className="block text-xs font-bold text-[#022448] uppercase tracking-wider mb-2">
+                  Thời Gian Hiệu Lực Mã (Phút)
+                </label>
+                <div className="flex items-center gap-2 mb-2">
+                  <input
+                    type="number"
+                    value={reopenDuration}
+                    onChange={(e) => setReopenDuration(Math.max(1, Math.min(120, Number(e.target.value))))}
+                    min={1}
+                    max={120}
+                    className="input-field font-bold flex-1"
+                  />
+                  <div className="flex gap-1.5">
+                    {[5, 10, 15, 30].map((mins) => (
+                      <button
+                        key={mins}
+                        type="button"
+                        onClick={() => setReopenDuration(mins)}
+                        className={`px-2.5 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                          reopenDuration === mins
+                            ? 'bg-[#0055c9] text-white border-[#0055c9]'
+                            : 'bg-[#f0f4fc] text-[#43474e] border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {mins}p
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* 2. Geofencing GPS Configuration */}
+              <div className="p-4 bg-[#f0f9ff] border border-[#bae6fd] rounded-2xl space-y-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-[#022448] uppercase tracking-wider flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={reopenEnableGeofencing}
+                      onChange={(e) => {
+                        setReopenEnableGeofencing(e.target.checked);
+                        if (e.target.checked && !reopenGpsCoords) handleReopenGetLocation();
+                      }}
+                      className="w-4 h-4 text-[#0055c9] rounded border-slate-300 focus:ring-[#0055c9] cursor-pointer"
+                    />
+                    <span className="flex items-center gap-1.5 text-sm font-black text-[#022448]">
+                      <svg className="w-4 h-4 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                      </svg>
+                      Bán Kính Quét & Geofencing GPS
+                    </span>
+                  </label>
+                  <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${reopenEnableGeofencing ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}`}>
+                    {reopenEnableGeofencing ? 'Đang Bật' : 'Đang Tắt'}
+                  </span>
+                </div>
+
+                {reopenEnableGeofencing && (
+                  <div className="space-y-3 pt-2 border-t border-[#bae6fd]/60 text-xs">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex-1">
+                        <span className="text-[#43474e] font-semibold block text-[11px]">Tọa độ phòng học:</span>
+                        <span className="font-mono font-bold text-[#022448]">
+                          {reopenGpsCoords ? `${reopenGpsCoords.lat}, ${reopenGpsCoords.lng}` : 'Đang lấy vị trí...'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleReopenGetLocation}
+                        disabled={reopenGettingLocation}
+                        className="px-3 py-1.5 bg-white border border-[#bae6fd] hover:bg-sky-50 text-[#0055c9] rounded-xl font-bold text-[11px] flex items-center gap-1 shadow-sm transition-all cursor-pointer"
+                      >
+                        <svg className={`w-3.5 h-3.5 ${reopenGettingLocation ? 'animate-spin' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                        </svg>
+                        {reopenGettingLocation ? 'Đang định vị...' : 'Lấy lại vị trí'}
+                      </button>
+                    </div>
+
+                    {reopenLocationNotice && (
+                      <p className="text-[11px] text-sky-800 font-medium italic">
+                        ℹ️ {reopenLocationNotice}
+                      </p>
+                    )}
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-[11px] font-bold text-[#022448]">
+                          Bán kính cho phép quét mã:
+                        </label>
+                        <span className="font-bold text-[#0055c9] text-xs font-mono">{reopenMaxRadius} mét</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="range"
+                          min={30}
+                          max={1000}
+                          step={10}
+                          value={reopenMaxRadius}
+                          onChange={(e) => setReopenMaxRadius(Number(e.target.value))}
+                          className="flex-1 accent-[#0055c9] cursor-pointer"
+                        />
+                        <div className="flex gap-1">
+                          {[50, 100, 200, 500].map((r) => (
+                            <button
+                              key={r}
+                              type="button"
+                              onClick={() => setReopenMaxRadius(r)}
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold border transition-colors cursor-pointer ${
+                                reopenMaxRadius === r
+                                  ? 'bg-[#0055c9] text-white border-[#0055c9]'
+                                  : 'bg-white text-[#43474e] border-slate-200 hover:bg-slate-50'
+                              }`}
+                            >
+                              {r}m
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <p className="text-[10px] text-[#43474e] mt-1">
+                        Sinh viên ở khoảng cách &gt; {reopenMaxRadius}m từ vị trí này sẽ bị hệ thống từ chối điểm danh.
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setReopenModalSession(null)}
+                  className="btn-secondary flex-1 cursor-pointer"
+                >
+                  Hủy Bỏ
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmReopen}
+                  disabled={reopening}
+                  className="btn-primary flex-1 bg-amber-500 hover:bg-amber-600 border-amber-500 cursor-pointer"
+                >
+                  {reopening ? 'Đang Mở Lại...' : 'Xác Nhận Mở Lại QR'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
       {/* QR Projection Modal */}
       {qrModal && createPortal(
         <div className="fixed inset-0 bg-[#022448]/90 backdrop-blur-md flex items-center justify-center z-[9999] p-4 overflow-y-auto animate-fade-in">
@@ -516,11 +821,49 @@ export default function SessionsPage() {
             {/* Header info */}
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-6 border-b border-iuh-100">
               <div>
-                <div className="flex items-center gap-2 mb-1">
-                  <span className="px-3 py-1 rounded-full bg-[#d1fae5] text-[#065f46] border border-[#10b981]/30 text-xs font-extrabold flex items-center gap-1.5 animate-pulse">
-                    <span className="w-2 h-2 rounded-full bg-[#10b981]" />
-                    ĐANG MỞ ĐIỂM DANH (LIVE)
+                <div className="flex items-center gap-2 mb-1 flex-wrap">
+                  <span className={`px-3 py-1 rounded-full text-xs font-extrabold flex items-center gap-1.5 ${
+                    qrModal.status === 'ACTIVE'
+                      ? 'bg-[#d1fae5] text-[#065f46] border border-[#10b981]/30 animate-pulse'
+                      : qrModal.status === 'REOPENED'
+                      ? 'bg-amber-100 text-amber-800 border border-amber-300 animate-pulse'
+                      : qrModal.status === 'EXPIRED'
+                      ? 'bg-rose-100 text-rose-800 border border-rose-300'
+                      : 'bg-slate-100 text-slate-700 border border-slate-300'
+                  }`}>
+                    <span className={`w-2 h-2 rounded-full ${
+                      qrModal.status === 'ACTIVE'
+                        ? 'bg-[#10b981]'
+                        : qrModal.status === 'REOPENED'
+                        ? 'bg-amber-500'
+                        : qrModal.status === 'EXPIRED'
+                        ? 'bg-rose-500'
+                        : 'bg-slate-400'
+                    }`} />
+                    {qrModal.status === 'ACTIVE'
+                      ? 'ĐANG MỞ ĐIỂM DANH (LIVE)'
+                      : qrModal.status === 'REOPENED'
+                      ? 'ĐANG MỞ LẠI ĐIỂM DANH (ĐI TRỄ)'
+                      : qrModal.status === 'EXPIRED'
+                      ? 'MÃ QR HẾT HẠN'
+                      : 'PHIÊN ĐÃ ĐÓNG (CLOSED)'}
                   </span>
+                  {(qrModal.status === 'ACTIVE' || qrModal.status === 'REOPENED') && qrModal.qrExpiresAt && (
+                    <span className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-full flex items-center gap-1">
+                      <svg className="w-3.5 h-3.5 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                      </svg>
+                      Hiệu lực còn:{' '}
+                      <strong className="font-mono text-sm text-[#0055c9]">
+                        {(() => {
+                          const diff = Math.max(0, Math.floor((new Date(qrModal.qrExpiresAt).getTime() - Date.now()) / 1000));
+                          const m = Math.floor(diff / 60);
+                          const s = diff % 60;
+                          return `${m}:${s < 10 ? '0' : ''}${s}`;
+                        })()}
+                      </strong>
+                    </span>
+                  )}
                   <span className="text-xs font-semibold text-[#43474e] bg-[#f0f4fc] px-2.5 py-1 rounded-full">
                     Hôm nay: {new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' })}
                   </span>
@@ -547,7 +890,10 @@ export default function SessionsPage() {
                   {isFullscreen ? 'Thoát Chiếu' : 'Chiếu F11'}
                 </button>
                 <button
-                  onClick={() => setQrModal(null)}
+                  onClick={() => {
+                    setQrModal(null);
+                    setShowPinCode(false);
+                  }}
                   className="p-2 rounded-xl bg-[#f0f4fc] hover:bg-slate-200 text-[#022448]"
                 >
                   <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -568,16 +914,58 @@ export default function SessionsPage() {
                     </svg>
                     QR Động Chống Gian Lận (GPS/OTP)
                   </span>
-                  <span className="text-xs font-bold text-[#43474e] flex items-center gap-1">
-                    Đổi mã sau: <strong className="text-[#b45309] font-mono text-sm">{secondsRemaining}s</strong>
-                  </span>
+                  {(qrModal.status === 'ACTIVE' || qrModal.status === 'REOPENED') && (
+                    <span className="text-xs font-bold text-[#43474e] flex items-center gap-1">
+                      Đổi mã sau: <strong className="text-[#b45309] font-mono text-sm">{secondsRemaining}s</strong>
+                    </span>
+                  )}
                 </div>
 
-                <div className="bg-white p-5 rounded-2xl shadow-xl border-4 border-[#0055c9] relative">
-                  <QRCodeSVG value={`${window.location.origin}/scan?token=${qrModal.qrToken}#t=${secondsRemaining}`} size={230} level="H" />
-                  <div className="absolute -top-3 -right-3 bg-[#0055c9] text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow">
-                    IUH SECURE
-                  </div>
+                <div className="bg-white p-5 rounded-2xl shadow-xl border-4 border-[#0055c9] relative flex flex-col items-center justify-center min-h-[270px] w-[270px]">
+                  {qrModal.status === 'CLOSED' ? (
+                    <div className="flex flex-col items-center text-center p-2 animate-fade-in">
+                      <div className="w-14 h-14 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 mb-2.5 border border-slate-200">
+                        <svg className="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                        </svg>
+                      </div>
+                      <h4 className="text-sm font-black text-[#022448] mb-1">Phiên Đã Đóng (CLOSED)</h4>
+                      <p className="text-[11px] text-slate-500 font-medium leading-relaxed">
+                        Mã QR đã hết thời gian hiệu lực và phiên đã tự động khóa hoàn toàn.
+                      </p>
+                    </div>
+                  ) : qrModal.status === 'EXPIRED' ? (
+                    <div className="flex flex-col items-center text-center p-2 animate-fade-in">
+                      <div className="w-14 h-14 rounded-full bg-rose-50 flex items-center justify-center text-rose-500 mb-2.5 border border-rose-200">
+                        <svg className="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                      </div>
+                      <h4 className="text-sm font-black text-rose-700 mb-1">Mã QR Đã Hết Hạn</h4>
+                      <p className="text-[11px] text-slate-500 font-medium mb-3 leading-relaxed">
+                        Giảng viên có thể mở lại mã QR trong vòng 1 giờ sau khi kết thúc.
+                      </p>
+                      {qrModal.canReopen && (
+                        <button
+                          onClick={() => {
+                            const cur = qrModal;
+                            setQrModal(null);
+                            openReopenModal(cur);
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-sm transition-all"
+                        >
+                          Mở Lại Mã QR
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      <QRCodeSVG value={`${window.location.origin}/scan?token=${qrModal.qrToken}#t=${secondsRemaining}`} size={230} level="H" />
+                      <div className="absolute -top-3 -right-3 bg-[#0055c9] text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow">
+                        IUH SECURE
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 <p className="text-[11px] text-slate-500 font-mono mt-4 font-bold">TOKEN #{qrModal.qrToken.slice(0, 10).toUpperCase()}</p>
@@ -586,16 +974,45 @@ export default function SessionsPage() {
               {/* Right Column: PIN Backup */}
               <div className="md:col-span-6 space-y-5">
                 <div className="bg-[#f0f4fc] p-5 rounded-2xl border border-iuh-200">
-                  <div className="text-xs font-bold text-[#022448] uppercase tracking-wider mb-1 flex items-center gap-1.5">
-                    <svg className="w-4 h-4 text-[#f59e0b]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-                    </svg>
-                    Mã PIN Dự Phòng (Nếu Camera Mờ / Xa)
+                  <div className="flex items-center justify-between text-xs font-bold text-[#022448] uppercase tracking-wider mb-1">
+                    <span className="flex items-center gap-1.5">
+                      <svg className="w-4 h-4 text-[#f59e0b]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                      </svg>
+                      Mã PIN Dự Phòng
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowPinCode(!showPinCode)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-[#0055c9] bg-white hover:bg-blue-50 border border-[#adc8f5] rounded-lg shadow-sm transition-all cursor-pointer"
+                      title={showPinCode ? 'Ẩn mã PIN' : 'Hiện mã PIN'}
+                    >
+                      {showPinCode ? (
+                        <>
+                          <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l18 18" />
+                          </svg>
+                          <span>Ẩn PIN</span>
+                        </>
+                      ) : (
+                        <>
+                          <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                          </svg>
+                          <span>Hiện PIN</span>
+                        </>
+                      )}
+                    </button>
                   </div>
-                  <div className="text-3xl font-black tracking-widest text-[#0055c9] font-mono my-2 bg-white px-4 py-2.5 rounded-xl border border-iuh-200 text-center shadow-sm">
-                    {getPinCode(qrModal.qrToken)}
+                  <div className="text-3xl font-black tracking-widest text-[#0055c9] font-mono my-2 bg-white px-4 py-2.5 rounded-xl border border-iuh-200 text-center shadow-sm select-none">
+                    {showPinCode ? getPinCode(qrModal.qrToken) : '*** ***'}
                   </div>
-                  <p className="text-[11px] text-[#43474e] text-center font-medium">Sinh viên nhập trực tiếp 6 số PIN trên app khi gặp sự cố camera</p>
+                  <p className="text-[11px] text-[#43474e] text-center font-medium">
+                    {showPinCode
+                      ? 'Sinh viên nhập trực tiếp 6 số PIN trên app khi gặp sự cố camera'
+                      : 'Mã PIN đang được ẩn để đảm bảo tính bảo mật. Giảng viên bấm "Hiện PIN" khi cần cung cấp cho sinh viên'}
+                  </p>
                 </div>
 
                 <div className="grid grid-cols-3 gap-3">
@@ -640,7 +1057,7 @@ export default function SessionsPage() {
                     </svg>
                     Tạo Mã Mới Ngay
                   </button>
-                  {qrModal.status === 'ACTIVE' && (
+                  {(qrModal.status === 'ACTIVE' || qrModal.status === 'REOPENED') && (
                     <button
                       onClick={() => handleCloseSession(qrModal.id)}
                       className="btn-danger text-xs flex-1 py-3 flex items-center justify-center gap-1.5"
@@ -684,8 +1101,22 @@ export default function SessionsPage() {
                 <div className="flex-1">
                   <div className="flex items-center gap-3 mb-1">
                     <h3 className="font-black text-[#022448] text-base">{session.classGroupName}</h3>
-                    <span className={session.status === 'ACTIVE' ? 'badge-active' : 'badge-closed'}>
-                      {session.status === 'ACTIVE' ? 'Đang mở (LIVE)' : 'Đã kết thúc'}
+                    <span className={
+                      session.status === 'ACTIVE'
+                        ? 'badge-active'
+                        : session.status === 'REOPENED'
+                        ? 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300'
+                        : session.status === 'EXPIRED'
+                        ? 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-300'
+                        : 'badge-closed'
+                    }>
+                      {session.status === 'ACTIVE'
+                        ? 'Đang mở (LIVE)'
+                        : session.status === 'REOPENED'
+                        ? 'Mở lại (Muộn)'
+                        : session.status === 'EXPIRED'
+                        ? 'Hết hạn QR'
+                        : 'Đã đóng'}
                     </span>
                     {session.geofencingEnabled ? (
                       <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
@@ -717,6 +1148,7 @@ export default function SessionsPage() {
                     onClick={() => {
                       setQrModal(session);
                       setSecondsRemaining(15);
+                      setShowPinCode(false);
                     }}
                     className="btn-primary text-xs py-2 px-4 flex items-center gap-1.5"
                   >
@@ -724,10 +1156,23 @@ export default function SessionsPage() {
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
                     </svg>
-                    {session.status === 'ACTIVE' ? 'Chiếu Màn Hình QR' : 'Xem Lại QR'}
+                    {(session.status === 'ACTIVE' || session.status === 'REOPENED') ? 'Chiếu Màn Hình QR' : 'Xem Lại QR'}
                   </button>
 
-                  {session.status === 'ACTIVE' && (
+                  {session.status === 'EXPIRED' && session.canReopen && (
+                    <button
+                      onClick={() => openReopenModal(session)}
+                      className="px-3 py-2 text-xs font-bold rounded-xl bg-amber-500 hover:bg-amber-600 text-white flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+                      title="Mở lại mã QR phiên này trong vòng 1 giờ sau khi kết thúc. Sinh viên quét sẽ ghi nhận đi trễ."
+                    >
+                      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                      </svg>
+                      Mở lại QR
+                    </button>
+                  )}
+
+                  {(session.status === 'ACTIVE' || session.status === 'REOPENED') && (
                     <button
                       onClick={() => handleCloseSession(session.id)}
                       className="btn-danger text-xs py-2 px-3"

@@ -2,8 +2,13 @@ import React from 'react';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Platform } from 'react-native';
+import { useChatStore } from '@/stores/chatStore';
+import { useNotificationStore } from '@/stores/notificationStore';
 
 export default function LecturerLayout() {
+  const unreadMessages = useChatStore((state) => state.unreadTotal);
+  const unreadNotifications = useNotificationStore((state) => state.unreadCount);
+
   return (
     <Tabs
       screenOptions={{
@@ -63,12 +68,17 @@ export default function LecturerLayout() {
         }}
       />
       <Tabs.Screen
-        name="reports"
+        name="messages"
         options={{
-          title: 'Báo cáo',
+          title: 'Tin nhắn',
+          tabBarBadge: unreadMessages > 0 ? unreadMessages : undefined,
+          tabBarBadgeStyle: {
+            backgroundColor: '#0055c9',
+            fontSize: 10,
+          },
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons
-              name={focused ? 'bar-chart' : 'bar-chart-outline'}
+              name={focused ? 'chatbubbles' : 'chatbubbles-outline'}
               size={size}
               color={color}
             />
@@ -86,6 +96,33 @@ export default function LecturerLayout() {
               color={color}
             />
           ),
+        }}
+      />
+
+      {/* Hidden sub-screens in tab navigation */}
+      <Tabs.Screen
+        name="reports"
+        options={{
+          href: null,
+        }}
+      />
+      <Tabs.Screen
+        name="notifications"
+        options={{
+          href: null,
+        }}
+      />
+      <Tabs.Screen
+        name="chat/[id]"
+        options={{
+          href: null,
+          tabBarStyle: { display: 'none' },
+        }}
+      />
+      <Tabs.Screen
+        name="announcements/create"
+        options={{
+          href: null,
         }}
       />
     </Tabs>

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { classService, ClassGroupDto, StudentDto } from '../services/classService';
-import { generateMock48Students } from '../utils/fileUtils';
 
 export default function ClassStudentsPage() {
   const { user } = useAuth();
@@ -41,20 +40,21 @@ export default function ClassStudentsPage() {
       .then(([groupData, studentData]) => {
         if (groupData) setClassGroup(groupData);
 
-        let baseList: StudentDto[] = (studentData && studentData.length > 0) ? studentData : generateMock48Students();
+        let baseList: StudentDto[] = studentData || [];
 
         // If new students were added from file import preview, append/merge them to the existing roster!
         if (location.state?.addedStudents && Array.isArray(location.state.addedStudents)) {
           const added: StudentDto[] = location.state.addedStudents.map((s: any, idx: number) => ({
             id: s.id || `added-${Date.now()}-${idx}`,
-            studentId: s.studentId,
+            studentId: s.studentCode || s.studentId,
+            studentCode: s.studentCode || s.studentId,
             name: s.name,
             email: s.email,
             gender: s.gender || 'Nam',
             enrolledAt: new Date().toISOString(),
           }));
 
-          const existingIds = new Set(baseList.map((st) => (st.studentId || '').toLowerCase()));
+          const existingIds = new Set(baseList.map((st) => ((st as any).studentCode || st.studentId || '').toLowerCase()));
           const existingEmails = new Set(baseList.map((st) => (st.email || '').toLowerCase()));
 
           const newUniqueStudents = added.filter(
@@ -386,9 +386,34 @@ export default function ClassStudentsPage() {
         {/* Table */}
         <div className="overflow-x-auto">
           {filteredStudents.length === 0 ? (
-            <div className="text-center py-16 text-slate-500 font-medium">
-              Không tìm thấy sinh viên nào phù hợp với tìm kiếm hoặc bộ lọc đã chọn.
-            </div>
+            students.length === 0 ? (
+              <div className="text-center py-16 px-4 animate-fade-in">
+                <div className="w-16 h-16 mx-auto mb-3 rounded-2xl bg-blue-50 text-[#0055c9] flex items-center justify-center">
+                  <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+                  </svg>
+                </div>
+                <h3 className="text-sm font-bold text-[#022448]">Lớp học phần này chưa có sinh viên</h3>
+                <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+                  Chưa có sinh viên nào được thêm vào danh sách lớp. Bạn có thể sử dụng tính năng nhập file Excel để nạp danh sách sinh viên.
+                </p>
+                {user?.role === 'ADMIN' && classGroup?.isActive !== false && (
+                  <button
+                    onClick={() => navigate('/import-review')}
+                    className="mt-4 px-4 py-2 rounded-xl bg-[#0055c9] text-white text-xs font-bold hover:bg-blue-700 transition shadow inline-flex items-center gap-1.5"
+                  >
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+                    </svg>
+                    Nhập Danh Sách Bằng File Excel
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="text-center py-16 text-slate-500 font-medium">
+                Không tìm thấy sinh viên nào phù hợp với tìm kiếm hoặc bộ lọc đã chọn.
+              </div>
+            )
           ) : (
             <table className="w-full text-left border-collapse">
               <thead>
@@ -409,15 +434,19 @@ export default function ClassStudentsPage() {
                   const sessionsHeld = st.totalSessions ?? 0;
                   const attended = st.attendedCount ?? 0;
                   const missedCount = Math.max(0, sessionsHeld - attended);
-                  const safetyRate = Math.max(0, Math.round(((courseTotal - missedCount) / courseTotal) * 100));
-                  const isEligibleBan = safetyRate < 80;
-                  const isWarning = safetyRate < 85;
-                  const isSafe = safetyRate >= 85;
+                  const isFutureOrNoSession = sessionsHeld === 0;
+                  const safetyRate = isFutureOrNoSession
+                    ? 100
+                    : Math.max(0, Math.round(((courseTotal - missedCount) / courseTotal) * 100));
+                  const isEligibleBan = !isFutureOrNoSession && safetyRate < 80;
+                  const isWarning = !isFutureOrNoSession && safetyRate < 85;
+                  const isSafe = isFutureOrNoSession || safetyRate >= 85;
+                  const mssvDisplay = (st as any).studentCode || st.studentId;
 
                   return (
                     <tr key={st.id || idx} className="hover:bg-[#f8fafc] transition-colors">
                       <td className="px-5 py-4 font-bold text-slate-500">{idx + 1}</td>
-                      <td className="px-5 py-4 font-extrabold text-[#022448] font-mono">{st.studentId}</td>
+                      <td className="px-5 py-4 font-extrabold text-[#022448] font-mono">{mssvDisplay}</td>
                       <td className="px-5 py-4">
                         <div className="flex items-center gap-3">
                           <div className="w-8 h-8 rounded-full bg-[#0055c9] text-white flex items-center justify-center font-black text-xs shadow-sm">
@@ -442,29 +471,44 @@ export default function ClassStudentsPage() {
                         </span>
                       </td>
                       <td className="px-5 py-4">
-                        <div className="flex flex-col gap-1">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`px-2.5 py-0.5 rounded-md font-extrabold text-[11px] ${
-                                isEligibleBan
-                                  ? 'bg-rose-50 text-rose-700 border border-rose-200 animate-pulse'
-                                  : isWarning
-                                  ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                                  : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                              }`}
-                            >
-                              {safetyRate}% {isSafe ? '(An toàn)' : isEligibleBan ? '(Cấm thi)' : '(Nguy cơ)'}
+                        {isFutureOrNoSession ? (
+                          <div className="flex flex-col gap-1">
+                            <span className="px-2.5 py-1 rounded-md font-bold text-[11px] bg-slate-100 text-slate-600 border border-slate-200 inline-block w-fit">
+                              Chưa diễn ra
+                            </span>
+                            <span className="text-[10px] font-medium text-slate-400">
+                              0/{courseTotal} buổi học
                             </span>
                           </div>
-                          <span className="text-[10px] font-medium text-slate-500">
-                            Vắng: <strong className={missedCount > 0 ? 'text-rose-600' : 'text-slate-700'}>{missedCount}</strong>/{courseTotal} buổi ({attended}/{sessionsHeld} đã học)
-                          </span>
-                        </div>
+                        ) : (
+                          <div className="flex flex-col gap-1">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`px-2.5 py-0.5 rounded-md font-extrabold text-[11px] ${
+                                  isEligibleBan
+                                    ? 'bg-rose-50 text-rose-700 border border-rose-200 animate-pulse'
+                                    : isWarning
+                                    ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                    : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                }`}
+                              >
+                                {safetyRate}% {isSafe ? '(An toàn)' : isEligibleBan ? '(Cấm thi)' : '(Nguy cơ)'}
+                              </span>
+                            </div>
+                            <span className="text-[10px] font-medium text-slate-500">
+                              Vắng: <strong className={missedCount > 0 ? 'text-rose-600' : 'text-slate-700'}>{missedCount}</strong>/{courseTotal} buổi ({attended}/{sessionsHeld} đã học)
+                            </span>
+                          </div>
+                        )}
                       </td>
                       <td className="px-5 py-4">
                         {st.examBanned ? (
                           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#ffdad6] text-[#ba1a1a] border border-[#ba1a1a]/30 font-black text-[11px] animate-pulse">
                             <span className="w-2 h-2 rounded-full bg-[#ba1a1a]" /> ĐÃ BỊ CẤM THI
+                          </span>
+                        ) : isFutureOrNoSession ? (
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-slate-600 border border-slate-200 font-bold text-[11px]">
+                            <span className="w-2 h-2 rounded-full bg-slate-400" /> Chưa diễn ra
                           </span>
                         ) : isEligibleBan ? (
                           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-bold text-[11px]">

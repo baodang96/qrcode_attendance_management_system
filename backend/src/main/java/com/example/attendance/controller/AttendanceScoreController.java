@@ -83,9 +83,15 @@ public class AttendanceScoreController {
     @PreAuthorize("hasRole('STUDENT')")
     public ResponseEntity<List<StudentScoreSummary>> getMyAllScores(Authentication authentication) {
         String studentId = authentication.getName();
-        List<StudentEnrollment> enrollments = enrollmentRepository.findByStudentId(studentId);
+        Long sid = null;
+        try {
+            sid = Long.parseLong(studentId);
+        } catch (Exception ignored) {}
+        List<StudentEnrollment> enrollments = (sid != null)
+                ? enrollmentRepository.findByStudentId(sid)
+                : List.of();
         List<StudentScoreSummary> summaries = enrollments.stream()
-                .map(e -> scoreService.getScoresForStudentInClass(studentId, e.getClassGroup().getId()))
+                .map(e -> scoreService.getScoresForStudentInClass(studentId, String.valueOf(e.getClassGroup().getId())))
                 .collect(Collectors.toList());
         return ResponseEntity.ok(summaries);
     }

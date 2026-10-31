@@ -107,10 +107,12 @@ export default function SessionDetailPage() {
   });
 
   const verifiedCount = attendanceList.filter((s) => s.verificationStatus === 'VERIFIED').length;
+  const lateCount = attendanceList.filter((s) => s.verificationStatus === 'LATE').length;
   const rejectedCount = attendanceList.filter((s) => s.verificationStatus === 'REJECTED').length;
   const duplicateCount = attendanceList.filter((s) => s.verificationStatus === 'DUPLICATE').length;
+  const excusedCount = attendanceList.filter((s) => s.verificationStatus === 'EXCUSED').length;
   const totalStudents = attendanceList.length;
-  const attendanceRate = totalStudents > 0 ? Math.round((verifiedCount / totalStudents) * 100) : 0;
+  const attendanceRate = totalStudents > 0 ? Math.round(((verifiedCount + lateCount) / totalStudents) * 100) : 0;
 
   if (loading) {
     return (
@@ -273,6 +275,8 @@ export default function SessionDetailPage() {
             >
               <option value="ALL">Tất cả ({attendanceList.length} SV)</option>
               <option value="VERIFIED">Có mặt ({verifiedCount} SV)</option>
+              <option value="LATE">Đi học muộn ({lateCount} SV)</option>
+              <option value="EXCUSED">Vắng có phép ({excusedCount} SV)</option>
               <option value="REJECTED">Vắng mặt ({rejectedCount} SV)</option>
               <option value="DUPLICATE">Nghi vấn ({duplicateCount} SV)</option>
             </select>
@@ -326,14 +330,17 @@ export default function SessionDetailPage() {
                           className={`text-xs font-bold px-3 py-1.5 rounded-xl border focus:outline-none transition-all cursor-pointer ${
                             item.verificationStatus === 'VERIFIED'
                               ? 'bg-[#d1fae5] text-[#065f46] border-[#a7f3d0]'
-                              : item.verificationStatus === 'EXCUSED'
-                                ? 'bg-blue-50 text-[#0055c9] border-blue-200'
-                                : item.verificationStatus === 'REJECTED'
-                                  ? 'bg-[#ffdad6] text-[#ba1a1a] border-[#ffb4ab]'
-                                  : 'bg-[#fef3c7] text-[#92400e] border-[#fde68a]'
+                              : item.verificationStatus === 'LATE'
+                                ? 'bg-amber-100 text-amber-800 border-amber-300'
+                                : item.verificationStatus === 'EXCUSED'
+                                  ? 'bg-blue-50 text-[#0055c9] border-blue-200'
+                                  : item.verificationStatus === 'REJECTED'
+                                    ? 'bg-[#ffdad6] text-[#ba1a1a] border-[#ffb4ab]'
+                                    : 'bg-[#fef3c7] text-[#92400e] border-[#fde68a]'
                           }`}
                         >
                           <option value="VERIFIED">CÓ MẶT (VERIFIED)</option>
+                          <option value="LATE">ĐI HỌC MUỘN (LATE)</option>
                           <option value="EXCUSED">VẮNG CÓ PHÉP (EXCUSED)</option>
                           <option value="REJECTED">VẮNG KHÔNG PHÉP (REJECTED)</option>
                           <option value="DUPLICATE">NGHI VẤN (DUPLICATE)</option>

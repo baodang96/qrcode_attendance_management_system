@@ -15,6 +15,7 @@ public class AttendanceResponse {
     private Double latitude;
     private Double longitude;
     private Double distanceMeters;
+    private String deviceId;
 
     public AttendanceResponse() {}
 
@@ -53,4 +54,7 @@ public class AttendanceResponse {
 
     public Double getDistanceMeters() { return distanceMeters; }
     public void setDistanceMeters(Double distanceMeters) { this.distanceMeters = distanceMeters; }
+
+    public String getDeviceId() { return deviceId; }
+    public void setDeviceId(String deviceId) { this.deviceId = deviceId; }
 }

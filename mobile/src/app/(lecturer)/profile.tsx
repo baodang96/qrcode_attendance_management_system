@@ -168,11 +168,11 @@ export default function LecturerProfileScreen() {
             <Ionicons name="school" size={40} color="#0055c9" />
           </View>
           <Text className="text-xl font-bold text-figma-navy">
-            {user?.name || 'ThS. Nguyễn Văn Giảng'}
+            {user?.name || 'Chưa cập nhật'}
           </Text>
-          <Text className="text-xs text-figma-muted mt-0.5">{user?.email || 'MSGV: GV00421'}</Text>
+          <Text className="text-xs text-figma-muted mt-0.5">{user?.email || ''}</Text>
           <View className="bg-iuh-50 px-3.5 py-1 rounded-full mt-2.5 border border-iuh-200">
-            <Text className="text-xs font-bold text-iuh-700">{user?.role || 'Giảng Viên'}</Text>
+            <Text className="text-xs font-bold text-iuh-700">Giảng Viên</Text>
           </View>
         </Card>
 
@@ -185,21 +185,21 @@ export default function LecturerProfileScreen() {
           <View className="flex-row items-center justify-between py-2.5 border-b border-gray-100">
             <Text className="text-xs text-figma-muted">Khoa / Viện</Text>
             <Text className="text-xs font-semibold text-figma-navy">
-              Công Nghệ Thông Tin
+              {user?.departmentName || 'Khoa Công Nghệ Thông Tin'}
             </Text>
           </View>
 
           <View className="flex-row items-center justify-between py-2.5 border-b border-gray-100">
-            <Text className="text-xs text-figma-muted">Bộ môn</Text>
+            <Text className="text-xs text-figma-muted">Vai trò tài khoản</Text>
             <Text className="text-xs font-semibold text-figma-navy">
-              Kỹ Thuật Phần Mềm
+              Giảng viên
             </Text>
           </View>
 
           <View className="flex-row items-center justify-between py-2.5">
             <Text className="text-xs text-figma-muted">Email công vụ</Text>
             <Text className="text-xs font-semibold text-figma-navy">
-              {user?.email || 'nguyenvangiang@iuh.edu.vn'}
+              {user?.email || 'Chưa cập nhật'}
             </Text>
           </View>
         </Card>

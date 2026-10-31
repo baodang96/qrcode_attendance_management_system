@@ -9,8 +9,11 @@ import java.time.LocalDate;
 public class User {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    private String id;
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "student_code")
+    private String studentCode;
 
     @Column(nullable = false)
     private String name;
@@ -48,6 +51,16 @@ public class User {
     private Instant updatedAt;
 
     public User() {}
+
+    public User(Long id, String name, String email, String passwordHash, Role role) {
+        this.id = id;
+        this.name = name;
+        this.email = email;
+        this.passwordHash = passwordHash;
+        this.role = role;
+        this.gender = "Nam";
+        this.status = true;
+    }
 
     public User(String name, String email, String passwordHash, Role role) {
         this.name = name;
@@ -100,8 +113,8 @@ public class User {
     }
 
     // Getters and setters
-    public String getId() { return id; }
-    public void setId(String id) { this.id = id; }
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
 
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
@@ -135,4 +148,18 @@ public class User {
 
     public Instant getUpdatedAt() { return updatedAt != null ? updatedAt : createdAt; }
     public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
+
+    public String getStudentCode() {
+        if (studentCode != null && !studentCode.isBlank()) {
+            return studentCode;
+        }
+        if (email != null && email.contains("@")) {
+            return email.split("@")[0];
+        }
+        return id != null ? id.toString() : null;
+    }
+
+    public void setStudentCode(String studentCode) {
+        this.studentCode = studentCode;
+    }
 }

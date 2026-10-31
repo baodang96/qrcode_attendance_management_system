@@ -28,6 +28,12 @@ export default function ScanPage() {
       }
       scannerRef.current = null;
     }
+    // Dọn dẹp DOM và inline style của html5-qrcode để tránh xung đột layout flexbox
+    const qrElement = document.getElementById('qr-reader');
+    if (qrElement) {
+      qrElement.innerHTML = '';
+      qrElement.removeAttribute('style');
+    }
     setScanning(false);
   };
 
@@ -87,6 +93,11 @@ export default function ScanPage() {
     } catch (err: any) {
       setScanning(false);
       scannerRef.current = null;
+      const qrElement = document.getElementById('qr-reader');
+      if (qrElement) {
+        qrElement.innerHTML = '';
+        qrElement.removeAttribute('style');
+      }
       console.error('Lỗi khởi tạo camera:', err);
       setError(
         err?.message ||
@@ -162,8 +173,20 @@ export default function ScanPage() {
       // GPS không khả dụng hoặc bị từ chối cấp quyền
     }
 
+    // 📱 Lấy hoặc khởi tạo Device ID của trình duyệt
+    let webDeviceId: string | undefined;
     try {
-      const response = await attendanceService.submitAttendance(tokenToUse, lat, lon);
+      let saved = localStorage.getItem('attendance_device_id');
+      if (!saved) {
+        const rawUuid = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2) + Date.now();
+        saved = 'WEB-' + rawUuid;
+        localStorage.setItem('attendance_device_id', saved);
+      }
+      webDeviceId = saved;
+    } catch {}
+
+    try {
+      const response = await attendanceService.submitAttendance(tokenToUse, lat, lon, webDeviceId);
       setResult(response);
     } catch (err: any) {
       const msg =
@@ -271,12 +294,13 @@ export default function ScanPage() {
         </div>
 
         <div className="relative overflow-hidden rounded-2xl bg-[#022448] min-h-[320px] flex items-center justify-center">
-          {/* Vùng render camera của thư viện html5-qrcode (luôn tồn tại trong DOM, đặt absolute để không đẩy lệch giao diện) */}
+          {/* Vùng bọc camera: luôn giữ position: absolute độc lập với việc Html5Qrcode can thiệp inline style */}
           <div
-            id="qr-reader"
             className={`absolute inset-0 w-full h-full overflow-hidden rounded-2xl ${scanning ? 'block z-0' : 'hidden pointer-events-none'}`}
-            style={{ minHeight: '320px' }}
-          />
+            style={{ display: scanning ? 'block' : 'none', minHeight: '320px' }}
+          >
+            <div id="qr-reader" className={`w-full h-full ${!scanning ? 'hidden' : ''}`} />
+          </div>
 
           {scanning && (
             <>

@@ -8,9 +8,9 @@ import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface SubjectRepository extends JpaRepository<Subject, String> {
+public interface SubjectRepository extends JpaRepository<Subject, Long> {
     Optional<Subject> findByCode(String code);
     Optional<Subject> findByName(String name);
-    List<Subject> findByDepartmentId(String departmentId);
+    List<Subject> findByDepartmentId(Long departmentId);
     boolean existsByCode(String code);
 }

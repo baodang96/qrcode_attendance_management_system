@@ -60,6 +60,8 @@ export interface StudentDto {
   name: string;
   email: string;
   gender?: string;
+  phone?: string;
+  dob?: string;
   enrolledAt?: string;
   classGroupId?: string;
   classGroupName?: string;
@@ -100,8 +102,10 @@ export const classService = {
     return res.data;
   },
 
-  async getSemesters(): Promise<SemesterDto[]> {
-    const res = await api.get<SemesterDto[]>('/semesters');
+  async getSemesters(includeFuture: boolean = false): Promise<SemesterDto[]> {
+    const res = await api.get<SemesterDto[]>('/semesters', {
+      params: { includeFuture }
+    });
     return res.data;
   },
 
@@ -110,13 +114,13 @@ export const classService = {
     return res.data;
   },
 
-  async getClassGroups(): Promise<ClassGroupDto[]> {
-    const res = await api.get<ClassGroupDto[]>('/class-groups');
+  async getClassGroups(includeFuture: boolean = true): Promise<ClassGroupDto[]> {
+    const res = await api.get<ClassGroupDto[]>(`/class-groups?includeFuture=${includeFuture}`);
     return res.data;
   },
 
-  async getCourses(): Promise<CourseDto[]> {
-    const res = await api.get<CourseDto[]>('/courses');
+  async getCourses(includeFuture: boolean = true): Promise<CourseDto[]> {
+    const res = await api.get<CourseDto[]>(`/courses?includeFuture=${includeFuture}`);
     return res.data;
   },
 
@@ -166,9 +170,27 @@ export const classService = {
     return res.data;
   },
 
+  async checkStudentsExistence(students: Array<{ studentId: string; name: string; email: string; gender?: string; phone?: string; dob?: string; classGroupName?: string }>): Promise<{
+    total: number;
+    existing: any[];
+    nonExistent: any[];
+  }> {
+    const res = await api.post('/students/check-existence', students);
+    return res.data;
+  },
+
+  async registerStudentsBatch(students: Array<{ studentId: string; name: string; email: string; gender?: string; phone?: string; dob?: string; classGroupName?: string }>): Promise<{
+    importedCount: number;
+    enrolledCount: number;
+    message: string;
+  }> {
+    const res = await api.post('/students/register-batch', students);
+    return res.data;
+  },
+
   async addStudentsToClassGroup(
     classGroupId: string,
-    students: Array<{ studentId: string; name: string; email: string; gender?: string; classGroupName?: string }>
+    students: Array<{ studentId: string; name: string; email: string; gender?: string; phone?: string; dob?: string; classGroupName?: string }>
   ) {
     const res = await api.post(`/class-groups/${classGroupId}/students`, students);
     return res.data;

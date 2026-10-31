@@ -7,20 +7,24 @@ export interface AttendanceResponse {
   studentName: string;
   studentEmail: string;
   scannedAt: string | null;
-  verificationStatus: 'VERIFIED' | 'DUPLICATE' | 'REJECTED' | 'EXCUSED';
+  verificationStatus: 'VERIFIED' | 'LATE' | 'DUPLICATE' | 'REJECTED' | 'EXCUSED' | 'ABSENT';
   note?: string | null;
   message: string | null;
   latitude?: number | null;
   longitude?: number | null;
   distanceMeters?: number | null;
+  deviceId?: string | null;
 }
 
 export const attendanceService = {
-  async submitAttendance(qrToken: string, latitude?: number, longitude?: number): Promise<AttendanceResponse> {
-    const payload: { qrToken: string; latitude?: number; longitude?: number } = { qrToken };
+  async submitAttendance(qrToken: string, latitude?: number, longitude?: number, deviceId?: string): Promise<AttendanceResponse> {
+    const payload: { qrToken: string; latitude?: number; longitude?: number; deviceId?: string } = { qrToken };
     if (latitude != null && longitude != null) {
       payload.latitude = latitude;
       payload.longitude = longitude;
+    }
+    if (deviceId) {
+      payload.deviceId = deviceId;
     }
     const response = await api.post<AttendanceResponse>('/attendance', payload);
     return response.data;

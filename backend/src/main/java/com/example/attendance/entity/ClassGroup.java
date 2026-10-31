@@ -14,8 +14,8 @@ import java.time.Instant;
 public class ClassGroup {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    private String id;
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
 
     @Column(nullable = false, unique = true)
     private String name; // Tên lớp danh nghĩa (DHKTPM17A, DHCNTT16B,...)
@@ -34,6 +34,13 @@ public class ClassGroup {
     private Instant updatedAt;
 
     public ClassGroup() {}
+
+    public ClassGroup(Long id, String name, Department department) {
+        this.id = id;
+        this.name = name;
+        this.department = department;
+        this.status = true;
+    }
 
     public ClassGroup(String name) {
         this.name = name;
@@ -64,8 +71,8 @@ public class ClassGroup {
         this.updatedAt = Instant.now();
     }
 
-    public String getId() { return id; }
-    public void setId(String id) { this.id = id; }
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
 
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }

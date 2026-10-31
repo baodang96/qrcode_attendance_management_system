@@ -1,20 +1,79 @@
-import React from 'react';
-import { View, Text, FlatList, RefreshControl } from 'react-native';
+import React, { useState, useEffect, useMemo } from 'react';
+import { View, Text, FlatList, RefreshControl, ScrollView, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { Card, Badge, Skeleton } from '@/components/ui';
 import { useStudentScoresQuery } from '@/hooks/queries/useStudentScoresQuery';
+import { apiService } from '@/services/api';
+import { SemesterDto } from '@/types';
 
 export default function StudentScoresScreen() {
   const { data, isLoading, refetch, isRefetching } = useStudentScoresQuery();
 
-  const eligibleCount = (data || []).filter((i) => i.isEligible).length;
-  const totalCount = data?.length || 0;
+  const [selectedSemester, setSelectedSemester] = useState<string>('Tất cả');
+  const [semestersList, setSemestersList] = useState<SemesterDto[]>([]);
+
+  useEffect(() => {
+    apiService
+      .getSemesters()
+      .then((sems) => {
+        setSemestersList(sems);
+        const current = sems.find((s) => s.isCurrent);
+        if (current) {
+          setSelectedSemester(current.name);
+        }
+      })
+      .catch((err) => {
+        console.log('Error fetching semesters in mobile scores:', err);
+      });
+  }, []);
+
+  // Chỉ nạp các học kỳ mà bản thân sinh viên có dữ liệu học phần và đã/đang diễn ra
+  const semesters = useMemo(() => {
+    const todayStr = new Date().toISOString().split('T')[0];
+    const listFromClasses = (data || [])
+      .map((i) => i.classGroup.semester)
+      .filter((s): s is string => !!s);
+    const unique = Array.from(new Set(listFromClasses));
+
+    // Loại bỏ các học kỳ chưa diễn ra
+    const filtered = unique.filter((semName) => {
+      const semObj = semestersList.find((s) => s.name === semName);
+      if (!semObj) return true;
+      if (semObj.isCurrent) return true;
+      if (semObj.startDate && semObj.startDate > todayStr) {
+        return false;
+      }
+      return true;
+    });
+
+    // Sắp xếp thứ tự thời gian: mới nhất -> cũ nhất
+    filtered.sort((a, b) => {
+      const semA = semestersList.find((s) => s.name === a);
+      const semB = semestersList.find((s) => s.name === b);
+      if (semA?.startDate && semB?.startDate) {
+        return semB.startDate.localeCompare(semA.startDate);
+      }
+      return b.localeCompare(a);
+    });
+    return filtered;
+  }, [data, semestersList]);
+
+  const filteredData = useMemo(() => {
+    if (selectedSemester === 'Tất cả') return data || [];
+    return (data || []).filter((i) => i.classGroup.semester === selectedSemester);
+  }, [data, selectedSemester]);
+
+  const scoredData = filteredData.filter(
+    (i) => i.config?.enabled && i.scoreDisplay !== null && i.scoreDisplay !== undefined
+  );
+  const eligibleCount = filteredData.filter((i) => i.isEligible).length;
+  const totalCount = filteredData.length;
   const avgScore =
-    totalCount > 0
-      ? (data!.reduce((sum, item) => sum + item.scoreDisplay, 0) / totalCount).toFixed(1)
-      : '0.0';
+    scoredData.length > 0
+      ? (scoredData.reduce((sum, item) => sum + (item.scoreDisplay ?? 0), 0) / scoredData.length).toFixed(1)
+      : '--';
 
   const getStatusBadge = (status: 'SAFE' | 'WARNING' | 'ELIGIBLE_BAN' | 'EXAM_BANNED') => {
     switch (status) {
@@ -39,6 +98,52 @@ export default function StudentScoresScreen() {
           Điểm số chuyên cần tích lũy và điều kiện dự thi từng học phần
         </Text>
 
+        {/* Semester Filter Pills */}
+        {semesters.length > 0 && (
+          <View className="mb-3">
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-row">
+              {['Tất cả', ...semesters].map((sem) => {
+                const isCurrent = sem !== 'Tất cả' && semestersList.find((s) => s.name === sem)?.isCurrent;
+                const isSelected = selectedSemester === sem;
+                return (
+                  <TouchableOpacity
+                    key={sem}
+                    onPress={() => setSelectedSemester(sem)}
+                    className={`px-3 py-1 rounded-full mr-1.5 border flex-row items-center ${
+                      isSelected
+                        ? 'bg-iuh-600 border-iuh-600'
+                        : 'bg-white border-gray-200'
+                    }`}
+                  >
+                    <Text
+                      className={`text-[11px] font-bold ${
+                        isSelected ? 'text-white' : 'text-figma-subtext'
+                      }`}
+                    >
+                      {sem === 'Tất cả' ? 'Tất cả HK' : sem}
+                    </Text>
+                    {Boolean(isCurrent) && (
+                      <View
+                        className={`ml-1 px-1.5 py-0.2 rounded-full ${
+                          isSelected ? 'bg-white/20' : 'bg-emerald-100'
+                        }`}
+                      >
+                        <Text
+                          className={`text-[9px] font-bold ${
+                            isSelected ? 'text-white' : 'text-emerald-700'
+                          }`}
+                        >
+                          Hiện tại
+                        </Text>
+                      </View>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        )}
+
         {/* Quick Summary Banner with LinearGradient */}
         <View
           style={{
@@ -61,7 +166,7 @@ export default function StudentScoresScreen() {
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
               <View>
                 <Text style={{ color: 'rgba(255, 255, 255, 0.85)', fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 }}>
-                  Điểm trung bình chuyên cần
+                  Điểm TB chuyên cần {selectedSemester !== 'Tất cả' ? `(${selectedSemester})` : ''}
                 </Text>
                 <Text style={{ color: '#ffffff', fontSize: 28, fontWeight: '800', marginTop: 4 }}>
                   {avgScore} <Text style={{ fontSize: 14, fontWeight: '400', color: 'rgba(255, 255, 255, 0.8)' }}>/ 10</Text>
@@ -88,7 +193,7 @@ export default function StudentScoresScreen() {
         </View>
       ) : (
         <FlatList
-          data={data}
+          data={filteredData}
           keyExtractor={(item) => item.classGroup.id}
           contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}
           refreshControl={
@@ -97,6 +202,13 @@ export default function StudentScoresScreen() {
               onRefresh={refetch}
               colors={['#0055c9']}
             />
+          }
+          ListEmptyComponent={
+            <Card className="p-6 items-center justify-center">
+              <Text className="text-xs text-figma-muted text-center font-medium">
+                Không có dữ liệu điểm chuyên cần trong học kỳ này.
+              </Text>
+            </Card>
           }
           ListFooterComponent={
             <View className="mt-4 p-4 bg-amber-50 rounded-2xl border border-amber-200">
@@ -117,10 +229,12 @@ export default function StudentScoresScreen() {
             const isSafe = item.riskStatus === 'SAFE';
             const isWarning = item.riskStatus === 'WARNING';
 
+            const isScoringEnabled = item.config?.enabled && item.scoreDisplay !== null && item.scoreDisplay !== undefined;
+            const scoreVal = item.scoreDisplay ?? 0;
             const scoreColorClass =
-              item.scoreDisplay >= 8.0
+              scoreVal >= 8.0
                 ? 'text-iuh-500'
-                : item.scoreDisplay >= 5.0
+                : scoreVal >= 5.0
                 ? 'text-amber-600'
                 : 'text-rose-600';
 
@@ -141,12 +255,21 @@ export default function StudentScoresScreen() {
                       Mã HP: {item.classGroup.courseCode} • {item.classGroup.name}
                     </Text>
                   </View>
-                  <View className="items-end">
-                    <Text className={`text-2xl font-extrabold ${scoreColorClass}`}>
-                      {item.scoreDisplay.toFixed(1)}
-                    </Text>
-                    <Text className="text-[10px] text-figma-muted font-medium">Thang 10</Text>
-                  </View>
+                  {isScoringEnabled ? (
+                    <View className="items-end">
+                      <Text className={`text-2xl font-extrabold ${scoreColorClass}`}>
+                        {item.scoreDisplay!.toFixed(1)}
+                      </Text>
+                      <Text className="text-[10px] text-figma-muted font-medium">Thang 10</Text>
+                    </View>
+                  ) : (
+                    <View className="items-end justify-center">
+                      <View className="bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200">
+                        <Text className="text-[11px] font-bold text-slate-500">Chưa bật điểm</Text>
+                      </View>
+                      <Text className="text-[10px] text-slate-400 mt-0.5 font-medium">Chuyên cần</Text>
+                    </View>
+                  )}
                 </View>
 
                 {/* Attendance details */}

@@ -11,24 +11,25 @@ import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface StudentEnrollmentRepository extends JpaRepository<StudentEnrollment, String> {
-    List<StudentEnrollment> findByCourseId(String courseId);
-    List<StudentEnrollment> findByStudentId(String studentId);
-    Optional<StudentEnrollment> findByCourseIdAndStudentId(String courseId, String studentId);
-    boolean existsByCourseIdAndStudentId(String courseId, String studentId);
-    void deleteByCourseIdAndStudentId(String courseId, String studentId);
+public interface StudentEnrollmentRepository extends JpaRepository<StudentEnrollment, Long> {
+    List<StudentEnrollment> findByCourseId(Long courseId);
+    long countByCourseId(Long courseId);
+    List<StudentEnrollment> findByStudentId(Long studentId);
+    Optional<StudentEnrollment> findByCourseIdAndStudentId(Long courseId, Long studentId);
+    boolean existsByCourseIdAndStudentId(Long courseId, Long studentId);
+    void deleteByCourseIdAndStudentId(Long courseId, Long studentId);
 
     // Aliases for backward compatibility
     @Query("SELECT e FROM StudentEnrollment e WHERE e.course.id = :classGroupId")
-    List<StudentEnrollment> findByClassGroupId(@Param("classGroupId") String classGroupId);
+    List<StudentEnrollment> findByClassGroupId(@Param("classGroupId") Long classGroupId);
 
     @Query("SELECT e FROM StudentEnrollment e WHERE e.course.id = :classGroupId AND e.student.id = :studentId")
-    Optional<StudentEnrollment> findByClassGroupIdAndStudentId(@Param("classGroupId") String classGroupId, @Param("studentId") String studentId);
+    Optional<StudentEnrollment> findByClassGroupIdAndStudentId(@Param("classGroupId") Long classGroupId, @Param("studentId") Long studentId);
 
     @Query("SELECT COUNT(e) > 0 FROM StudentEnrollment e WHERE e.course.id = :classGroupId AND e.student.id = :studentId")
-    boolean existsByClassGroupIdAndStudentId(@Param("classGroupId") String classGroupId, @Param("studentId") String studentId);
+    boolean existsByClassGroupIdAndStudentId(@Param("classGroupId") Long classGroupId, @Param("studentId") Long studentId);
 
     @Modifying
     @Query("DELETE FROM StudentEnrollment e WHERE e.course.id = :classGroupId AND e.student.id = :studentId")
-    void deleteByClassGroupIdAndStudentId(@Param("classGroupId") String classGroupId, @Param("studentId") String studentId);
+    void deleteByClassGroupIdAndStudentId(@Param("classGroupId") Long classGroupId, @Param("studentId") Long studentId);
 }

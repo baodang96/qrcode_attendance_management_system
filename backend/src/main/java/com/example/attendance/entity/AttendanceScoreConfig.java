@@ -8,8 +8,8 @@ import java.time.Instant;
 public class AttendanceScoreConfig {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    private String id;
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
 
     @OneToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "course_id", nullable = false, unique = true)
@@ -22,13 +22,10 @@ public class AttendanceScoreConfig {
     private Double defaultScore = 10.0;
 
     @Column(nullable = false)
-    private Double absentExcusedPenalty = 2.0;
+    private Double absentPenalty = 1.0;
 
     @Column(nullable = false)
-    private Double absentUnexcusedPenalty = 5.0;
-
-    @Column(nullable = false)
-    private Double bonusScore = 0.0;
+    private Double latePenalty = 0.5;
 
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
@@ -38,13 +35,21 @@ public class AttendanceScoreConfig {
 
     public AttendanceScoreConfig() {}
 
+    public AttendanceScoreConfig(Long id, Course course) {
+        this.id = id;
+        this.course = course;
+        this.enabled = false;
+        this.defaultScore = 10.0;
+        this.absentPenalty = 1.0;
+        this.latePenalty = 0.5;
+    }
+
     public AttendanceScoreConfig(Course course) {
         this.course = course;
         this.enabled = false;
         this.defaultScore = 10.0;
-        this.absentExcusedPenalty = 2.0;
-        this.absentUnexcusedPenalty = 5.0;
-        this.bonusScore = 0.0;
+        this.absentPenalty = 1.0;
+        this.latePenalty = 0.5;
     }
 
     @PrePersist
@@ -60,8 +65,8 @@ public class AttendanceScoreConfig {
         this.updatedAt = Instant.now();
     }
 
-    public String getId() { return id; }
-    public void setId(String id) { this.id = id; }
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
 
     public Course getCourse() { return course; }
     public void setCourse(Course course) { this.course = course; }
@@ -76,14 +81,11 @@ public class AttendanceScoreConfig {
     public Double getDefaultScore() { return defaultScore; }
     public void setDefaultScore(Double defaultScore) { this.defaultScore = defaultScore; }
 
-    public Double getAbsentExcusedPenalty() { return absentExcusedPenalty; }
-    public void setAbsentExcusedPenalty(Double absentExcusedPenalty) { this.absentExcusedPenalty = absentExcusedPenalty; }
+    public Double getAbsentPenalty() { return absentPenalty; }
+    public void setAbsentPenalty(Double absentPenalty) { this.absentPenalty = absentPenalty; }
 
-    public Double getAbsentUnexcusedPenalty() { return absentUnexcusedPenalty; }
-    public void setAbsentUnexcusedPenalty(Double absentUnexcusedPenalty) { this.absentUnexcusedPenalty = absentUnexcusedPenalty; }
-
-    public Double getBonusScore() { return bonusScore; }
-    public void setBonusScore(Double bonusScore) { this.bonusScore = bonusScore; }
+    public Double getLatePenalty() { return latePenalty; }
+    public void setLatePenalty(Double latePenalty) { this.latePenalty = latePenalty; }
 
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }

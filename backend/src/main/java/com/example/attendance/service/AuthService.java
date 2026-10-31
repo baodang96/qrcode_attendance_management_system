@@ -36,9 +36,19 @@ public class AuthService {
             throw new org.springframework.security.authentication.DisabledException("Tài khoản đã bị vô hiệu hoá, vui lòng liên hệ phòng giáo vụ để biết thêm thông tin");
         }
 
-        String token = jwtTokenProvider.generateToken(user.getId(), user.getEmail(), user.getRole().name());
+        String token = jwtTokenProvider.generateToken(user.getId() != null ? user.getId().toString() : "", user.getEmail(), user.getRole().name());
 
-        return new LoginResponse(token, user.getId(), user.getName(), user.getEmail(), user.getRole().name(), user.getGender());
+        LoginResponse response = new LoginResponse(token, user.getId() != null ? user.getId().toString() : "", user.getName(), user.getEmail(), user.getRole().name(), user.getGender());
+        response.setPhone(user.getPhone() != null ? user.getPhone() : "");
+        response.setDob(user.getDob() != null ? user.getDob().toString() : "");
+        boolean isStudent = user.getRole() == Role.STUDENT;
+        response.setClassGroupId((isStudent && user.getClassGroup() != null && user.getClassGroup().getId() != null) ? user.getClassGroup().getId().toString() : null);
+        response.setClassGroupName((isStudent && user.getClassGroup() != null) ? user.getClassGroup().getName() : "");
+        response.setDepartmentName((user.getClassGroup() != null && user.getClassGroup().getDepartment() != null)
+                ? user.getClassGroup().getDepartment().getName() : "");
+        response.setStudentCode(user.getStudentCode());
+        response.setStatus(user.getStatus() != null ? user.getStatus() : true);
+        return response;
     }
 
     public User register(String name, String email, String password, Role role) {

@@ -5,14 +5,15 @@ import { useAuth } from '../contexts/AuthContext';
 import { classService, NominalClassDto } from '../services/classService';
 
 interface UserData {
-  id: string;
+  id: string | number;
+  studentCode?: string;
   name: string;
   email: string;
   role: string;
   gender?: string;
   phone?: string;
   dob?: string;
-  classGroupId?: string;
+  classGroupId?: string | number;
   classGroupName?: string;
   status?: boolean;
   createdAt?: string;
@@ -32,6 +33,7 @@ export default function UsersPage() {
 
   // Create Modal State
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [createStudentCode, setCreateStudentCode] = useState('');
   const [createName, setCreateName] = useState('');
   const [createEmail, setCreateEmail] = useState('');
   const [createPassword, setCreatePassword] = useState('1111');
@@ -45,6 +47,7 @@ export default function UsersPage() {
   // Edit Modal State
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingUser, setEditingUser] = useState<UserData | null>(null);
+  const [editStudentCode, setEditStudentCode] = useState('');
   const [editName, setEditName] = useState('');
   const [editEmail, setEditEmail] = useState('');
   const [editRole, setEditRole] = useState('STUDENT');
@@ -79,10 +82,15 @@ export default function UsersPage() {
       alert('Vui lòng nhập đầy đủ Họ tên và Email!');
       return;
     }
+    if (!createStudentCode.trim()) {
+      alert('Vui lòng nhập Mã sinh viên / giảng viên!');
+      return;
+    }
 
     setCreating(true);
     try {
       await api.post('/admin/users', {
+        studentCode: createStudentCode.trim(),
         name: createName.trim(),
         email: createEmail.trim(),
         password: createPassword.trim() || '1111',
@@ -95,6 +103,7 @@ export default function UsersPage() {
 
       alert(`Khởi tạo tài khoản thành công cho: ${createName.trim()} (Mật khẩu mặc định: ${createPassword.trim() || '1111'})`);
       setShowCreateModal(false);
+      setCreateStudentCode('');
       setCreateName('');
       setCreateEmail('');
       setCreatePassword('1111');
@@ -114,13 +123,14 @@ export default function UsersPage() {
 
   const openEditModal = (u: UserData) => {
     setEditingUser(u);
+    setEditStudentCode(u.studentCode || '');
     setEditName(u.name);
     setEditEmail(u.email);
     setEditRole(u.role);
     setEditGender(u.gender || 'Nam');
     setEditPhone(u.phone || '');
     setEditDob(u.dob || '');
-    setEditClassGroupId(u.classGroupId || '');
+    setEditClassGroupId(u.classGroupId != null ? String(u.classGroupId) : '');
     setEditStatus(u.status !== false);
     setShowEditModal(true);
   };
@@ -136,6 +146,7 @@ export default function UsersPage() {
     setUpdating(true);
     try {
       await api.put(`/admin/users/${editingUser.id}`, {
+        studentCode: editStudentCode.trim(),
         name: editName.trim(),
         email: editEmail.trim(),
         role: editRole,
@@ -181,7 +192,9 @@ export default function UsersPage() {
       (statusFilter === 'INACTIVE' && u.status === false);
     const matchesSearch =
       u.name.toLowerCase().includes(search.toLowerCase()) ||
-      u.email.toLowerCase().includes(search.toLowerCase());
+      u.email.toLowerCase().includes(search.toLowerCase()) ||
+      (u.studentCode && u.studentCode.toLowerCase().includes(search.toLowerCase())) ||
+      String(u.id).includes(search);
     return matchesRole && matchesStatus && matchesSearch;
   });
 
@@ -313,7 +326,9 @@ export default function UsersPage() {
                           </div>
                           <div>
                             <p className="font-extrabold text-[#022448]">{u.name}</p>
-                            <p className="text-[10px] text-slate-400 font-mono">ID: {u.id.substring(0, 8)}...</p>
+                            <p className="text-[10px] text-slate-500 font-mono">
+                              ID: #{u.id} {u.studentCode ? `• Mã: ${u.studentCode}` : ''}
+                            </p>
                           </div>
                         </div>
                       </td>
@@ -415,6 +430,20 @@ export default function UsersPage() {
             </div>
 
             <form onSubmit={handleCreateUser} className="space-y-4 text-xs font-medium">
+              <div>
+                <label className="block text-xs font-extrabold text-[#022448] mb-1">
+                  Mã Sinh Viên / Giảng Viên (*)
+                </label>
+                <input
+                  type="text"
+                  placeholder={createRole === 'LECTURER' ? 'VD: GV001' : createRole === 'ADMIN' ? 'VD: ADMIN001' : 'VD: SV2025001'}
+                  value={createStudentCode}
+                  onChange={(e) => setCreateStudentCode(e.target.value)}
+                  className="input-field font-bold font-mono bg-[#f8fafc]"
+                  required
+                />
+              </div>
+
               <div>
                 <label className="block text-xs font-extrabold text-[#022448] mb-1">
                   Họ và Tên (*)
@@ -576,6 +605,19 @@ export default function UsersPage() {
             </div>
 
             <form onSubmit={handleUpdateUser} className="space-y-4 text-xs font-medium">
+              <div>
+                <label className="block text-xs font-extrabold text-[#022448] mb-1">
+                  Mã Sinh Viên / Giảng Viên
+                </label>
+                <input
+                  type="text"
+                  placeholder="VD: SV2025001 hoặc GV001"
+                  value={editStudentCode}
+                  onChange={(e) => setEditStudentCode(e.target.value)}
+                  className="input-field font-bold font-mono bg-[#f8fafc]"
+                />
+              </div>
+
               <div>
                 <label className="block text-xs font-extrabold text-[#022448] mb-1">
                   Họ và Tên (*)
