@@ -13,6 +13,7 @@ import java.util.Optional;
 @Repository
 public interface ClassSessionRepository extends JpaRepository<ClassSession, Long> {
     List<ClassSession> findByCourseId(Long courseId);
+    List<ClassSession> findByCourseIdOrderByStartedAtAsc(Long courseId);
     List<ClassSession> findByCourseIdOrderByStartedAtDesc(Long courseId);
     List<ClassSession> findByLecturerId(Long lecturerId);
     List<ClassSession> findByLecturerIdOrderByStartedAtDesc(Long lecturerId);
@@ -23,6 +24,9 @@ public interface ClassSessionRepository extends JpaRepository<ClassSession, Long
     // Compatibility aliases
     @Query("SELECT s FROM ClassSession s WHERE s.course.id = :classGroupId")
     List<ClassSession> findByClassGroupId(@Param("classGroupId") Long classGroupId);
+
+    @Query("SELECT s FROM ClassSession s WHERE s.course.id = :classGroupId ORDER BY s.startedAt ASC")
+    List<ClassSession> findByClassGroupIdOrderByStartedAtAsc(@Param("classGroupId") Long classGroupId);
 
     @Query("SELECT s FROM ClassSession s WHERE s.course.id = :classGroupId ORDER BY s.startedAt DESC")
     List<ClassSession> findByClassGroupIdOrderByStartedAtDesc(@Param("classGroupId") Long classGroupId);

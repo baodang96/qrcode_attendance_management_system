@@ -20,6 +20,8 @@ export interface AttendanceScore {
   isManuallyAdjusted?: boolean;
   adjustedByName?: string;
   updatedAt?: string;
+  sessionStartedAt?: string;
+  sessionNumber?: number;
 }
 
 export interface StudentScoreSummary {
@@ -36,6 +38,7 @@ export interface SessionScoreStat {
   startedAt: string;
   averageScore: number;
   totalStudents: number;
+  sessionNumber?: number;
 }
 
 export interface ClassScoreStatistics {

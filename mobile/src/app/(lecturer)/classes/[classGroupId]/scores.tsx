@@ -30,6 +30,7 @@ export default function ClassScoresScreen() {
 
   // Manual Adjust Modal
   const [adjustStudent, setAdjustStudent] = useState<StudentScoreSummary | null>(null);
+  const [adjustSessionId, setAdjustSessionId] = useState<string>('');
   const [adjustScoreValue, setAdjustScoreValue] = useState('10');
   const [adjustReason, setAdjustReason] = useState('');
   const [savingAdjust, setSavingAdjust] = useState(false);
@@ -60,7 +61,19 @@ export default function ClassScoresScreen() {
       setLatePenalty(cfg.latePenalty?.toString() || '0.5');
 
       if (scoreData.length > 0) {
-        setScores(scoreData);
+        const sortedScoreData = scoreData.map((s) => ({
+          ...s,
+          sessionScores: [...(s.sessionScores || [])].sort((a, b) => {
+            if (a.sessionNumber != null && b.sessionNumber != null) {
+              return a.sessionNumber - b.sessionNumber;
+            }
+            if (a.sessionStartedAt && b.sessionStartedAt) {
+              return new Date(a.sessionStartedAt).getTime() - new Date(b.sessionStartedAt).getTime();
+            }
+            return 0;
+          }),
+        }));
+        setScores(sortedScoreData);
       } else if (enrolledStudents.length > 0) {
         // Map enrolled students to initial scores based on config default score
         const mapped: StudentScoreSummary[] = enrolledStudents.map((st) => ({
@@ -149,25 +162,25 @@ export default function ClassScoresScreen() {
     }
     setSavingAdjust(true);
     try {
-      const scoreVal = parseFloat(adjustScoreValue) || 10;
-      if (adjustStudent.sessionScores && adjustStudent.sessionScores.length > 0) {
-        const latestSessionId = adjustStudent.sessionScores[adjustStudent.sessionScores.length - 1].sessionId;
-        await apiService.adjustStudentScore(latestSessionId, adjustStudent.studentId, {
+      const scoreVal = parseFloat(adjustScoreValue) || 0;
+      const targetSessionId = adjustSessionId || (adjustStudent.sessionScores && adjustStudent.sessionScores.length > 0
+        ? adjustStudent.sessionScores[adjustStudent.sessionScores.length - 1].sessionId
+        : null);
+
+      if (targetSessionId) {
+        await apiService.adjustStudentScore(targetSessionId, adjustStudent.studentId, {
           newScore: scoreVal,
           reason: adjustReason.trim(),
         });
       }
 
-      setScores((prev) =>
-        prev.map((s) => (s.studentId === adjustStudent.studentId ? { ...s, totalScore: scoreVal, averageScore: scoreVal } : s))
-      );
-
       Toast.show({
         type: 'success',
         text1: 'Điều chỉnh điểm thành công!',
-        text2: `${adjustStudent.studentName}: ${scoreVal} điểm`,
+        text2: `${adjustStudent.studentName}: ${scoreVal >= 0 ? `+${scoreVal}` : scoreVal} điểm`,
       });
       setAdjustStudent(null);
+      await loadData();
     } catch {
       Toast.show({
         type: 'error',
@@ -285,15 +298,21 @@ export default function ClassScoresScreen() {
               const isEligible = currentScore >= 7.0;
 
               return (
-                <TouchableOpacity
-                  activeOpacity={0.7}
-                  onPress={() => {
-                    setAdjustStudent(item);
-                    setAdjustScoreValue(currentScore.toString());
-                    setAdjustReason('');
-                  }}
-                >
-                  <Card className="mb-2.5 p-3.5 flex-row items-center justify-between">
+                <Card className="mb-2.5 p-3.5">
+                  <TouchableOpacity
+                    activeOpacity={0.7}
+                    onPress={() => {
+                      setAdjustStudent(item);
+                      const targetSession =
+                        item.sessionScores && item.sessionScores.length > 0
+                          ? item.sessionScores[item.sessionScores.length - 1]
+                          : null;
+                      setAdjustSessionId(targetSession ? targetSession.sessionId : '');
+                      setAdjustScoreValue((targetSession ? targetSession.score : 0).toString());
+                      setAdjustReason(targetSession?.reason || '');
+                    }}
+                    className="flex-row items-center justify-between"
+                  >
                     <View className="flex-1 mr-3">
                       <Text className="text-sm font-bold text-figma-navy">
                         {item.studentName}
@@ -320,8 +339,61 @@ export default function ClassScoresScreen() {
                         size="sm"
                       />
                     </View>
-                  </Card>
-                </TouchableOpacity>
+                  </TouchableOpacity>
+
+                  {/* Horizontal list of sessions in ascending order (Buổi 1 -> Buổi n) */}
+                  {item.sessionScores && item.sessionScores.length > 0 && (
+                    <View className="mt-2.5 pt-2 border-t border-gray-100">
+                      <Text className="text-[10px] font-bold text-figma-muted uppercase mb-1">
+                        Chi tiết theo buổi (Nhấn để sửa điểm buổi):
+                      </Text>
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-row">
+                        {item.sessionScores.map((ss, sIdx) => {
+                          const sNum = ss.sessionNumber || sIdx + 1;
+                          const isNegative = ss.score < 0;
+                          return (
+                            <TouchableOpacity
+                              key={ss.sessionId}
+                              onPress={() => {
+                                setAdjustStudent(item);
+                                setAdjustSessionId(ss.sessionId);
+                                setAdjustScoreValue(ss.score.toString());
+                                setAdjustReason(ss.reason || '');
+                              }}
+                              className={`mr-1.5 px-2.5 py-1 rounded-lg border flex-row items-center ${
+                                ss.isManuallyAdjusted
+                                  ? 'bg-purple-50 border-purple-200'
+                                  : isNegative
+                                  ? 'bg-rose-50 border-rose-200'
+                                  : ss.score === 0
+                                  ? 'bg-emerald-50 border-emerald-200'
+                                  : 'bg-blue-50 border-blue-200'
+                              }`}
+                            >
+                              <Text className="text-[10px] font-bold text-figma-navy mr-1">
+                                Buổi {sNum}:
+                              </Text>
+                              <Text
+                                className={`text-[10px] font-extrabold ${
+                                  ss.isManuallyAdjusted
+                                    ? 'text-purple-700'
+                                    : isNegative
+                                    ? 'text-rose-600'
+                                    : 'text-emerald-700'
+                                }`}
+                              >
+                                {ss.score > 0 ? `+${ss.score}` : ss.score}
+                              </Text>
+                              {ss.isManuallyAdjusted && (
+                                <Text className="text-[8px] ml-0.5">✏️</Text>
+                              )}
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </ScrollView>
+                    </View>
+                  )}
+                </Card>
               );
             }}
           />
@@ -388,8 +460,47 @@ export default function ClassScoresScreen() {
               </Text>
             </View>
 
+            {/* Session selection in ascending order */}
+            {adjustStudent.sessionScores && adjustStudent.sessionScores.length > 0 && (
+              <View className="mb-3">
+                <Text className="text-xs font-bold text-figma-navy mb-1.5">
+                  Chọn buổi học điều chỉnh:
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-row">
+                  {adjustStudent.sessionScores.map((ss, sIdx) => {
+                    const sNum = ss.sessionNumber || sIdx + 1;
+                    const isSelected = adjustSessionId === ss.sessionId;
+                    const isLatest = sIdx === adjustStudent.sessionScores.length - 1;
+                    return (
+                      <TouchableOpacity
+                        key={ss.sessionId}
+                        onPress={() => {
+                          setAdjustSessionId(ss.sessionId);
+                          setAdjustScoreValue(ss.score.toString());
+                          setAdjustReason(ss.reason || '');
+                        }}
+                        className={`mr-1.5 px-3 py-1.5 rounded-xl border flex-row items-center ${
+                          isSelected
+                            ? 'bg-iuh-600 border-iuh-600'
+                            : 'bg-white border-gray-200'
+                        }`}
+                      >
+                        <Text
+                          className={`text-xs font-bold ${
+                            isSelected ? 'text-white' : 'text-figma-navy'
+                          }`}
+                        >
+                          Buổi {sNum} {isLatest ? '(Mới nhất)' : ''}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            )}
+
             <Input
-              label="Điểm mới (thang 10)"
+              label="Điểm buổi học (cộng/trừ VD: 0, -1, 0.5...)"
               value={adjustScoreValue}
               onChangeText={setAdjustScoreValue}
               keyboardType="numeric"

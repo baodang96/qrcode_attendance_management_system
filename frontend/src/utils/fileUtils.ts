@@ -172,7 +172,11 @@ export function exportReportToCSV(report: {
     'Buổi #,Thời Gian Bắt Đầu,Số SV Có Mặt,Sĩ Số,Tỷ Lệ (%),Trạng Thái',
   ];
 
-  report.sessions.forEach((s, idx) => {
+  const sortedSessions = [...(report.sessions || [])].sort(
+    (a, b) => new Date(a.startedAt).getTime() - new Date(b.startedAt).getTime()
+  );
+
+  sortedSessions.forEach((s, idx) => {
     const dateStr = s.startedAt ? new Date(s.startedAt).toLocaleDateString('vi-VN') : '—';
     const status = s.attendancePercent >= 80 ? 'ĐẠT ĐẦY ĐỦ' : 'CÓ VẮNG MẶT';
     content.push(`Buổi ${idx + 1},${dateStr},${s.attendedCount},${s.enrolledCount},${s.attendancePercent}%,${status}`);

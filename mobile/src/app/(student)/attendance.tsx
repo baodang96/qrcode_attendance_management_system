@@ -84,6 +84,11 @@ export default function StudentAttendanceScreen() {
       return;
     }
 
+    // Sắp xếp các buổi học theo thời gian tăng dần để đánh số Buổi 1 -> Buổi n chính xác
+    const sortedSessions = [...(cd.sessions || [])].sort(
+      (a, b) => new Date(a.startedAt).getTime() - new Date(b.startedAt).getTime()
+    );
+
     // Map records
     const recordedSessionIds = new Set(cd.myRecords.map((r) => String(r.sessionId)));
 
@@ -92,11 +97,14 @@ export default function StudentAttendanceScreen() {
       const dateStr = parsedDate.toLocaleDateString('vi-VN');
       const timeStr = parsedDate.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
 
+      const sessionIdx = sortedSessions.findIndex((s) => String(s.id) === String(rec.sessionId));
+      const sessionNum = sessionIdx >= 0 ? sessionIdx + 1 : idx + 1;
+
       allItems.push({
         id: rec.id || `rec_${cd.classGroup.id}_${idx}`,
         courseName: cd.classGroup.courseName,
         courseCode: cd.classGroup.courseCode,
-        sessionTitle: `Buổi ${idx + 1} - Điểm danh lớp ${cd.classGroup.name}`,
+        sessionTitle: `Buổi ${sessionNum} - Điểm danh lớp ${cd.classGroup.name}`,
         date: dateStr,
         time: timeStr,
         status:
@@ -119,11 +127,13 @@ export default function StudentAttendanceScreen() {
     );
     unrecordedSessions.forEach((s, i) => {
       const sDate = s.startedAt ? new Date(s.startedAt) : null;
+      const unrecIdx = sortedSessions.findIndex((sess) => String(sess.id) === String(s.id));
+      const unrecNum = unrecIdx >= 0 ? unrecIdx + 1 : i + 1;
       allItems.push({
         id: `unrecorded_${s.id || i}`,
         courseName: cd.classGroup.courseName,
         courseCode: cd.classGroup.courseCode,
-        sessionTitle: `Buổi vắng - Lớp ${cd.classGroup.name}`,
+        sessionTitle: `Buổi ${unrecNum} (Vắng) - Lớp ${cd.classGroup.name}`,
         date: sDate ? sDate.toLocaleDateString('vi-VN') : 'Chưa có',
         time: sDate ? sDate.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '--:--',
         status: 'absent',

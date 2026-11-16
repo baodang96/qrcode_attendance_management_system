@@ -26,7 +26,13 @@ export default function ReportsPage() {
       classService.getSemesters().catch(() => []),
     ])
       .then(([reportData, semData]) => {
-        setReports(reportData);
+        const normalizedReports = (reportData || []).map((r) => ({
+          ...r,
+          sessions: [...(r.sessions || [])].sort(
+            (a, b) => new Date(a.startedAt).getTime() - new Date(b.startedAt).getTime()
+          ),
+        }));
+        setReports(normalizedReports);
 
         setSemestersList(semData);
         const semNamesFromReports = reportData

@@ -37,8 +37,8 @@ public class ReportService {
         Course course = courseRepository.findById(cid)
                 .orElseThrow(() -> new ResourceNotFoundException("Course not found: " + classGroupId));
 
-        // Báo cáo & thống kê: Chỉ tính và hiển thị các phiên điểm danh đã đóng (CLOSED)
-        List<ClassSession> sessions = sessionRepository.findByCourseIdOrderByStartedAtDesc(cid)
+        // Báo cáo & thống kê: Chỉ tính và hiển thị các phiên điểm danh đã đóng (CLOSED) theo thứ tự thời gian tăng dần (Buổi 1 -> Buổi n)
+        List<ClassSession> sessions = sessionRepository.findByCourseIdOrderByStartedAtAsc(cid)
                 .stream()
                 .filter(session -> session.getStatus() == SessionStatus.CLOSED)
                 .collect(Collectors.toList());
