@@ -25,6 +25,8 @@ export default function ScoreManagementPage() {
     studentName: string;
     currentScore: number;
     reason: string;
+    sessionNumber?: number;
+    sessionStartedAt?: string;
   } | null>(null);
   const [savingScore, setSavingScore] = useState(false);
 
@@ -53,8 +55,37 @@ export default function ScoreManagementPage() {
           scoreService.getClassScores(classGroupId),
           scoreService.getClassStatistics(classGroupId),
         ]);
-        setScores(scoreData);
-        setStats(statData);
+
+        const sortedScores = (scoreData || []).map((s) => ({
+          ...s,
+          sessionScores: [...(s.sessionScores || [])].sort((a, b) => {
+            if (a.sessionNumber != null && b.sessionNumber != null) {
+              return a.sessionNumber - b.sessionNumber;
+            }
+            if (a.sessionStartedAt && b.sessionStartedAt) {
+              return new Date(a.sessionStartedAt).getTime() - new Date(b.sessionStartedAt).getTime();
+            }
+            return 0;
+          }),
+        }));
+
+        const sortedStats = statData
+          ? {
+              ...statData,
+              sessionStatistics: [...(statData.sessionStatistics || [])].sort((a, b) => {
+                if (a.sessionNumber != null && b.sessionNumber != null) {
+                  return a.sessionNumber - b.sessionNumber;
+                }
+                if (a.startedAt && b.startedAt) {
+                  return new Date(a.startedAt).getTime() - new Date(b.startedAt).getTime();
+                }
+                return 0;
+              }),
+            }
+          : null;
+
+        setScores(sortedScores);
+        setStats(sortedStats);
       }
     } catch (err: any) {
       console.error(err);
@@ -290,7 +321,15 @@ export default function ScoreManagementPage() {
                   <th className="p-3">Sinh Viên</th>
                   {scores[0]?.sessionScores.map((ss, idx) => (
                     <th key={ss.sessionId} className="p-3 text-center whitespace-nowrap">
-                      Buổi {idx + 1}
+                      <div>Buổi {ss.sessionNumber || idx + 1}</div>
+                      {ss.sessionStartedAt && (
+                        <div className="text-[10px] text-slate-400 font-normal mt-0.5">
+                          {new Date(ss.sessionStartedAt).toLocaleDateString('vi-VN', {
+                            day: '2-digit',
+                            month: '2-digit',
+                          })}
+                        </div>
+                      )}
                     </th>
                   ))}
                   <th className="p-3 text-center font-black bg-blue-100 text-[#0055c9]">Điểm CC</th>
@@ -312,7 +351,7 @@ export default function ScoreManagementPage() {
                         <p className="text-[11px] text-slate-400">{studentSummary.studentEmail}</p>
                       </td>
 
-                      {studentSummary.sessionScores.map((ss) => (
+                      {studentSummary.sessionScores.map((ss, sIdx) => (
                         <td key={ss.sessionId} className="p-3 text-center">
                           <button
                             onClick={() =>
@@ -322,6 +361,8 @@ export default function ScoreManagementPage() {
                                 studentName: studentSummary.studentName,
                                 currentScore: ss.score,
                                 reason: ss.reason || '',
+                                sessionNumber: ss.sessionNumber || sIdx + 1,
+                                sessionStartedAt: ss.sessionStartedAt,
                               })
                             }
                             className={`px-2.5 py-1 rounded-lg text-xs font-black border transition-all hover:scale-105 ${
@@ -387,7 +428,7 @@ export default function ScoreManagementPage() {
                 <tbody className="divide-y divide-slate-100 font-medium">
                   {stats.sessionStatistics.map((st, idx) => (
                     <tr key={st.sessionId} className="hover:bg-slate-50">
-                      <td className="p-3 font-bold text-[#022448]">Buổi {idx + 1}</td>
+                      <td className="p-3 font-bold text-[#022448]">Buổi {st.sessionNumber || idx + 1}</td>
                       <td className="p-3 text-slate-500">{new Date(st.startedAt).toLocaleString('vi-VN')}</td>
                       <td className="p-3 text-center">{st.totalStudents} SV</td>
                       <td className="p-3 text-center font-extrabold text-sm text-[#0055c9]">
@@ -490,9 +531,16 @@ export default function ScoreManagementPage() {
       {editingScore && (
         <div className="fixed inset-0 z-[100] bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-fade-in border border-iuh-200">
-            <h3 className="text-lg font-black text-[#022448]">Điều Chỉnh Điểm Buổi Học Thủ Công</h3>
+            <h3 className="text-lg font-black text-[#022448]">
+              Điều Chỉnh Điểm {editingScore.sessionNumber ? `Buổi ${editingScore.sessionNumber}` : 'Buổi Học'} Thủ Công
+            </h3>
             <p className="text-xs text-slate-500 font-semibold">
               Sinh viên: <span className="text-[#0055c9] font-bold">{editingScore.studentName}</span>
+              {editingScore.sessionStartedAt && (
+                <span className="text-slate-400 font-medium ml-2">
+                  (Ngày: {new Date(editingScore.sessionStartedAt).toLocaleDateString('vi-VN')})
+                </span>
+              )}
             </p>
 
             <div className="space-y-3">

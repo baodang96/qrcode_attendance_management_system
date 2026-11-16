@@ -13,6 +13,8 @@ public class AttendanceScoreResponse {
     private Boolean isManuallyAdjusted;
     private String adjustedByName;
     private Instant updatedAt;
+    private Instant sessionStartedAt;
+    private Integer sessionNumber;
 
     public AttendanceScoreResponse() {}
 
@@ -45,4 +47,10 @@ public class AttendanceScoreResponse {
 
     public Instant getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
+
+    public Instant getSessionStartedAt() { return sessionStartedAt; }
+    public void setSessionStartedAt(Instant sessionStartedAt) { this.sessionStartedAt = sessionStartedAt; }
+
+    public Integer getSessionNumber() { return sessionNumber; }
+    public void setSessionNumber(Integer sessionNumber) { this.sessionNumber = sessionNumber; }
 }

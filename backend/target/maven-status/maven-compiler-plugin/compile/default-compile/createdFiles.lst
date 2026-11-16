@@ -54,6 +54,7 @@ com\example\attendance\controller\AuthController.class
 com\example\attendance\dto\AdjustScoreRequest.class
 com\example\attendance\service\AuthService.class
 com\example\attendance\entity\Subject.class
+com\example\attendance\service\AnnouncementService.class
 com\example\attendance\service\ReportService.class
 com\example\attendance\service\QrCodeService.class
 com\example\attendance\entity\ClassGroup.class

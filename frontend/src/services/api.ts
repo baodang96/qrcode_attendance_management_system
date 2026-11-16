@@ -1,9 +1,8 @@
 import axios from 'axios';
 
-const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-const API_BASE_URL = isLocalhost
-  ? 'http://localhost:8386/api'
-  : `http://${window.location.hostname}:8386/api`;
+// Use relative path '/api' by default so requests go through Vite reverse proxy (or Nginx)
+// to prevent Mixed Content errors when the frontend is served over HTTPS.
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
 
 const api = axios.create({
   baseURL: API_BASE_URL,

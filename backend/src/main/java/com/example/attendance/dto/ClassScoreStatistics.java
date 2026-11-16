@@ -35,6 +35,7 @@ public class ClassScoreStatistics {
         private String startedAt;
         private Double averageScore;
         private long totalStudents;
+        private Integer sessionNumber;
 
         public SessionScoreStat() {}
 
@@ -49,5 +50,8 @@ public class ClassScoreStatistics {
 
         public long getTotalStudents() { return totalStudents; }
         public void setTotalStudents(long totalStudents) { this.totalStudents = totalStudents; }
+
+        public Integer getSessionNumber() { return sessionNumber; }
+        public void setSessionNumber(Integer sessionNumber) { this.sessionNumber = sessionNumber; }
     }
 }

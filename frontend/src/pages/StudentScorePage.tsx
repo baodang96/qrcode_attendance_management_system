@@ -66,6 +66,17 @@ export default function StudentScorePage() {
         if (config.enabled) {
           try {
             scoreSummary = await scoreService.getMyScoreInClass(cls.id);
+            if (scoreSummary?.sessionScores) {
+              scoreSummary.sessionScores.sort((a, b) => {
+                if (a.sessionNumber != null && b.sessionNumber != null) {
+                  return a.sessionNumber - b.sessionNumber;
+                }
+                if (a.sessionStartedAt && b.sessionStartedAt) {
+                  return new Date(a.sessionStartedAt).getTime() - new Date(b.sessionStartedAt).getTime();
+                }
+                return 0;
+              });
+            }
           } catch (e) {
             console.error(e);
           }
@@ -307,7 +318,14 @@ export default function StudentScorePage() {
                             ) : (
                               currentView.scoreSummary?.sessionScores.map((scoreItem, idx) => (
                                 <tr key={scoreItem.sessionId} className="hover:bg-slate-50">
-                                  <td className="p-3 font-bold text-[#022448]">Buổi {idx + 1}</td>
+                                  <td className="p-3 font-bold text-[#022448]">
+                                    <div>Buổi {scoreItem.sessionNumber || idx + 1}</div>
+                                    {scoreItem.sessionStartedAt && (
+                                      <span className="text-[10px] text-slate-400 font-normal block mt-0.5">
+                                        {new Date(scoreItem.sessionStartedAt).toLocaleDateString('vi-VN')}
+                                      </span>
+                                    )}
+                                  </td>
                                   <td className="p-3 text-center">
                                     <span className={`px-2.5 py-1 rounded-lg text-xs font-black border ${
                                       scoreItem.isManuallyAdjusted

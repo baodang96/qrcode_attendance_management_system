@@ -243,7 +243,7 @@ public class AttendanceScoreService {
         double defaultScore = (config != null && config.getDefaultScore() != null) ? config.getDefaultScore() : 10.0;
 
         List<StudentEnrollment> enrollments = enrollmentRepository.findByCourseId(cid);
-        List<ClassSession> sessions = sessionRepository.findByCourseIdOrderByStartedAtDesc(cid);
+        List<ClassSession> sessions = sessionRepository.findByCourseIdOrderByStartedAtAsc(cid);
         List<AttendanceScore> allScores = scoreRepository.findBySession_Course_Id(cid);
 
         Map<Long, List<AttendanceScore>> studentScoresMap = allScores.stream()
@@ -260,14 +260,16 @@ public class AttendanceScoreService {
 
             List<AttendanceScoreResponse> sessionResponses = new ArrayList<>();
             double totalAdjustments = 0.0;
+            int sessionIndex = 1;
 
             for (ClassSession session : sessions) {
                 AttendanceScore scoreObj = sessionToScoreMap.get(session.getId());
+                AttendanceScoreResponse resp;
                 if (scoreObj != null) {
-                    sessionResponses.add(toScoreResponse(scoreObj));
+                    resp = toScoreResponse(scoreObj);
                     totalAdjustments += scoreObj.getScore();
                 } else {
-                    AttendanceScoreResponse resp = new AttendanceScoreResponse();
+                    resp = new AttendanceScoreResponse();
                     resp.setSessionId(String.valueOf(session.getId()));
                     resp.setStudentId(String.valueOf(student.getId()));
                     resp.setStudentName(student.getName());
@@ -275,8 +277,13 @@ public class AttendanceScoreService {
                     resp.setScore(0.0);
                     resp.setReason("Chưa có điểm");
                     resp.setIsManuallyAdjusted(false);
-                    sessionResponses.add(resp);
                 }
+                resp.setSessionNumber(sessionIndex);
+                if (session.getStartedAt() != null) {
+                    resp.setSessionStartedAt(session.getStartedAt());
+                }
+                sessionResponses.add(resp);
+                sessionIndex++;
             }
 
             double totalScore = Math.max(0.0, Math.min(10.0, defaultScore + totalAdjustments));
@@ -307,7 +314,7 @@ public class AttendanceScoreService {
         Optional<AttendanceScoreConfig> configOpt = configRepository.findByCourseId(cid);
         double defaultScore = configOpt.map(AttendanceScoreConfig::getDefaultScore).orElse(10.0);
 
-        List<ClassSession> sessions = sessionRepository.findByCourseIdOrderByStartedAtDesc(cid);
+        List<ClassSession> sessions = sessionRepository.findByCourseIdOrderByStartedAtAsc(cid);
         List<AttendanceScore> studentScores = scoreRepository.findByStudentIdAndSession_Course_Id(student.getId(), cid);
 
         Map<Long, AttendanceScore> sessionToScoreMap = studentScores.stream()
@@ -315,14 +322,16 @@ public class AttendanceScoreService {
 
         List<AttendanceScoreResponse> sessionResponses = new ArrayList<>();
         double totalAdjustments = 0.0;
+        int sessionIndex = 1;
 
         for (ClassSession session : sessions) {
             AttendanceScore scoreObj = sessionToScoreMap.get(session.getId());
+            AttendanceScoreResponse resp;
             if (scoreObj != null) {
-                sessionResponses.add(toScoreResponse(scoreObj));
+                resp = toScoreResponse(scoreObj);
                 totalAdjustments += scoreObj.getScore();
             } else {
-                AttendanceScoreResponse resp = new AttendanceScoreResponse();
+                resp = new AttendanceScoreResponse();
                 resp.setSessionId(String.valueOf(session.getId()));
                 resp.setStudentId(String.valueOf(student.getId()));
                 resp.setStudentName(student.getName());
@@ -330,8 +339,13 @@ public class AttendanceScoreService {
                 resp.setScore(0.0);
                 resp.setReason("Chưa có điểm");
                 resp.setIsManuallyAdjusted(false);
-                sessionResponses.add(resp);
             }
+            resp.setSessionNumber(sessionIndex);
+            if (session.getStartedAt() != null) {
+                resp.setSessionStartedAt(session.getStartedAt());
+            }
+            sessionResponses.add(resp);
+            sessionIndex++;
         }
 
         double totalScore = Math.max(0.0, Math.min(10.0, defaultScore + totalAdjustments));
@@ -364,7 +378,7 @@ public class AttendanceScoreService {
         boolean enabled = configOpt.map(AttendanceScoreConfig::getEnabled).orElse(false);
 
         List<StudentScoreSummary> studentSummaries = getScoresForClassGroup(classGroupId);
-        List<ClassSession> sessions = sessionRepository.findByCourseIdOrderByStartedAtDesc(cid);
+        List<ClassSession> sessions = sessionRepository.findByCourseIdOrderByStartedAtAsc(cid);
 
         double classAvgScore = studentSummaries.stream()
                 .mapToDouble(s -> s.getTotalScore() != null ? s.getTotalScore() : s.getAverageScore())
@@ -372,6 +386,7 @@ public class AttendanceScoreService {
                 .orElse(0.0);
         classAvgScore = Math.round(classAvgScore * 100.0) / 100.0;
 
+        java.util.concurrent.atomic.AtomicInteger statIndex = new java.util.concurrent.atomic.AtomicInteger(1);
         List<ClassScoreStatistics.SessionScoreStat> sessionStats = sessions.stream().map(session -> {
             List<AttendanceScore> sessionScores = scoreRepository.findBySessionId(session.getId());
             double sessionAvg = sessionScores.stream()
@@ -381,6 +396,7 @@ public class AttendanceScoreService {
             sessionAvg = Math.round(sessionAvg * 100.0) / 100.0;
 
             ClassScoreStatistics.SessionScoreStat stat = new ClassScoreStatistics.SessionScoreStat();
+            stat.setSessionNumber(statIndex.getAndIncrement());
             stat.setSessionId(String.valueOf(session.getId()));
             stat.setStartedAt(session.getStartedAt() != null ? session.getStartedAt().toString() : "");
             stat.setAverageScore(sessionAvg);
@@ -422,6 +438,9 @@ public class AttendanceScoreService {
         resp.setIsManuallyAdjusted(score.getAdjustedBy() != null);
         if (score.getAdjustedBy() != null) {
             resp.setAdjustedByName(score.getAdjustedBy().getName());
+        }
+        if (score.getSession() != null && score.getSession().getStartedAt() != null) {
+            resp.setSessionStartedAt(score.getSession().getStartedAt());
         }
         return resp;
     }

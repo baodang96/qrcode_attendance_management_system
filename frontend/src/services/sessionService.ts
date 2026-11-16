@@ -101,7 +101,7 @@ export const sessionService = {
 
   getQrCodeUrl(sessionId: string): string {
     const token = localStorage.getItem('accessToken');
-    return `http://localhost:8386/api/sessions/${sessionId}/qrcode?token=${token}`;
+    return `/api/sessions/${sessionId}/qrcode?token=${token}`;
   },
 
   isExpired(session: SessionResponse): boolean {
