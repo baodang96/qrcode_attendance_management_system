@@ -18,7 +18,6 @@ export default function ReportsPage() {
 
   const [isExporting, setIsExporting] = useState(false);
   const [isSendingWarning, setIsSendingWarning] = useState(false);
-  const [isSyncingIUH, setIsSyncingIUH] = useState(false);
 
   useEffect(() => {
     Promise.all([
@@ -130,14 +129,6 @@ export default function ReportsPage() {
     }, 1200);
   };
 
-  const handleSyncIUH = () => {
-    setIsSyncingIUH(true);
-    setTimeout(() => {
-      setIsSyncingIUH(false);
-      alert('Đã đồng bộ toàn bộ dữ liệu điểm danh lên Cổng Đào Tạo IUH thành công!');
-    }, 1500);
-  };
-
   const handleOpenSessionDetails = (sessionId: string) => {
     navigate(`/sessions/${sessionId}/attendance`);
   };
@@ -194,17 +185,6 @@ export default function ReportsPage() {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
             </svg>
             {isSendingWarning ? 'Đang Gửi...' : 'Gửi Cảnh Báo Vắng'}
-          </button>
-
-          <button
-            onClick={handleSyncIUH}
-            disabled={isSyncingIUH}
-            className="btn-primary text-xs py-2.5 px-4 flex items-center gap-2 shadow-sm"
-          >
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-            </svg>
-            {isSyncingIUH ? 'Đang Đồng Bộ...' : 'Đồng Bộ Cổng IUH'}
           </button>
         </div>
       </div>

@@ -6,7 +6,10 @@
   "build": {
     "development": {
       "developmentClient": true,
-      "distribution": "internal"
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://iuh-attendance.zalolite.app/api"
+      }
     },
     "preview": {
       "distribution": "internal",
@@ -14,11 +17,14 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://energetic-jump-fidgety.ngrok-free.dev/api"
+        "EXPO_PUBLIC_API_URL": "https://iuh-attendance.zalolite.app/api"
       }
     },
     "production": {
-      "autoIncrement": true
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://iuh-attendance.zalolite.app/api"
+      }
     }
   },
   "submit": {
