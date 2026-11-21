@@ -93,7 +93,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   extra: {
     apiUrl:
       process.env.EXPO_PUBLIC_API_URL ||
-      'http://localhost:8386/api',
+      'https://iuh-attendance.zalolite.app/api',
     eas: {
       projectId: '669ad221-64bf-49ed-9b44-bd6f64069c35',
     },
