@@ -12,7 +12,52 @@ export interface ClassGroupDto {
   semester?: string;
   examBanned?: boolean;
   totalSessions?: number;
+  totalPeriods?: number;
   isActive?: boolean;
+}
+
+export interface StudyPeriodDto {
+  periodNumber: number;
+  shift: string;
+  startTime: string;
+  endTime: string;
+}
+
+export interface CourseLessonDto {
+  id: number;
+  courseId: number;
+  lessonOrder: number;
+  lessonDate: string;
+  numPeriods: number;
+  startPeriod: number;
+  endPeriod: number;
+  startTime?: string;
+  endTime?: string;
+  shift?: string;
+  status: 'UPCOMING' | 'IN_PROGRESS' | 'COMPLETED' | 'MISSED';
+  editable: boolean;
+  sessionId?: string | null;
+  sessionStatus?: string | null;
+  canReopen?: boolean;
+  hasReopened?: boolean;
+  attendanceCount?: number;
+  enrolledCount?: number;
+}
+
+export interface CurrentLessonStatusDto {
+  courseId: number;
+  courseName: string;
+  serverTime: string;
+  inLessonTime: boolean;
+  canCreateQr: boolean;
+  hasSession: boolean;
+  sessionId?: string;
+  sessionStatus?: string;
+  canReopen?: boolean;
+  hasReopened?: boolean;
+  currentLesson?: CourseLessonDto | null;
+  nextLesson?: CourseLessonDto | null;
+  message: string;
 }
 
 export interface DepartmentDto {
@@ -160,8 +205,34 @@ export const classService = {
     semesterId?: number;
     lecturerId?: string;
     totalSessions?: number;
+    totalPeriods?: number;
+    lessons?: Array<{ lessonDate: string; startPeriod: number; numPeriods: number }>;
   }): Promise<ClassGroupDto> {
     const res = await api.post<ClassGroupDto>('/admin/class-groups', data);
+    return res.data;
+  },
+
+  async getStudyPeriods(): Promise<StudyPeriodDto[]> {
+    const res = await api.get<StudyPeriodDto[]>('/study-periods');
+    return res.data;
+  },
+
+  async getCourseLessons(courseId: string): Promise<CourseLessonDto[]> {
+    const res = await api.get<CourseLessonDto[]>(`/courses/${courseId}/lessons`);
+    return res.data;
+  },
+
+  async getCurrentLessonStatus(courseId: string): Promise<CurrentLessonStatusDto> {
+    const res = await api.get<CurrentLessonStatusDto>(`/courses/${courseId}/current-lesson`);
+    return res.data;
+  },
+
+  async updateCourseLesson(
+    courseId: string,
+    lessonId: number,
+    data: { lessonDate: string; startPeriod: number }
+  ): Promise<CourseLessonDto[]> {
+    const res = await api.put<CourseLessonDto[]>(`/admin/courses/${courseId}/lessons/${lessonId}`, data);
     return res.data;
   },
 

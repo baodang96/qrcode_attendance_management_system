@@ -23,6 +23,7 @@ public class UserService {
     private final ClassSessionRepository classSessionRepository;
     private final AttendanceRecordRepository attendanceRecordRepository;
     private final SemesterRepository semesterRepository;
+    private final CourseLessonService courseLessonService;
     private final PasswordEncoder passwordEncoder;
 
     public UserService(UserRepository userRepository,
@@ -33,6 +34,7 @@ public class UserService {
                        ClassSessionRepository classSessionRepository,
                        AttendanceRecordRepository attendanceRecordRepository,
                        SemesterRepository semesterRepository,
+                       CourseLessonService courseLessonService,
                        PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
         this.classGroupRepository = classGroupRepository;
@@ -42,6 +44,7 @@ public class UserService {
         this.classSessionRepository = classSessionRepository;
         this.attendanceRecordRepository = attendanceRecordRepository;
         this.semesterRepository = semesterRepository;
+        this.courseLessonService = courseLessonService;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -394,6 +397,13 @@ public class UserService {
 
     @Transactional
     public Course createCourseSection(Long subjectId, String name, String code, Long semesterId, Long lecturerId, Integer totalSessions) {
+        return createCourseSection(subjectId, name, code, semesterId, lecturerId, totalSessions, null, null);
+    }
+
+    @Transactional
+    public Course createCourseSection(Long subjectId, String name, String code, Long semesterId, Long lecturerId,
+                                      Integer totalSessions, Integer totalPeriods,
+                                      List<com.example.attendance.dto.CourseLessonDto> lessons) {
         Subject subject = subjectRepository.findById(subjectId)
                 .orElseThrow(() -> new ResourceNotFoundException("Subject not found: " + subjectId));
 
@@ -421,8 +431,18 @@ public class UserService {
             courseCode = String.format("%s-%02d", subject.getCode(), count + 1);
         }
 
-        Course course = new Course(subject, name.trim(), courseCode, semester, lecturer, totalSessions);
-        return courseRepository.save(course);
+        int resolvedSessions = (totalSessions != null && totalSessions > 0) ? totalSessions : 15;
+        int resolvedPeriods = (totalPeriods != null && totalPeriods > 0) ? totalPeriods : (resolvedSessions * 3);
+
+        Course course = new Course(subject, name.trim(), courseCode, semester, lecturer, resolvedSessions);
+        course.setTotalPeriods(resolvedPeriods);
+        course = courseRepository.save(course);
+
+        if (lessons != null && !lessons.isEmpty()) {
+            courseLessonService.createLessonsForCourse(course, lessons);
+        }
+
+        return course;
     }
 
     @Transactional(readOnly = true)

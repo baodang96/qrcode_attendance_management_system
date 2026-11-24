@@ -49,11 +49,16 @@ public class SessionController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<SessionResponse> getSession(@PathVariable String id) {
-        return ResponseEntity.ok(sessionService.getSession(id));
+    public ResponseEntity<SessionResponse> getSession(@PathVariable String id, Authentication authentication) {
+        SessionResponse resp = sessionService.getSession(id);
+        if (isStudent(authentication)) {
+            resp.setQrToken(null);
+        }
+        return ResponseEntity.ok(resp);
     }
 
     @GetMapping("/{id}/qrcode")
+    @PreAuthorize("hasAnyRole('ADMIN', 'LECTURER')")
     public ResponseEntity<byte[]> getQrCodeImage(@PathVariable String id) {
         SessionResponse session = sessionService.getSession(id);
         byte[] image = qrCodeService.generateQrCodeImage(session.getQrToken());
@@ -92,7 +97,17 @@ public class SessionController {
 
     @GetMapping("/class-group/{classGroupId}")
     public ResponseEntity<List<SessionResponse>> getSessionsByClassGroup(
-            @PathVariable String classGroupId) {
-        return ResponseEntity.ok(sessionService.getSessionsByClassGroup(classGroupId));
+            @PathVariable String classGroupId,
+            Authentication authentication) {
+        List<SessionResponse> sessions = sessionService.getSessionsByClassGroup(classGroupId);
+        if (isStudent(authentication)) {
+            sessions.forEach(s -> s.setQrToken(null));
+        }
+        return ResponseEntity.ok(sessions);
+    }
+
+    private boolean isStudent(Authentication authentication) {
+        return authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("ROLE_STUDENT"));
     }
 }

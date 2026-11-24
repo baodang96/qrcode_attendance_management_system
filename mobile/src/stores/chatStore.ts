@@ -11,7 +11,7 @@ interface ChatState {
   isLoadingMessages: boolean;
 
   fetchConversations: () => Promise<void>;
-  fetchMessages: (conversationId: number) => Promise<void>;
+  fetchMessages: (conversationId: number, silent?: boolean) => Promise<void>;
   sendMessage: (request: SendMessageRequest) => Promise<void>;
   setActiveConversation: (id: number | null) => void;
   handleIncomingMessage: (msg: MessageDto, currentUserId: number) => void;
@@ -38,36 +38,49 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
   },
 
-  fetchMessages: async (conversationId: number) => {
-    set({ isLoadingMessages: true, activeConversationId: conversationId });
+  fetchMessages: async (conversationId: number, silent = false) => {
+    if (!silent) {
+      set({ isLoadingMessages: true, activeConversationId: conversationId });
+    }
     try {
       const msgs = await messageService.getMessages(conversationId);
       set((state) => ({
         messages: { ...state.messages, [conversationId]: msgs },
-        isLoadingMessages: false,
+        isLoadingMessages: silent ? state.isLoadingMessages : false,
       }));
     } catch (e) {
       console.warn('Failed to load messages for conversation:', conversationId, e);
-      set({ isLoadingMessages: false });
+      if (!silent) {
+        set({ isLoadingMessages: false });
+      }
     }
   },
 
   sendMessage: async (request: SendMessageRequest) => {
     try {
       const sentMsg = await messageService.sendMessage(request);
-      const convId = request.conversationId;
-      if (convId != null) {
+      const convId = Number(sentMsg.conversationId ?? request.conversationId);
+      if (!isNaN(convId) && convId > 0) {
         set((state) => {
           const currentMsgs = state.messages[convId] || [];
-          // Tránh duplicate nếu STOMP đã broadcast
-          if (currentMsgs.some((m) => m.id === sentMsg.id)) {
-            return state;
-          }
+          const nextMsgs = currentMsgs.some((m) => m.id === sentMsg.id)
+            ? currentMsgs
+            : [...currentMsgs, sentMsg];
+          const updatedConvs = state.conversations.map((c) =>
+            c.id === convId
+              ? {
+                  ...c,
+                  lastMessage: sentMsg.content,
+                  lastMessageTime: sentMsg.createdAt,
+                }
+              : c
+          );
           return {
             messages: {
               ...state.messages,
-              [convId]: [...currentMsgs, sentMsg],
+              [convId]: nextMsgs,
             },
+            conversations: updatedConvs,
           };
         });
       }
@@ -83,7 +96,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   handleIncomingMessage: (msg: MessageDto, currentUserId: number) => {
     const { activeConversationId, conversations } = get();
-    const convId = msg.conversationId;
+    const convId = Number(msg.conversationId);
+    const senderId = Number(msg.senderId);
 
     // 1. Cập nhật mảng messages của conversation đó
     set((state) => {
@@ -101,7 +115,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
     // 2. Cập nhật lastMessage và unreadCount của conversation list
     const isCurrentActive = activeConversationId === convId;
-    const isFromMe = msg.senderId === currentUserId;
+    const isFromMe = senderId === Number(currentUserId);
 
     const updatedConvs = conversations.map((c) => {
       if (c.id === convId) {

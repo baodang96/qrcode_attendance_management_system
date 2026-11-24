@@ -13,7 +13,7 @@ import { useNotificationStore } from '@/stores/notificationStore';
 import { websocketService } from '@/services/websocketService';
 import { notificationService } from '@/services/notificationService';
 
-import { LogBox } from 'react-native';
+import { AppState, LogBox } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import { onlineManager } from '@tanstack/react-query';
 
@@ -94,7 +94,22 @@ export default function RootLayout() {
         }
       );
 
+      // 6. Đồng bộ lại WebSocket & tin nhắn khi app quay lại foreground
+      const appStateSub = AppState.addEventListener('change', (nextState) => {
+        if (nextState === 'active') {
+          if (!websocketService.isConnected()) {
+            websocketService.connect(token, user.id.toString());
+          }
+          const chatState = useChatStore.getState();
+          chatState.fetchConversations();
+          if (chatState.activeConversationId != null) {
+            chatState.fetchMessages(chatState.activeConversationId, true);
+          }
+        }
+      });
+
       return () => {
+        appStateSub.remove();
         unsubscribeWS();
         removeNotiListener();
         websocketService.disconnect();
