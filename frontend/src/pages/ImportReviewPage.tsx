@@ -667,11 +667,11 @@ export default function ImportReviewPage() {
                       <td className="px-4 py-2.5 text-center">
                         {item.isValid ? (
                           <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black uppercase tracking-wider">
-                            ✓ Hợp Lệ
+                             Hợp Lệ
                           </span>
                         ) : (
                           <span className="px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 text-[10px] font-black uppercase tracking-wider">
-                            ✕ Trùng Lặp
+                             Trùng Lặp
                           </span>
                         )}
                       </td>

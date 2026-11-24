@@ -384,7 +384,7 @@ export default function AttendancePage() {
                     <span className="text-[#022448]">Chỉ Số An Toàn Chuyên Cần Lớp {selectedView.classGroup.name}</span>
                     {selectedView.safetyBuffer >= 0 ? (
                       <span className="text-[#065f46] bg-[#d1fae5] px-3 py-1 rounded-full border border-[#a7f3d0]">
-                        ✓ An Toàn (+{selectedView.safetyBuffer}% so với ngưỡng 80%)
+                         An Toàn (+{selectedView.safetyBuffer}% so với ngưỡng 80%)
                       </span>
                     ) : (
                       <span className="text-[#ba1a1a] bg-[#ffdad6] px-3 py-1 rounded-full border border-[#ffb4ab]">
@@ -471,7 +471,7 @@ export default function AttendancePage() {
                                 <td className="px-6 py-4 text-center">
                                   {isAttended && (
                                     <span className="px-3 py-1 rounded-lg font-bold bg-[#d1fae5] text-[#065f46] border border-[#a7f3d0]">
-                                      ✓ CÓ MẶT ĐÚNG GIỜ
+                                       CÓ MẶT ĐÚNG GIỜ
                                     </span>
                                   )}
                                   {isLate && (

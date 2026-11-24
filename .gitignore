@@ -1,5 +1,27 @@
 # Local workspace folders (do not push to GitHub)
+/test/
 /tasks/
 /skills/
 /.agents/
 /diagrams/
+
+# Environment & Secret / Key files
+.env
+.env.*
+!.env.example
+!.env*.example
+google-services.json
+GoogleService-Info.plist
+firebase-service-account*.json
+*firebase-adminsdk*.json
+service-account*.json
+*.keystore
+*.jks
+*.p8
+*.p12
+*.key
+*.pem
+
+# IDE & Agent folders
+.idea/
+.claude/

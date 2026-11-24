@@ -269,8 +269,8 @@ export default function UsersPage() {
             className="input-field text-xs font-bold py-1.5 px-3 bg-[#f0f4fc] border border-iuh-200 cursor-pointer rounded-xl w-auto"
           >
             <option value="ALL">Tất cả trạng thái</option>
-            <option value="ACTIVE">🟢 Đang hoạt động (Status = true)</option>
-            <option value="INACTIVE">🔴 Đã vô hiệu / xóa (Status = false)</option>
+            <option value="ACTIVE"> Đang hoạt động (Status = true)</option>
+            <option value="INACTIVE"> Đã vô hiệu / xóa (Status = false)</option>
           </select>
         </div>
 
@@ -731,8 +731,8 @@ export default function UsersPage() {
                   onChange={(e) => setEditStatus(e.target.value === 'true')}
                   className={`input-field font-bold cursor-pointer ${editStatus ? 'bg-emerald-50 text-emerald-900 border-emerald-300' : 'bg-rose-50 text-rose-900 border-rose-300'}`}
                 >
-                  <option value="true">🟢 Hoạt động (Status = true)</option>
-                  <option value="false">🔴 Vô hiệu hóa / Đã xóa (Status = false)</option>
+                  <option value="true"> Hoạt động (Status = true)</option>
+                  <option value="false"> Vô hiệu hóa / Đã xóa (Status = false)</option>
                 </select>
               </div>
 

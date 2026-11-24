@@ -271,10 +271,10 @@ export default function LecturerLessonActionModal({
             >
               <div className="font-extrabold text-sm">
                 {isRunningSession
-                  ? '🟢 Phiên điểm danh đang mở (LIVE)'
+                  ? ' Phiên điểm danh đang mở (LIVE)'
                   : lesson.canReopen
-                  ? '🟡 Phiên đã hết hạn — Có thể gia hạn 1 lần cho SV đi trễ'
-                  : '✓ Buổi học này đã có phiên điểm danh'}
+                  ? ' Phiên đã hết hạn — Có thể gia hạn 1 lần cho SV đi trễ'
+                  : ' Buổi học này đã có phiên điểm danh'}
               </div>
               <p className="font-medium">
                 Số sinh viên đã điểm danh:{' '}

@@ -146,7 +146,7 @@ export default function WeeklyTimetableGrid({
           container: 'bg-emerald-50 border-emerald-400 hover:border-emerald-500 shadow-sm',
           accent: 'border-l-4 border-l-emerald-500',
           badge: 'bg-emerald-600 text-white',
-          badgeText: lesson.sessionStatus === 'REOPENED' ? '🟡 Đang mở lại QR' : '🟢 Đang mở điểm danh',
+          badgeText: lesson.sessionStatus === 'REOPENED' ? ' Đang mở lại QR' : ' Đang mở điểm danh',
         };
       }
       if (lesson.myAttendanceStatus === 'VERIFIED') {
@@ -154,7 +154,7 @@ export default function WeeklyTimetableGrid({
           container: 'bg-[#ecfdf5] border-emerald-200 hover:border-emerald-400',
           accent: 'border-l-4 border-l-emerald-500',
           badge: 'bg-emerald-100 text-emerald-800 border border-emerald-200',
-          badgeText: '✓ Có mặt',
+          badgeText: ' Có mặt',
         };
       }
       if (lesson.myAttendanceStatus === 'LATE') {
@@ -236,7 +236,7 @@ export default function WeeklyTimetableGrid({
           : 'bg-[#e5eeff] text-[#0055c9] border border-[#adc8f5]',
         badgeText: lesson.canReopen
           ? `⚠ Có thể gia hạn (${lesson.attendanceCount ?? 0}/${lesson.enrolledCount ?? 0})`
-          : `✓ Đã điểm danh (${lesson.attendanceCount ?? 0}/${lesson.enrolledCount ?? 0})`,
+          : ` Đã điểm danh (${lesson.attendanceCount ?? 0}/${lesson.enrolledCount ?? 0})`,
       };
     }
     if (lesson.status === 'MISSED') {

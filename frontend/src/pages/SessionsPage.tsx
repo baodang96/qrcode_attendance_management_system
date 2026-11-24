@@ -576,10 +576,10 @@ export default function SessionsPage() {
                         <div className="font-extrabold flex items-center justify-between gap-2">
                           <span>
                             {lessonStatus.canCreateQr
-                              ? '🟢 Đang trong giờ học — Hợp lệ tạo mã QR'
+                              ? ' Đang trong giờ học — Hợp lệ tạo mã QR'
                               : lessonStatus.hasSession
-                              ? '🟡 Buổi học này đã tạo mã QR (1 mã/buổi)'
-                              : '🔴 Chưa tới hoặc đã qua giờ học'}
+                              ? ' Buổi học này đã tạo mã QR (1 mã/buổi)'
+                              : ' Chưa tới hoặc đã qua giờ học'}
                           </span>
                           <span className="text-[10px] font-mono opacity-80">{lessonStatus.serverTime}</span>
                         </div>

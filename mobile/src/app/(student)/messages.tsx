@@ -156,13 +156,24 @@ export default function StudentMessagesScreen() {
     return (
       <TouchableOpacity
         onPress={() => router.push(`/(student)/chat/${item.id}` as any)}
-        className={`flex-row items-center px-4 py-3.5 mb-2.5 rounded-2xl bg-white border ${
-          isUnread ? 'border-iuh-300 bg-blue-50/20 shadow-sm' : 'border-gray-100'
-        }`}
+        className="flex-row items-center px-4 py-3.5 mb-2.5 rounded-2xl border"
+        style={{
+          backgroundColor: isUnread ? '#f0f7ff' : '#ffffff',
+          borderColor: isUnread ? '#99bdf1' : '#f3f4f6',
+          ...(isUnread
+            ? {
+                shadowColor: '#022448',
+                shadowOffset: { width: 0, height: 1 },
+                shadowOpacity: 0.06,
+                shadowRadius: 3,
+                elevation: 1,
+              }
+            : {}),
+        }}
         activeOpacity={0.7}
       >
         {/* Avatar */}
-        <View className="w-13 h-13 rounded-full bg-iuh-100 items-center justify-center mr-3 border border-iuh-200">
+        <View className="w-12 h-12 rounded-full bg-iuh-100 items-center justify-center mr-3 border border-iuh-200">
           <Ionicons name="school" size={24} color="#0055c9" />
         </View>
 
@@ -288,9 +299,10 @@ export default function StudentMessagesScreen() {
                 </Text>
                 {Boolean(s.isCurrent) && (
                   <View
-                    className={`ml-1 px-1.5 py-0.2 rounded-full ${
-                      isSelected ? 'bg-white/20' : 'bg-emerald-100'
-                    }`}
+                    className="ml-1 px-1.5 py-0.5 rounded-full"
+                    style={{
+                      backgroundColor: isSelected ? 'rgba(255,255,255,0.2)' : '#d1fae5',
+                    }}
                   >
                     <Text
                       className={`text-[9px] font-bold ${

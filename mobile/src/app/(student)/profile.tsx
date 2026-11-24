@@ -247,7 +247,7 @@ export default function StudentProfileScreen() {
             </View>
             <View className="bg-emerald-50 px-3.5 py-1 rounded-full border border-emerald-200">
               <Text className="text-xs font-bold text-emerald-700">
-                {user?.status !== false ? '🟢 Đang theo học' : '🔴 Đã khóa'}
+                {user?.status !== false ? ' Đang theo học' : ' Đã khóa'}
               </Text>
             </View>
           </View>

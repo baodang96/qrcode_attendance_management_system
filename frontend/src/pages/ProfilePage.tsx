@@ -143,7 +143,7 @@ export default function ProfilePage() {
                 </span>
               ) : null}
               <span className="text-[11px] font-bold bg-emerald-500/30 text-emerald-200 px-2.5 py-1 rounded-full border border-emerald-400/40">
-                {formData.status ? '🟢 Đang hoạt động' : '🔴 Đã khóa'}
+                {formData.status ? ' Đang hoạt động' : ' Đã khóa'}
               </span>
             </div>
           </div>
@@ -341,7 +341,7 @@ export default function ProfilePage() {
                 <input
                   type="text"
                   disabled
-                  value={formData.status ? (isStudent ? '🟢 Đang theo học (Chính quy)' : '🟢 Đang hoạt động') : '🔴 Đã khóa'}
+                  value={formData.status ? (isStudent ? ' Đang theo học (Chính quy)' : ' Đang hoạt động') : ' Đã khóa'}
                   className="input-field text-xs bg-[#f8fafc] text-slate-700 border-slate-200 cursor-not-allowed pl-9 font-bold"
                 />
                 <svg className="w-4 h-4 text-slate-400 absolute left-3 top-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">

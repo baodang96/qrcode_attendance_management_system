@@ -921,7 +921,7 @@ function AdminDashboard() {
                                   ? 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-300'
                                   : 'badge-closed'
                               }>
-                                {session.status === 'ACTIVE' ? '🟢 Đang mở (LIVE)' : session.status === 'REOPENED' ? '🟡 Mở lại (Muộn)' : session.status === 'EXPIRED' ? 'Hết hạn QR' : 'Đã đóng'}
+                                {session.status === 'ACTIVE' ? ' Đang mở (LIVE)' : session.status === 'REOPENED' ? ' Mở lại (Muộn)' : session.status === 'EXPIRED' ? 'Hết hạn QR' : 'Đã đóng'}
                               </span>
                             </td>
                             <td className="p-3 text-center font-bold">
@@ -1143,15 +1143,15 @@ function StudentDashboard() {
               <span className="font-bold text-slate-600">Trạng thái điểm danh:</span>
               {selectedStudentLesson.sessionStatus === 'ACTIVE' || selectedStudentLesson.sessionStatus === 'REOPENED' ? (
                 <span className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-extrabold">
-                  🟢 Đang mở điểm danh QR
+                   Đang mở điểm danh QR
                 </span>
               ) : selectedStudentLesson.myAttendanceStatus === 'VERIFIED' ? (
                 <span className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 font-extrabold border border-emerald-200">
-                  ✓ Có mặt đúng giờ
+                   Có mặt đúng giờ
                 </span>
               ) : selectedStudentLesson.myAttendanceStatus === 'LATE' ? (
                 <span className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 font-extrabold border border-amber-200">
-                  ⚠ Đi học muộn
+                   Đi học muộn
                 </span>
               ) : selectedStudentLesson.myAttendanceStatus === 'EXCUSED' ? (
                 <span className="px-2.5 py-1 rounded-lg bg-blue-100 text-[#0055c9] font-extrabold border border-blue-200">

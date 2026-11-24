@@ -209,9 +209,20 @@ export default function LecturerMessagesScreen() {
     return (
       <TouchableOpacity
         onPress={() => router.push(`/(lecturer)/chat/${item.id}` as any)}
-        className={`flex-row items-center px-4 py-3.5 mb-2.5 rounded-2xl bg-white border ${
-          isUnread ? 'border-iuh-300 bg-blue-50/20 shadow-sm' : 'border-gray-100'
-        }`}
+        className="flex-row items-center px-4 py-3.5 mb-2.5 rounded-2xl border"
+        style={{
+          backgroundColor: isUnread ? '#f0f7ff' : '#ffffff',
+          borderColor: isUnread ? '#99bdf1' : '#f3f4f6',
+          ...(isUnread
+            ? {
+                shadowColor: '#022448',
+                shadowOffset: { width: 0, height: 1 },
+                shadowOpacity: 0.06,
+                shadowRadius: 3,
+                elevation: 1,
+              }
+            : {}),
+        }}
         activeOpacity={0.7}
       >
         {/* Avatar */}
