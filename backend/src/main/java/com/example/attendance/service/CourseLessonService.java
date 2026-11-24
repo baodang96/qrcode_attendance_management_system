@@ -1,12 +1,15 @@
 package com.example.attendance.service;
 
 import com.example.attendance.dto.CourseLessonDto;
+import com.example.attendance.entity.AttendanceRecord;
 import com.example.attendance.entity.ClassSession;
 import com.example.attendance.entity.Course;
 import com.example.attendance.entity.CourseLesson;
 import com.example.attendance.entity.SessionStatus;
+import com.example.attendance.entity.StudentEnrollment;
 import com.example.attendance.entity.StudyPeriod;
 import com.example.attendance.exception.ResourceNotFoundException;
+import org.springframework.security.access.AccessDeniedException;
 import com.example.attendance.repository.AttendanceRecordRepository;
 import com.example.attendance.repository.ClassSessionRepository;
 import com.example.attendance.repository.CourseLessonRepository;
@@ -402,6 +405,112 @@ public class CourseLessonService {
     }
 
     @Transactional(readOnly = true)
+    public List<CourseLessonDto> getScheduleForUser(Long userId, String role, LocalDate fromDate, LocalDate toDate, Long courseIdFilter) {
+        String normalizedRole = role != null ? role.toUpperCase() : "";
+        boolean isAdmin = normalizedRole.contains("ADMIN");
+        boolean isLecturer = normalizedRole.contains("LECTURER");
+        boolean isStudent = normalizedRole.contains("STUDENT");
+
+        List<Course> targetCourses;
+        if (isAdmin) {
+            if (courseIdFilter != null) {
+                Course c = courseRepository.findById(courseIdFilter)
+                        .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học phần: " + courseIdFilter));
+                targetCourses = List.of(c);
+            } else {
+                targetCourses = courseRepository.findAll();
+            }
+        } else if (isLecturer) {
+            targetCourses = courseRepository.findByLecturerId(userId);
+        } else if (isStudent) {
+            targetCourses = enrollmentRepository.findByStudentId(userId).stream()
+                    .map(StudentEnrollment::getCourse)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toMap(Course::getId, c -> c, (a, b) -> a, LinkedHashMap::new))
+                    .values()
+                    .stream()
+                    .collect(Collectors.toList());
+        } else {
+            throw new AccessDeniedException("Không có quyền truy cập lịch học.");
+        }
+
+        if (!isAdmin && courseIdFilter != null) {
+            boolean hasAccess = targetCourses.stream().anyMatch(c -> Objects.equals(c.getId(), courseIdFilter));
+            if (!hasAccess) {
+                throw new AccessDeniedException("Bạn không có quyền xem lịch của lớp học phần này!");
+            }
+            targetCourses = targetCourses.stream()
+                    .filter(c -> Objects.equals(c.getId(), courseIdFilter))
+                    .collect(Collectors.toList());
+        }
+
+        if (targetCourses.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        List<Long> courseIds = targetCourses.stream()
+                .map(Course::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toList());
+
+        if (courseIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        List<CourseLesson> lessons = (fromDate != null && toDate != null)
+                ? lessonRepository.findByCourseIdInAndLessonDateBetweenOrderByLessonDateAscStartPeriodAsc(courseIds, fromDate, toDate)
+                : lessonRepository.findByCourseIdInOrderByLessonDateAscStartPeriodAsc(courseIds);
+
+        if (lessons.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        List<ClassSession> sessions = sessionRepository.findByCourseIdIn(courseIds);
+        Map<Long, ClassSession> lessonSessionMap = sessions.stream()
+                .filter(s -> s.getLesson() != null && s.getLesson().getId() != null)
+                .collect(Collectors.toMap(s -> s.getLesson().getId(), s -> s, (a, b) -> a));
+
+        Map<Long, Long> enrolledCountCache = new HashMap<>();
+        for (Long cid : courseIds) {
+            enrolledCountCache.put(cid, enrollmentRepository.countByCourseId(cid));
+        }
+
+        Map<Long, AttendanceRecord> myRecordBySessionId = Collections.emptyMap();
+        if (isStudent) {
+            myRecordBySessionId = attendanceRecordRepository.findByStudentId(userId).stream()
+                    .filter(r -> r.getSession() != null && r.getSession().getId() != null)
+                    .collect(Collectors.toMap(r -> r.getSession().getId(), r -> r, (a, b) -> a));
+        }
+
+        Instant now = nowInstant();
+        Map<Long, AttendanceRecord> finalMyRecordMap = myRecordBySessionId;
+
+        return lessons.stream().map(lesson -> {
+            Long cid = lesson.getCourse() != null ? lesson.getCourse().getId() : null;
+            long enrolledCount = cid != null ? enrolledCountCache.getOrDefault(cid, 0L) : 0L;
+            ClassSession session = lessonSessionMap.get(lesson.getId());
+            CourseLessonDto dto = toDto(lesson, session, enrolledCount, now);
+
+            if (isStudent) {
+                if (session != null) {
+                    AttendanceRecord rec = finalMyRecordMap.get(session.getId());
+                    if (rec != null && rec.getVerificationStatus() != null) {
+                        dto.setMyAttendanceStatus(rec.getVerificationStatus().name());
+                        dto.setMyScannedAt(rec.getScannedAt() != null ? rec.getScannedAt().toString() : null);
+                    } else {
+                        boolean stillOpen = (session.getStatus() == SessionStatus.ACTIVE || session.getStatus() == SessionStatus.REOPENED)
+                                && (session.getQrExpiresAt() == null || session.getQrExpiresAt().isAfter(now));
+                        dto.setMyAttendanceStatus(stillOpen ? "NONE" : "ABSENT");
+                    }
+                } else {
+                    dto.setMyAttendanceStatus("NONE");
+                }
+            }
+            return dto;
+        }).collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
     public Map<String, Object> getCurrentLessonStatus(Long courseId) {
         Course course = courseRepository.findById(courseId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học phần: " + courseId));
@@ -460,8 +569,23 @@ public class CourseLessonService {
 
     public CourseLessonDto toDto(CourseLesson lesson, ClassSession session, long enrolledCount, Instant now) {
         CourseLessonDto dto = new CourseLessonDto();
+        Course course = lesson.getCourse();
         dto.setId(lesson.getId());
-        dto.setCourseId(lesson.getCourse() != null ? lesson.getCourse().getId() : null);
+        dto.setCourseId(course != null ? course.getId() : null);
+        if (course != null) {
+            dto.setCourseName(course.getName());
+            dto.setCourseCode(course.getCode());
+            if (course.getSubject() != null) {
+                dto.setSubjectName(course.getSubject().getName());
+                dto.setSubjectCode(course.getSubject().getCode());
+            } else {
+                dto.setSubjectName(course.getName());
+                dto.setSubjectCode(course.getCode());
+            }
+            dto.setLecturerName(course.getLecturer() != null ? course.getLecturer().getName() : "IUH");
+            dto.setSemesterName(course.getSemester() != null ? course.getSemester().getName() : "");
+            dto.setCourseActive(course.calculateIsActive());
+        }
         dto.setLessonOrder(lesson.getLessonOrder());
         dto.setLessonDate(lesson.getLessonDate());
         dto.setNumPeriods(lesson.getNumPeriods());
@@ -488,9 +612,14 @@ public class CourseLessonService {
             dto.setHasReopened(session.getReopenedAt() != null);
             dto.setAttendanceCount(attendanceRecordRepository.countVerifiedBySessionId(session.getId()));
             dto.setEnrolledCount(enrolledCount);
+            dto.setCanCreateQr(false);
             dto.setStatus(isLessonInProgress(lesson, now) && (session.getStatus() == SessionStatus.ACTIVE || session.getStatus() == SessionStatus.REOPENED)
                     ? "IN_PROGRESS" : "COMPLETED");
         } else {
+            boolean inProgress = isLessonInProgress(lesson, now);
+            boolean activeCourse = course == null || course.calculateIsActive();
+            dto.setCanCreateQr(inProgress && activeCourse);
+            dto.setEnrolledCount(enrolledCount);
             if (now.isBefore(startInstant)) {
                 dto.setStatus("UPCOMING");
             } else if (!now.isAfter(endInstant)) {

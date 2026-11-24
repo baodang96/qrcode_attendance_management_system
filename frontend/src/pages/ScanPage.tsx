@@ -371,9 +371,6 @@ export default function ScanPage() {
         <div>
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-[#022448] flex items-center gap-1.5">
-              <svg className="w-4 h-4 text-[#f59e0b]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-              </svg>
               Dự phòng: Nhập mã PIN lớp học
             </h3>
             <span className="text-[10px] font-extrabold text-[#b45309] bg-amber-100 px-2 py-0.5 rounded border border-amber-300">

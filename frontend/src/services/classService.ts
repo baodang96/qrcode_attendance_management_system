@@ -42,6 +42,16 @@ export interface CourseLessonDto {
   hasReopened?: boolean;
   attendanceCount?: number;
   enrolledCount?: number;
+  courseName?: string;
+  courseCode?: string;
+  subjectName?: string;
+  subjectCode?: string;
+  lecturerName?: string;
+  semesterName?: string;
+  courseActive?: boolean;
+  canCreateQr?: boolean;
+  myAttendanceStatus?: 'VERIFIED' | 'LATE' | 'EXCUSED' | 'ABSENT' | 'DUPLICATE' | 'REJECTED' | 'NONE' | null;
+  myScannedAt?: string | null;
 }
 
 export interface CurrentLessonStatusDto {
@@ -219,6 +229,11 @@ export const classService = {
 
   async getCourseLessons(courseId: string): Promise<CourseLessonDto[]> {
     const res = await api.get<CourseLessonDto[]>(`/courses/${courseId}/lessons`);
+    return res.data;
+  },
+
+  async getMySchedule(params?: { from?: string; to?: string; courseId?: string }): Promise<CourseLessonDto[]> {
+    const res = await api.get<CourseLessonDto[]>('/schedule', { params });
     return res.data;
   },
 

@@ -562,7 +562,7 @@ export default function AdminImportReviewScreen() {
                     />
                     {student.classGroupName ? (
                       <View className="ml-1.5 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
-                        <Text className="text-[9px] font-bold text-blue-700">🏫 {student.classGroupName}</Text>
+                        <Text className="text-[9px] font-bold text-blue-700"> {student.classGroupName}</Text>
                       </View>
                     ) : null}
                   </View>

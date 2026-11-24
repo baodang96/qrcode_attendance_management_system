@@ -38,6 +38,28 @@ public class CourseLessonController {
         return ResponseEntity.ok(courseLessonService.getAllStudyPeriods());
     }
 
+    @GetMapping("/schedule")
+    public ResponseEntity<List<CourseLessonDto>> getMySchedule(
+            @RequestParam(required = false) LocalDate from,
+            @RequestParam(required = false) LocalDate to,
+            @RequestParam(required = false) Long courseId,
+            Authentication authentication) {
+        if (authentication == null) {
+            throw new AccessDeniedException("Vui lòng đăng nhập để xem lịch học.");
+        }
+        Long userId;
+        try {
+            userId = Long.parseLong(authentication.getName().trim());
+        } catch (NumberFormatException e) {
+            throw new AccessDeniedException("Không xác định được tài khoản truy cập.");
+        }
+        String role = authentication.getAuthorities().stream()
+                .map(a -> a.getAuthority())
+                .findFirst()
+                .orElse("");
+        return ResponseEntity.ok(courseLessonService.getScheduleForUser(userId, role, from, to, courseId));
+    }
+
     @GetMapping({"/courses/{courseId}/lessons", "/class-groups/{courseId}/lessons"})
     public ResponseEntity<List<CourseLessonDto>> getCourseLessons(
             @PathVariable Long courseId,

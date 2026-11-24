@@ -24,6 +24,18 @@ public class CourseLessonDto {
     private Long attendanceCount;
     private Long enrolledCount;
 
+    // Enriched course & user schedule context
+    private String courseName;
+    private String courseCode;
+    private String subjectName;
+    private String subjectCode;
+    private String lecturerName;
+    private String semesterName;
+    private Boolean courseActive;
+    private Boolean canCreateQr;
+    private String myAttendanceStatus; // VERIFIED, LATE, EXCUSED, ABSENT, DUPLICATE, REJECTED, NONE
+    private String myScannedAt;
+
     public CourseLessonDto() {}
 
     public Long getId() { return id; }
@@ -79,4 +91,34 @@ public class CourseLessonDto {
 
     public Long getEnrolledCount() { return enrolledCount; }
     public void setEnrolledCount(Long enrolledCount) { this.enrolledCount = enrolledCount; }
+
+    public String getCourseName() { return courseName; }
+    public void setCourseName(String courseName) { this.courseName = courseName; }
+
+    public String getCourseCode() { return courseCode; }
+    public void setCourseCode(String courseCode) { this.courseCode = courseCode; }
+
+    public String getSubjectName() { return subjectName; }
+    public void setSubjectName(String subjectName) { this.subjectName = subjectName; }
+
+    public String getSubjectCode() { return subjectCode; }
+    public void setSubjectCode(String subjectCode) { this.subjectCode = subjectCode; }
+
+    public String getLecturerName() { return lecturerName; }
+    public void setLecturerName(String lecturerName) { this.lecturerName = lecturerName; }
+
+    public String getSemesterName() { return semesterName; }
+    public void setSemesterName(String semesterName) { this.semesterName = semesterName; }
+
+    public Boolean getCourseActive() { return courseActive; }
+    public void setCourseActive(Boolean courseActive) { this.courseActive = courseActive; }
+
+    public Boolean getCanCreateQr() { return canCreateQr; }
+    public void setCanCreateQr(Boolean canCreateQr) { this.canCreateQr = canCreateQr; }
+
+    public String getMyAttendanceStatus() { return myAttendanceStatus; }
+    public void setMyAttendanceStatus(String myAttendanceStatus) { this.myAttendanceStatus = myAttendanceStatus; }
+
+    public String getMyScannedAt() { return myScannedAt; }
+    public void setMyScannedAt(String myScannedAt) { this.myScannedAt = myScannedAt; }
 }

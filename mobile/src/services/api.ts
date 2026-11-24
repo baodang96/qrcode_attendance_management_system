@@ -10,6 +10,7 @@ import {
   ClassGroupDto,
   StudentDto,
   CourseDto,
+  CourseLessonDto,
   SemesterDto,
   SessionResponse,
   AttendanceResponse,
@@ -233,6 +234,20 @@ export async function createCourseApi(
 ): Promise<CourseDto> {
   const res = await api.post<CourseDto>('/courses', { name, code, semesterId, totalSessions });
   return res.data;
+}
+
+export async function getMyScheduleApi(params?: {
+  from?: string;
+  to?: string;
+  courseId?: string;
+}): Promise<CourseLessonDto[]> {
+  const res = await api.get<CourseLessonDto[]>('/schedule', { params });
+  return Array.isArray(res.data) ? res.data : [];
+}
+
+export async function getCourseLessonsApi(courseId: string): Promise<CourseLessonDto[]> {
+  const res = await api.get<CourseLessonDto[]>(`/courses/${courseId}/lessons`);
+  return Array.isArray(res.data) ? res.data : [];
 }
 
 export async function getSemestersApi(): Promise<SemesterDto[]> {
@@ -577,9 +592,10 @@ export async function getStudentScoresViewApi(): Promise<StudentScoreItemView[]>
 }
 
 export async function getStudentDashboardApi() {
-  const [enrolledClasses, myAttendanceRecords] = await Promise.all([
+  const [enrolledClasses, myAttendanceRecords, scheduleLessons] = await Promise.all([
     getClassGroupsApi().catch(() => []),
     getMyAttendanceApi().catch(() => []),
+    getMyScheduleApi().catch(() => []),
   ]);
 
   const classDetails = await Promise.all(
@@ -662,6 +678,7 @@ export async function getStudentDashboardApi() {
 
   return {
     classDetails,
+    scheduleLessons,
     totalAttended,
     totalMissed,
     overallPercent,
@@ -671,9 +688,10 @@ export async function getStudentDashboardApi() {
 }
 
 export async function getLecturerDashboardApi() {
-  const [sessions, classGroups] = await Promise.all([
+  const [sessions, classGroups, scheduleLessons] = await Promise.all([
     getSessionsApi().catch(() => []),
     getClassGroupsApi().catch(() => []),
+    getMyScheduleApi().catch(() => []),
   ]);
 
   // Fetch actual enrolled students for each class group to get true enrolled count
@@ -717,6 +735,7 @@ export async function getLecturerDashboardApi() {
     classGroups: classGroupsWithStudents,
     activeSessions,
     todaySessions,
+    scheduleLessons,
     totalStudents,
     totalClasses: classGroups.length,
     recentSessions: sortedSessions.slice(0, 5),
@@ -786,6 +805,8 @@ export const apiService = {
   // Courses & Semesters
   getCourses: getCoursesApi,
   createCourse: createCourseApi,
+  getMySchedule: getMyScheduleApi,
+  getCourseLessons: getCourseLessonsApi,
   getSemesters: getSemestersApi,
   createSemester: createSemesterApi,
   getLecturers: getLecturersApi,

@@ -458,7 +458,7 @@ export default function ClassStudentsPage() {
                       <td className="px-4 py-4 text-center">
                         {st.classGroupName ? (
                           <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-[#e5eeff] text-[#0055c9] border border-[#adc8f5]">
-                            🏫 {st.classGroupName}
+                             {st.classGroupName}
                           </span>
                         ) : (
                           <span className="text-slate-400 italic text-[11px]">Chưa gán</span>
