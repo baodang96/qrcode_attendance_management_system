@@ -12,9 +12,16 @@ public class ClassSession {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Version
+    private Long version;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "course_id", nullable = false)
     private Course course; // Lớp học phần của phiên điểm danh
+
+    @OneToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "lesson_id", unique = true)
+    private CourseLesson lesson; // Buổi học gắn với phiên điểm danh (1-1)
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "lecturer_id", nullable = false)
@@ -94,6 +101,9 @@ public class ClassSession {
     public Course getCourse() { return course; }
     public void setCourse(Course course) { this.course = course; }
 
+    public CourseLesson getLesson() { return lesson; }
+    public void setLesson(CourseLesson lesson) { this.lesson = lesson; }
+
     // Compatibility aliases
     public Course getClassGroup() { return course; }
     public void setClassGroup(Course course) { this.course = course; }
@@ -139,15 +149,18 @@ public class ClassSession {
     public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
 
     /**
-     * Kiểm tra phiên có thể mở lại không:
+     * Kiểm tra phiên có thể mở lại (gia hạn đi trễ) không ở mức cơ bản:
      * - Trạng thái phải là EXPIRED (chưa đóng sang CLOSED)
-     * - Trong vòng 1 giờ tính từ thời điểm QR hết hạn ban đầu
+     * - Chưa từng gia hạn lần nào (reopenedAt == null)
+     * - Trong vòng 1 giờ tính từ thời điểm mã ban đầu được tạo (startedAt)
+     * Lưu ý: SessionService kiểm tra thêm điều kiện thời điểm hiện tại phải nằm trong thời gian buổi học.
      */
     public boolean canReopen() {
         if (this.status != SessionStatus.EXPIRED) return false;
-        Instant expiryRef = this.originalExpiredAt != null ? this.originalExpiredAt : this.qrExpiresAt;
-        if (expiryRef == null) return false;
-        return Instant.now().isBefore(expiryRef.plus(1, ChronoUnit.HOURS));
+        if (this.reopenedAt != null) return false;
+        Instant createdRef = this.startedAt != null ? this.startedAt : this.originalExpiredAt;
+        if (createdRef == null) return false;
+        return Instant.now().isBefore(createdRef.plus(1, ChronoUnit.HOURS));
     }
 
     public boolean isReopened() {

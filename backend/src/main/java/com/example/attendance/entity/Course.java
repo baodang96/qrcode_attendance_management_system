@@ -43,6 +43,9 @@ public class Course {
     @Column(name = "total_sessions", nullable = false)
     private Integer totalSessions = 15;
 
+    @Column(name = "total_periods", nullable = false)
+    private Integer totalPeriods = 45;
+
     @Column(name = "is_active", nullable = false)
     private Boolean isActive = true;
 
@@ -104,6 +107,9 @@ public class Course {
         if (this.totalSessions == null || this.totalSessions <= 0) {
             this.totalSessions = 15;
         }
+        if (this.totalPeriods == null || this.totalPeriods <= 0) {
+            this.totalPeriods = this.totalSessions * 3;
+        }
         if (this.isActive == null) {
             this.isActive = true;
         }
@@ -131,7 +137,7 @@ public class Course {
     public boolean calculateIsActive() {
         if (Boolean.FALSE.equals(this.status)) return false;
         if (this.semester != null && this.semester.getEndDate() != null) {
-            if (this.semester.getEndDate().isBefore(LocalDate.now())) {
+            if (this.semester.getEndDate().isBefore(LocalDate.now(com.example.attendance.service.CourseLessonService.VN_ZONE))) {
                 return false;
             }
         }
@@ -161,6 +167,11 @@ public class Course {
     public Integer getTotalSessions() { return totalSessions != null ? totalSessions : 15; }
     public void setTotalSessions(Integer totalSessions) {
         this.totalSessions = (totalSessions != null && totalSessions > 0) ? totalSessions : 15;
+    }
+
+    public Integer getTotalPeriods() { return totalPeriods != null ? totalPeriods : (getTotalSessions() * 3); }
+    public void setTotalPeriods(Integer totalPeriods) {
+        this.totalPeriods = (totalPeriods != null && totalPeriods > 0) ? totalPeriods : (getTotalSessions() * 3);
     }
 
     public Boolean getIsActive() { return calculateIsActive(); }

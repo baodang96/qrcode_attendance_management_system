@@ -271,7 +271,7 @@ public class UserController {
             @RequestParam(required = false, defaultValue = "false") boolean includeFuture) {
         String userId = authentication.getName();
         User user = userService.getUserById(userId);
-        java.time.LocalDate today = java.time.LocalDate.now();
+        java.time.LocalDate today = java.time.LocalDate.now(com.example.attendance.service.CourseLessonService.VN_ZONE);
 
         if (user.getRole() == Role.STUDENT) {
             List<StudentEnrollment> enrollments = studentEnrollmentRepository.findByStudentId(user.getId());
@@ -341,6 +341,8 @@ public class UserController {
         String lecturerId = getString(body, "lecturerId");
         Object semesterIdObj = body.get("semesterId");
         Object totalSessionsObj = body.get("totalSessions");
+        Object totalPeriodsObj = body.get("totalPeriods");
+        Object lessonsObj = body.get("lessons");
 
         if (name == null || name.isBlank()) {
             throw new IllegalArgumentException("Vui lòng nhập tên lớp học phần!");
@@ -369,8 +371,38 @@ public class UserController {
             } catch (Exception ignored) {}
         }
 
+        Integer totalPeriods = totalSessions * 3;
+        if (totalPeriodsObj != null && !totalPeriodsObj.toString().isBlank()) {
+            try {
+                totalPeriods = Integer.parseInt(totalPeriodsObj.toString());
+            } catch (Exception ignored) {}
+        }
+
+        List<com.example.attendance.dto.CourseLessonDto> lessonDtos = null;
+        if (lessonsObj instanceof List<?> rawList && !rawList.isEmpty()) {
+            lessonDtos = new ArrayList<>();
+            for (Object item : rawList) {
+                if (item instanceof Map<?, ?> m) {
+                    com.example.attendance.dto.CourseLessonDto dto = new com.example.attendance.dto.CourseLessonDto();
+                    Object dateVal = m.get("lessonDate");
+                    Object startVal = m.get("startPeriod");
+                    Object numVal = m.get("numPeriods");
+                    if (dateVal != null && !dateVal.toString().isBlank()) {
+                        dto.setLessonDate(java.time.LocalDate.parse(dateVal.toString().trim()));
+                    }
+                    if (startVal != null && !startVal.toString().isBlank()) {
+                        dto.setStartPeriod(Integer.parseInt(startVal.toString().trim()));
+                    }
+                    if (numVal != null && !numVal.toString().isBlank()) {
+                        dto.setNumPeriods(Integer.parseInt(numVal.toString().trim()));
+                    }
+                    lessonDtos.add(dto);
+                }
+            }
+        }
+
         Long lecId = parseLong(lecturerId);
-        Course created = userService.createCourseSection(subject.getId(), name, code, semesterId, lecId, totalSessions);
+        Course created = userService.createCourseSection(subject.getId(), name, code, semesterId, lecId, totalSessions, totalPeriods, lessonDtos);
         return ResponseEntity.ok(toCourseMap(created));
     }
 
@@ -524,6 +556,7 @@ public class UserController {
         map.put("departmentName", (c.getSubject() != null && c.getSubject().getDepartment() != null)
                 ? c.getSubject().getDepartment().getName() : "");
         map.put("totalSessions", c.getTotalSessions());
+        map.put("totalPeriods", c.getTotalPeriods());
         map.put("studentCount", studentEnrollmentRepository.countByCourseId(c.getId()));
         map.put("semester", c.getSemester() != null ? c.getSemester().getName() : "HK2-2026");
         map.put("semesterName", c.getSemester() != null ? c.getSemester().getName() : "");

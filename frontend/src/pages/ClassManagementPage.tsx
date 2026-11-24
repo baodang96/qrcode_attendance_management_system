@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { classService, ClassGroupDto, StudentDto, SemesterDto } from '../services/classService';
 import { NotificationModal } from '../components/NotificationModal';
+import CourseLessonsPanel from '../components/CourseLessonsPanel';
 import api from '../services/api';
 
 export default function ClassManagementPage() {
@@ -15,6 +16,7 @@ export default function ClassManagementPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [semesterFilter, setSemesterFilter] = useState('ALL');
   const [selectedClass, setSelectedClass] = useState<ClassGroupDto | null>(null);
+  const [activeDetailTab, setActiveDetailTab] = useState<'STUDENTS' | 'LESSONS'>('STUDENTS');
 
   // Broadcast Announcement State
   const [showBroadcastModal, setShowBroadcastModal] = useState(false);
@@ -662,7 +664,42 @@ export default function ClassManagementPage() {
             </div>
           )}
 
-          {/* Table Controls: Search Students & Multi-Filters */}
+          {/* Tab Switcher: Danh Sách Sinh Viên vs Lịch Buổi Học */}
+          <div className="flex items-center gap-2 border-b border-iuh-200 pb-2">
+            <button
+              type="button"
+              onClick={() => setActiveDetailTab('STUDENTS')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                activeDetailTab === 'STUDENTS'
+                  ? 'bg-[#0055c9] text-white shadow-md'
+                  : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+              }`}
+            >
+              👥 Danh Sách Sinh Viên ({students.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveDetailTab('LESSONS')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                activeDetailTab === 'LESSONS'
+                  ? 'bg-[#0055c9] text-white shadow-md'
+                  : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+              }`}
+            >
+              📅 Lịch Buổi Học ({selectedClass.totalSessions || 15} buổi · {selectedClass.totalPeriods || (selectedClass.totalSessions || 15) * 3} tiết)
+            </button>
+          </div>
+
+          {activeDetailTab === 'LESSONS' ? (
+            <CourseLessonsPanel
+              courseId={selectedClass.id}
+              courseName={selectedClass.name}
+              totalSessions={selectedClass.totalSessions}
+              totalPeriods={selectedClass.totalPeriods}
+              isAdmin={isAdmin}
+            />
+          ) : (
+          /* Table Controls: Search Students & Multi-Filters */
           <div className="glass-card overflow-hidden">
             <div className="px-6 py-4 bg-[#f8fafc] border-b border-iuh-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               {/* Search + 3 Dropdown Filters */}
@@ -861,6 +898,7 @@ export default function ClassManagementPage() {
               )}
             </div>
           </div>
+          )}
         </div>
       )}
 

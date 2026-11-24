@@ -80,6 +80,14 @@ export interface SessionResponse {
   geofencingEnabled?: boolean;
   canReopen?: boolean;
   reopenedAt?: string;
+  hasReopened?: boolean;
+  lessonId?: number;
+  lessonOrder?: number;
+  lessonDate?: string;
+  startPeriod?: number;
+  endPeriod?: number;
+  lessonStartTime?: string;
+  lessonEndTime?: string;
 }
 
 export interface AttendanceResponse {

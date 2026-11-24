@@ -20,6 +20,8 @@ public interface ClassSessionRepository extends JpaRepository<ClassSession, Long
     List<ClassSession> findAllByOrderByStartedAtDesc();
     List<ClassSession> findByStatus(SessionStatus status);
     Optional<ClassSession> findByQrToken(String qrToken);
+    boolean existsByLessonId(Long lessonId);
+    Optional<ClassSession> findByLessonId(Long lessonId);
 
     // Compatibility aliases
     @Query("SELECT s FROM ClassSession s WHERE s.course.id = :classGroupId")

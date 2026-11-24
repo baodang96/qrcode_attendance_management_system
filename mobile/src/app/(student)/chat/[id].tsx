@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useState, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -10,10 +10,11 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useChatStore } from '@/stores/chatStore';
 import { useAuth } from '@/hooks/useAuth';
+import { websocketService } from '@/services/websocketService';
 import { MessageDto } from '@/types';
 
 export default function StudentChatDetailScreen() {
@@ -41,16 +42,27 @@ export default function StudentChatDetailScreen() {
   const currentConv = conversations.find((c) => c.id === conversationId);
   const currentMessages = messages[conversationId] || [];
 
-  useEffect(() => {
-    if (conversationId != null && !isNaN(conversationId)) {
+  useFocusEffect(
+    useCallback(() => {
+      if (conversationId == null || isNaN(conversationId)) return;
+
       setActiveConversation(conversationId);
       fetchMessages(conversationId);
       markAsRead(conversationId);
-    }
-    return () => {
-      setActiveConversation(null);
-    };
-  }, [conversationId]);
+
+      // Fallback đồng bộ nếu WebSocket tạm ngắt kết nối (đổi mạng/VPN)
+      const pollInterval = setInterval(() => {
+        if (!websocketService.isConnected()) {
+          fetchMessages(conversationId, true);
+        }
+      }, 4000);
+
+      return () => {
+        clearInterval(pollInterval);
+        setActiveConversation(null);
+      };
+    }, [conversationId])
+  );
 
   const handleSend = async () => {
     const text = inputContent.trim();

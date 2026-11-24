@@ -52,6 +52,8 @@ public class ReportResponse {
 
     public static class SessionSummary {
         private String sessionId;
+        private Integer lessonOrder;
+        private String lessonDate;
         private String startedAt;
         private long attendedCount;
         private long enrolledCount;
@@ -61,6 +63,12 @@ public class ReportResponse {
 
         public String getSessionId() { return sessionId; }
         public void setSessionId(String sessionId) { this.sessionId = sessionId; }
+
+        public Integer getLessonOrder() { return lessonOrder; }
+        public void setLessonOrder(Integer lessonOrder) { this.lessonOrder = lessonOrder; }
+
+        public String getLessonDate() { return lessonDate; }
+        public void setLessonDate(String lessonDate) { this.lessonDate = lessonDate; }
 
         public String getStartedAt() { return startedAt; }
         public void setStartedAt(String startedAt) { this.startedAt = startedAt; }

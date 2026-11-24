@@ -23,6 +23,16 @@ public class SessionResponse {
     private boolean geofencingEnabled;
     private boolean canReopen;
     private Instant reopenedAt;
+    private boolean hasReopened;
+
+    // Thông tin buổi học gắn với phiên điểm danh
+    private Long lessonId;
+    private Integer lessonOrder;
+    private String lessonDate;
+    private Integer startPeriod;
+    private Integer endPeriod;
+    private String lessonStartTime;
+    private String lessonEndTime;
 
     public SessionResponse() {}
 
@@ -85,4 +95,28 @@ public class SessionResponse {
 
     public Instant getReopenedAt() { return reopenedAt; }
     public void setReopenedAt(Instant reopenedAt) { this.reopenedAt = reopenedAt; }
+
+    public boolean isHasReopened() { return hasReopened; }
+    public void setHasReopened(boolean hasReopened) { this.hasReopened = hasReopened; }
+
+    public Long getLessonId() { return lessonId; }
+    public void setLessonId(Long lessonId) { this.lessonId = lessonId; }
+
+    public Integer getLessonOrder() { return lessonOrder; }
+    public void setLessonOrder(Integer lessonOrder) { this.lessonOrder = lessonOrder; }
+
+    public String getLessonDate() { return lessonDate; }
+    public void setLessonDate(String lessonDate) { this.lessonDate = lessonDate; }
+
+    public Integer getStartPeriod() { return startPeriod; }
+    public void setStartPeriod(Integer startPeriod) { this.startPeriod = startPeriod; }
+
+    public Integer getEndPeriod() { return endPeriod; }
+    public void setEndPeriod(Integer endPeriod) { this.endPeriod = endPeriod; }
+
+    public String getLessonStartTime() { return lessonStartTime; }
+    public void setLessonStartTime(String lessonStartTime) { this.lessonStartTime = lessonStartTime; }
+
+    public String getLessonEndTime() { return lessonEndTime; }
+    public void setLessonEndTime(String lessonEndTime) { this.lessonEndTime = lessonEndTime; }
 }
