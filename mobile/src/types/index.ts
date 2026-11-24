@@ -80,6 +80,14 @@ export interface SessionResponse {
   geofencingEnabled?: boolean;
   canReopen?: boolean;
   reopenedAt?: string;
+  hasReopened?: boolean;
+  lessonId?: number;
+  lessonOrder?: number;
+  lessonDate?: string;
+  startPeriod?: number;
+  endPeriod?: number;
+  lessonStartTime?: string;
+  lessonEndTime?: string;
 }
 
 export interface AttendanceResponse {
@@ -124,7 +132,39 @@ export interface CourseDto {
   name: string;
   code: string;
   totalSessions?: number;
+  totalPeriods?: number;
   semester?: SemesterDto;
+}
+
+export interface CourseLessonDto {
+  id: number;
+  courseId: number;
+  lessonOrder: number;
+  lessonDate: string;
+  numPeriods: number;
+  startPeriod: number;
+  endPeriod: number;
+  startTime?: string;
+  endTime?: string;
+  shift?: string;
+  status: 'UPCOMING' | 'IN_PROGRESS' | 'COMPLETED' | 'MISSED';
+  editable: boolean;
+  sessionId?: string | null;
+  sessionStatus?: string | null;
+  canReopen?: boolean;
+  hasReopened?: boolean;
+  attendanceCount?: number;
+  enrolledCount?: number;
+  courseName?: string;
+  courseCode?: string;
+  subjectName?: string;
+  subjectCode?: string;
+  lecturerName?: string;
+  semesterName?: string;
+  courseActive?: boolean;
+  canCreateQr?: boolean;
+  myAttendanceStatus?: 'VERIFIED' | 'LATE' | 'EXCUSED' | 'ABSENT' | 'DUPLICATE' | 'REJECTED' | 'NONE' | null;
+  myScannedAt?: string | null;
 }
 
 export interface StudentDto {

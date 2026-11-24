@@ -278,7 +278,10 @@ public class AttendanceScoreService {
                     resp.setReason("Chưa có điểm");
                     resp.setIsManuallyAdjusted(false);
                 }
-                resp.setSessionNumber(sessionIndex);
+                int displaySessionNum = (session.getLesson() != null && session.getLesson().getLessonOrder() != null)
+                        ? session.getLesson().getLessonOrder()
+                        : sessionIndex;
+                resp.setSessionNumber(displaySessionNum);
                 if (session.getStartedAt() != null) {
                     resp.setSessionStartedAt(session.getStartedAt());
                 }
@@ -340,7 +343,10 @@ public class AttendanceScoreService {
                 resp.setReason("Chưa có điểm");
                 resp.setIsManuallyAdjusted(false);
             }
-            resp.setSessionNumber(sessionIndex);
+            int displaySessionNum = (session.getLesson() != null && session.getLesson().getLessonOrder() != null)
+                    ? session.getLesson().getLessonOrder()
+                    : sessionIndex;
+            resp.setSessionNumber(displaySessionNum);
             if (session.getStartedAt() != null) {
                 resp.setSessionStartedAt(session.getStartedAt());
             }
@@ -396,7 +402,10 @@ public class AttendanceScoreService {
             sessionAvg = Math.round(sessionAvg * 100.0) / 100.0;
 
             ClassScoreStatistics.SessionScoreStat stat = new ClassScoreStatistics.SessionScoreStat();
-            stat.setSessionNumber(statIndex.getAndIncrement());
+            int idx = statIndex.getAndIncrement();
+            stat.setSessionNumber((session.getLesson() != null && session.getLesson().getLessonOrder() != null)
+                    ? session.getLesson().getLessonOrder()
+                    : idx);
             stat.setSessionId(String.valueOf(session.getId()));
             stat.setStartedAt(session.getStartedAt() != null ? session.getStartedAt().toString() : "");
             stat.setAverageScore(sessionAvg);

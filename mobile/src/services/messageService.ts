@@ -1,6 +1,5 @@
 import api from './api';
 import { ConversationDto, MessageDto, SendMessageRequest } from '@/types';
-import { websocketService } from './websocketService';
 
 export const messageService = {
   /**
@@ -31,27 +30,9 @@ export const messageService = {
   },
 
   /**
-   * Gửi tin nhắn: ưu tiên WebSocket nếu online, fallback REST API nếu offline/đang kết nối
+   * Gửi tin nhắn qua REST API (backend tự động lưu DB, broadcast STOMP WebSocket và gửi FCM push)
    */
   async sendMessage(request: SendMessageRequest): Promise<MessageDto> {
-    if (websocketService.isConnected()) {
-      const sent = websocketService.sendMessage(request);
-      if (sent) {
-        // Trả về optimistic/placeholder, STOMP sẽ broadcast lại sau
-        return {
-          id: Date.now(),
-          conversationId: request.conversationId || 0,
-          senderId: 0,
-          senderName: '',
-          senderRole: '',
-          content: request.content,
-          isRead: false,
-          createdAt: new Date().toISOString(),
-        };
-      }
-    }
-
-    // Fallback qua REST API
     const response = await api.post('/messages/send', request);
     return response.data;
   },

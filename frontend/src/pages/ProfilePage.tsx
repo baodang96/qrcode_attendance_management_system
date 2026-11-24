@@ -134,12 +134,12 @@ export default function ProfilePage() {
               {/* Lớp danh nghĩa chỉ hiển thị cho sinh viên */}
               {isStudent && formData.classGroupName ? (
                 <span className="text-[11px] font-bold bg-white/20 text-white px-2.5 py-1 rounded-full border border-white/30">
-                  🏫 Lớp: {formData.classGroupName}
+                   Lớp: {formData.classGroupName}
                 </span>
               ) : null}
               {formData.departmentName ? (
                 <span className="text-[11px] font-bold bg-white/15 text-blue-100 px-2.5 py-1 rounded-full border border-white/20">
-                  🏛️ {formData.departmentName}
+                   {formData.departmentName}
                 </span>
               ) : null}
               <span className="text-[11px] font-bold bg-emerald-500/30 text-emerald-200 px-2.5 py-1 rounded-full border border-emerald-400/40">
@@ -303,7 +303,7 @@ export default function ProfilePage() {
                   <input
                     type="text"
                     disabled
-                    value={formData.classGroupName ? `🏫 ${formData.classGroupName}` : 'Chưa phân lớp danh nghĩa'}
+                    value={formData.classGroupName ? ` ${formData.classGroupName}` : 'Chưa phân lớp danh nghĩa'}
                     className="input-field text-xs bg-[#f8fafc] text-slate-600 border-slate-200 cursor-not-allowed pl-9 font-bold"
                   />
                   <svg className="w-4 h-4 text-slate-400 absolute left-3 top-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">

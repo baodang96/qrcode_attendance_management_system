@@ -1,24 +1,30 @@
 import { useEffect, useState, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { sessionService, SessionResponse, ClassGroup } from '../services/sessionService';
-import { classService, SemesterDto } from '../services/classService';
+import { classService, SemesterDto, CurrentLessonStatusDto } from '../services/classService';
 import { QRCodeSVG } from 'qrcode.react';
 import { NotificationModal } from '../components/NotificationModal';
 
 export default function SessionsPage() {
   const { user } = useAuth();
+  const location = useLocation();
   const isAdmin = user?.role === 'ADMIN';
   const [sessions, setSessions] = useState<SessionResponse[]>([]);
   const [classGroups, setClassGroups] = useState<ClassGroup[]>([]);
   const [semesters, setSemesters] = useState<string[]>([]);
   const [semestersList, setSemestersList] = useState<SemesterDto[]>([]);
   const [selectedSemester, setSelectedSemester] = useState<string>('Tất cả');
+  const [filterSemester, setFilterSemester] = useState<string>('ALL');
+  const [filterClassGroupId, setFilterClassGroupId] = useState<string>('ALL');
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [selectedGroupId, setSelectedGroupId] = useState('');
   const [duration, setDuration] = useState(10);
   const [creating, setCreating] = useState(false);
+  const [lessonStatus, setLessonStatus] = useState<CurrentLessonStatusDto | null>(null);
+  const [loadingLessonStatus, setLoadingLessonStatus] = useState(false);
   const [qrModal, setQrModal] = useState<SessionResponse | null>(null);
   const [secondsRemaining, setSecondsRemaining] = useState(15);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -79,6 +85,30 @@ export default function SessionsPage() {
     }
   }, [showCreate, enableGeofencing]);
 
+  // Kiểm tra trạng thái buổi học hiện tại của lớp được chọn trong Modal Tạo QR
+  useEffect(() => {
+    if (!showCreate || !selectedGroupId) {
+      setLessonStatus(null);
+      return;
+    }
+    let cancelled = false;
+    setLoadingLessonStatus(true);
+    classService
+      .getCurrentLessonStatus(selectedGroupId)
+      .then((res) => {
+        if (!cancelled) setLessonStatus(res);
+      })
+      .catch(() => {
+        if (!cancelled) setLessonStatus(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingLessonStatus(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [showCreate, selectedGroupId]);
+
   // Notification Modal Popup State
   const [modalNotification, setModalNotification] = useState<{
     isOpen: boolean;
@@ -130,11 +160,31 @@ export default function SessionsPage() {
       const currentSem = semList.find((item: SemesterDto) => item.isCurrent);
       if (currentSem && combinedSemesters.includes(currentSem.name)) {
         setSelectedSemester(currentSem.name);
+        setFilterSemester(currentSem.name);
       } else if (combinedSemesters.length > 0) {
-        setSelectedSemester(combinedSemesters[combinedSemesters.length - 1]);
+        const latest = combinedSemesters[combinedSemesters.length - 1];
+        setSelectedSemester(latest);
+        setFilterSemester(latest);
       }
 
       if (g.length > 0) setSelectedGroupId(g[0].id);
+
+      const navState = location.state as { autoOpenSessionId?: string; autoReopenSessionId?: string } | null;
+      if (navState?.autoOpenSessionId) {
+        const target = sorted.find(item => String(item.id) === String(navState.autoOpenSessionId));
+        if (target) {
+          setQrModal(target);
+          setSecondsRemaining(15);
+          setShowPinCode(false);
+        }
+        window.history.replaceState({}, document.title);
+      } else if (navState?.autoReopenSessionId) {
+        const target = sorted.find(item => String(item.id) === String(navState.autoReopenSessionId));
+        if (target) {
+          openReopenModal(target);
+        }
+        window.history.replaceState({}, document.title);
+      }
     }).finally(() => setLoading(false));
   }, []);
 
@@ -142,6 +192,29 @@ export default function SessionsPage() {
     if (selectedSemester === 'Tất cả') return classGroups;
     return classGroups.filter(g => !g.semester || g.semester === selectedSemester);
   }, [classGroups, selectedSemester]);
+
+  const filterableClassGroups = useMemo(() => {
+    if (filterSemester === 'ALL') return classGroups;
+    return classGroups.filter(g => g.semester === filterSemester);
+  }, [classGroups, filterSemester]);
+
+  const filteredSessions = useMemo(() => {
+    const classSemesterMap = new Map<string, string>();
+    classGroups.forEach((g) => {
+      classSemesterMap.set(String(g.id), g.semester || '');
+    });
+
+    return sessions.filter((s) => {
+      if (filterSemester !== 'ALL') {
+        const sem = classSemesterMap.get(String(s.classGroupId)) || '';
+        if (sem !== filterSemester) return false;
+      }
+      if (filterClassGroupId !== 'ALL') {
+        if (String(s.classGroupId) !== String(filterClassGroupId)) return false;
+      }
+      return true;
+    });
+  }, [sessions, classGroups, filterSemester, filterClassGroupId]);
 
   useEffect(() => {
     if (filteredClassGroupsForModal.length > 0) {
@@ -179,8 +252,10 @@ export default function SessionsPage() {
     // Immediate check on mount
     checkActiveSessionsExpiry();
 
-    const interval1s = setInterval(checkActiveSessionsExpiry, 1000);
-    return () => clearInterval(interval1s);
+    // Chỉ chạy mỗi 1 giây khi đang chiếu modal QR, ngược lại kiểm tra mỗi 15 giây để tối ưu hiệu năng
+    const intervalMs = qrModal ? 1000 : 15000;
+    const intervalTimer = setInterval(checkActiveSessionsExpiry, intervalMs);
+    return () => clearInterval(intervalTimer);
   }, [qrModal?.id]);
 
   useEffect(() => {
@@ -341,8 +416,8 @@ export default function SessionsPage() {
         isOpen: true,
         type: 'error',
         title: 'Không Thể Mở Lại Phiên',
-        message: err.response?.data?.message || err.message || 'Phiên đã quá 1 giờ hoặc đã đóng hoàn toàn.',
-        subMessage: 'Phiên điểm danh chỉ có thể mở lại trong vòng 1 giờ sau khi mã QR ban đầu hết hạn.',
+        message: err.response?.data?.message || err.message || 'Phiên đã quá thời gian buổi học hoặc quá 1 giờ kể từ lúc tạo mã.',
+        subMessage: 'Mỗi buổi chỉ được gia hạn 1 lần trong thời gian buổi học và tối đa 1 giờ kể từ lúc tạo mã ban đầu.',
       });
       // Refresh list to sync CLOSED status if backend rejected
       sessionService.getSessions().then(s => setSessions(s));
@@ -480,6 +555,46 @@ export default function SessionsPage() {
                     <span>Học kỳ <strong>"{selectedSemester}"</strong> chưa có lớp nào. Vui lòng chọn học kỳ khác hoặc thêm lớp mới!</span>
                   </div>
                 )}
+
+                {/* Trạng thái buổi học hiện tại của lớp */}
+                {selectedGroupId && (
+                  <div className="mt-3">
+                    {loadingLessonStatus ? (
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500 font-semibold animate-pulse">
+                        Đang kiểm tra khung giờ buổi học của lớp...
+                      </div>
+                    ) : lessonStatus ? (
+                      <div
+                        className={`p-3.5 rounded-xl border text-xs space-y-1 ${
+                          lessonStatus.canCreateQr
+                            ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                            : lessonStatus.hasSession
+                            ? 'bg-amber-50 border-amber-300 text-amber-900'
+                            : 'bg-rose-50 border-rose-300 text-rose-900'
+                        }`}
+                      >
+                        <div className="font-extrabold flex items-center justify-between gap-2">
+                          <span>
+                            {lessonStatus.canCreateQr
+                              ? '🟢 Đang trong giờ học — Hợp lệ tạo mã QR'
+                              : lessonStatus.hasSession
+                              ? '🟡 Buổi học này đã tạo mã QR (1 mã/buổi)'
+                              : '🔴 Chưa tới hoặc đã qua giờ học'}
+                          </span>
+                          <span className="text-[10px] font-mono opacity-80">{lessonStatus.serverTime}</span>
+                        </div>
+                        <p className="font-medium leading-relaxed">{lessonStatus.message}</p>
+                        {lessonStatus.currentLesson && (
+                          <p className="text-[11px] font-bold">
+                            Buổi {lessonStatus.currentLesson.lessonOrder} • Ngày {lessonStatus.currentLesson.lessonDate} • Tiết{' '}
+                            {lessonStatus.currentLesson.startPeriod}–{lessonStatus.currentLesson.endPeriod} (
+                            {lessonStatus.currentLesson.startTime}–{lessonStatus.currentLesson.endTime})
+                          </p>
+                        )}
+                      </div>
+                    ) : null}
+                  </div>
+                )}
               </div>
 
               <div>
@@ -613,7 +728,11 @@ export default function SessionsPage() {
 
               <div className="flex gap-3 pt-2">
                 <button onClick={() => setShowCreate(false)} className="btn-secondary flex-1">Hủy Bỏ</button>
-                <button onClick={handleCreate} disabled={creating} className="btn-primary flex-1">
+                <button
+                  onClick={handleCreate}
+                  disabled={creating || loadingLessonStatus || (lessonStatus != null && !lessonStatus.canCreateQr)}
+                  className="btn-primary flex-1 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
                   {creating ? 'Đang Tạo...' : 'Bắt Đầu Chiếu QR'}
                 </button>
               </div>
@@ -654,9 +773,9 @@ export default function SessionsPage() {
                   </svg>
                   <span>Quy định khi mở lại phiên:</span>
                 </div>
-                <p>• Phiên chỉ được mở lại trong vòng <strong>1 giờ</strong> kể từ khi hết hạn ban đầu.</p>
-                <p>• Sinh viên quét mã QR mở lại sẽ được ghi nhận là <strong>ĐI TRỄ (Late)</strong> và tự động trừ điểm chuyên cần theo quy chế môn.</p>
-                <p>• Khi hết thời gian hiệu lực, phiên sẽ tự động chuyển sang <strong>ĐÃ ĐÓNG (CLOSED)</strong>.</p>
+                <p>• Mỗi buổi chỉ được gia hạn <strong>1 lần duy nhất</strong> trong <strong>thời gian của buổi học</strong> và tối đa <strong>1 giờ</strong> kể từ lúc tạo mã ban đầu.</p>
+                <p>• Sinh viên quét mã QR gia hạn sẽ được ghi nhận là <strong>ĐI TRỄ (Late)</strong> và tự động trừ điểm chuyên cần theo quy chế môn.</p>
+                <p>• Khi hết thời gian hiệu lực gia hạn, phiên sẽ tự động chuyển sang <strong>ĐÃ ĐÓNG (CLOSED)</strong>.</p>
               </div>
 
               {/* 1. Duration Selection */}
@@ -871,10 +990,20 @@ export default function SessionsPage() {
                 <h2 className="text-2xl font-black text-[#022448] font-display">{qrModal.classGroupName}</h2>
                 <p className="text-xs text-[#43474e] mt-1 flex items-center gap-3 flex-wrap font-medium">
                   <span className="font-bold text-[#0055c9]">Mã HP: {qrModal.courseCode}</span>
-                  <span>•</span>
-                  <span>Phòng: <strong className="text-[#022448]">H1.02 (Nhà H)</strong></span>
-                  <span>•</span>
-                  <span>Tiết: <strong className="text-[#022448]">1 - 3 (07:00 - 09:30)</strong></span>
+                  {qrModal.lessonOrder != null && (
+                    <>
+                      <span>•</span>
+                      <span>
+                        <strong className="text-[#0055c9]">Buổi {qrModal.lessonOrder}</strong>
+                        {qrModal.startPeriod != null && qrModal.endPeriod != null && (
+                          <> · Tiết <strong className="text-[#022448]">{qrModal.startPeriod} – {qrModal.endPeriod}</strong></>
+                        )}
+                        {qrModal.lessonStartTime && qrModal.lessonEndTime && (
+                          <> ({qrModal.lessonStartTime} – {qrModal.lessonEndTime})</>
+                        )}
+                      </span>
+                    </>
+                  )}
                 </p>
               </div>
 
@@ -943,7 +1072,7 @@ export default function SessionsPage() {
                       </div>
                       <h4 className="text-sm font-black text-rose-700 mb-1">Mã QR Đã Hết Hạn</h4>
                       <p className="text-[11px] text-slate-500 font-medium mb-3 leading-relaxed">
-                        Giảng viên có thể mở lại mã QR trong vòng 1 giờ sau khi kết thúc.
+                        Giảng viên có thể gia hạn 1 lần cho sinh viên đi trễ trong thời gian buổi học (tối đa 1 giờ kể từ lúc tạo mã).
                       </p>
                       {qrModal.canReopen && (
                         <button
@@ -1076,31 +1205,128 @@ export default function SessionsPage() {
         document.body
       )}
 
+      {/* Filter Bar: Học kỳ & Lớp học phần */}
+      <div className="glass-card p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-1 flex-wrap">
+          <div className="flex items-center gap-2">
+            <label className="text-xs font-extrabold text-[#022448] whitespace-nowrap">
+              Học kỳ:
+            </label>
+            <select
+              value={filterSemester}
+              onChange={(e) => {
+                setFilterSemester(e.target.value);
+                setFilterClassGroupId('ALL');
+              }}
+              className="text-xs font-bold bg-white border border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:border-[#0055c9] shadow-sm cursor-pointer min-w-[180px]"
+            >
+              <option value="ALL">📅 Tất cả học kỳ</option>
+              {[...semesters].reverse().map((sem) => {
+                const isCurrent = semestersList.find((s) => s.name === sem)?.isCurrent;
+                return (
+                  <option key={sem} value={sem}>
+                    📅 {sem} {isCurrent ? '[Hiện tại]' : ''}
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <label className="text-xs font-extrabold text-[#022448] whitespace-nowrap">
+              Lớp học phần:
+            </label>
+            <select
+              value={filterClassGroupId}
+              onChange={(e) => setFilterClassGroupId(e.target.value)}
+              className="text-xs font-bold bg-white border border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:border-[#0055c9] shadow-sm cursor-pointer min-w-[220px] max-w-[320px]"
+            >
+              <option value="ALL">Tất cả lớp ({filterableClassGroups.length})</option>
+              {filterableClassGroups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.courseCode} - {g.name} ({g.courseName})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {(filterClassGroupId !== 'ALL' || filterSemester === 'ALL') && (
+            <button
+              type="button"
+              onClick={() => {
+                const current = semestersList.find((s) => s.isCurrent);
+                if (current && semesters.includes(current.name)) {
+                  setFilterSemester(current.name);
+                } else {
+                  setFilterSemester('ALL');
+                }
+                setFilterClassGroupId('ALL');
+              }}
+              className="text-xs font-bold text-[#0055c9] bg-[#e5eeff] hover:bg-[#d5e3ff] px-3 py-2 rounded-xl border border-[#adc8f5] transition-colors cursor-pointer"
+            >
+              Mặc định (HK hiện tại)
+            </button>
+          )}
+        </div>
+
+        <div className="text-xs font-bold text-[#0055c9] bg-[#e5eeff] px-3.5 py-2 rounded-xl border border-[#adc8f5] whitespace-nowrap self-start md:self-auto">
+          Hiển thị: <strong>{filteredSessions.length}</strong> / {sessions.length} phiên
+        </div>
+      </div>
+
       {/* Sessions List Table */}
-      {sessions.length === 0 ? (
+      {filteredSessions.length === 0 ? (
         <div className="glass-card p-12 text-center">
           <div className="w-16 h-16 mx-auto rounded-full bg-[#e5eeff] flex items-center justify-center text-[#0055c9] mb-4">
             <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
             </svg>
           </div>
-          <h3 className="text-lg font-black text-[#022448]">Chưa có phiên điểm danh nào</h3>
-          <p className="text-[#43474e] text-sm mt-1 mb-6 font-medium">Bấm vào nút "Mở Phiên Điểm Danh Mới" ở trên để tạo mã QR cho lớp học</p>
-          <button onClick={() => setShowCreate(true)} className="btn-primary">Tạo Phiên Đầu Tiên</button>
+          <h3 className="text-lg font-black text-[#022448]">
+            {sessions.length === 0 ? 'Chưa có phiên điểm danh nào' : 'Không có phiên điểm danh phù hợp bộ lọc'}
+          </h3>
+          <p className="text-[#43474e] text-sm mt-1 mb-6 font-medium">
+            {sessions.length === 0
+              ? 'Bấm vào nút "Mở Phiên Điểm Danh Mới" ở trên để tạo mã QR cho lớp học'
+              : 'Thử chọn học kỳ hoặc lớp học phần khác để xem lịch sử phiên điểm danh.'}
+          </p>
+          <div className="flex items-center justify-center gap-3">
+            {sessions.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFilterSemester('ALL');
+                  setFilterClassGroupId('ALL');
+                }}
+                className="btn-secondary"
+              >
+                Xem Tất Cả Phiên
+              </button>
+            )}
+            <button onClick={() => setShowCreate(true)} className="btn-primary">Tạo Phiên Mới</button>
+          </div>
         </div>
       ) : (
         <div className="space-y-4">
           <div className="flex items-center justify-between px-2 text-xs font-bold text-[#43474e] uppercase tracking-wider">
-            <span>Danh sách phiên gần đây ({sessions.length})</span>
+            <span>Danh sách phiên ({filteredSessions.length})</span>
             <span>Trạng thái hoạt động</span>
           </div>
 
-          {sessions.map((session) => (
+          {filteredSessions.map((session) => (
             <div key={session.id} className="glass-card p-5 hover:border-[#adc8f5] transition-all duration-200">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex-1">
-                  <div className="flex items-center gap-3 mb-1">
+                  <div className="flex items-center gap-3 mb-1 flex-wrap">
                     <h3 className="font-black text-[#022448] text-base">{session.classGroupName}</h3>
+                    {session.lessonOrder != null && (
+                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-[#e5eeff] text-[#0055c9] border border-[#adc8f5]">
+                        Buổi {session.lessonOrder}
+                        {session.startPeriod != null && session.endPeriod != null
+                          ? ` • Tiết ${session.startPeriod}–${session.endPeriod}`
+                          : ''}
+                      </span>
+                    )}
                     <span className={
                       session.status === 'ACTIVE'
                         ? 'badge-active'
@@ -1163,7 +1389,7 @@ export default function SessionsPage() {
                     <button
                       onClick={() => openReopenModal(session)}
                       className="px-3 py-2 text-xs font-bold rounded-xl bg-amber-500 hover:bg-amber-600 text-white flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
-                      title="Mở lại mã QR phiên này trong vòng 1 giờ sau khi kết thúc. Sinh viên quét sẽ ghi nhận đi trễ."
+                      title="Gia hạn 1 lần cho sinh viên đi trễ trong thời gian buổi học (tối đa 1 giờ từ lúc tạo mã)."
                     >
                       <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />

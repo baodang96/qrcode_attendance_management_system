@@ -28,6 +28,8 @@ public class DataInitializer implements CommandLineRunner {
     private final SubjectRepository subjectRepository;
     private final StudentEnrollmentRepository studentEnrollmentRepository;
     private final SemesterRepository semesterRepository;
+    private final StudyPeriodRepository studyPeriodRepository;
+    private final CourseLessonRepository courseLessonRepository;
     private final PasswordEncoder passwordEncoder;
 
     public DataInitializer(JdbcTemplate jdbcTemplate,
@@ -38,6 +40,8 @@ public class DataInitializer implements CommandLineRunner {
                            SubjectRepository subjectRepository,
                            StudentEnrollmentRepository studentEnrollmentRepository,
                            SemesterRepository semesterRepository,
+                           StudyPeriodRepository studyPeriodRepository,
+                           CourseLessonRepository courseLessonRepository,
                            PasswordEncoder passwordEncoder) {
         this.jdbcTemplate = jdbcTemplate;
         this.userRepository = userRepository;
@@ -47,6 +51,8 @@ public class DataInitializer implements CommandLineRunner {
         this.subjectRepository = subjectRepository;
         this.studentEnrollmentRepository = studentEnrollmentRepository;
         this.semesterRepository = semesterRepository;
+        this.studyPeriodRepository = studyPeriodRepository;
+        this.courseLessonRepository = courseLessonRepository;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -61,10 +67,12 @@ public class DataInitializer implements CommandLineRunner {
                 jdbcTemplate.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS status BOOLEAN DEFAULT TRUE;");
                 jdbcTemplate.execute("ALTER TABLE courses ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE;");
                 jdbcTemplate.execute("ALTER TABLE courses ADD COLUMN IF NOT EXISTS total_sessions INT NOT NULL DEFAULT 15;");
+                jdbcTemplate.execute("ALTER TABLE courses ADD COLUMN IF NOT EXISTS total_periods INT NOT NULL DEFAULT 45;");
                 jdbcTemplate.execute("ALTER TABLE courses ADD COLUMN IF NOT EXISTS subject_id VARCHAR(36);");
                 jdbcTemplate.execute("ALTER TABLE courses ADD COLUMN IF NOT EXISTS lecturer_id VARCHAR(36);");
                 jdbcTemplate.execute("ALTER TABLE student_enrollments ADD COLUMN IF NOT EXISTS course_id VARCHAR(36);");
                 jdbcTemplate.execute("ALTER TABLE class_sessions ADD COLUMN IF NOT EXISTS course_id VARCHAR(36);");
+                jdbcTemplate.execute("ALTER TABLE class_sessions ADD COLUMN IF NOT EXISTS lesson_id BIGINT;");
                 jdbcTemplate.execute("ALTER TABLE attendance_score_configs ADD COLUMN IF NOT EXISTS course_id VARCHAR(36);");
                 try {
                     jdbcTemplate.execute("SELECT setval(pg_get_serial_sequence('semesters', 'id'), COALESCE((SELECT MAX(id) FROM semesters), 1) + 1);");
@@ -74,6 +82,9 @@ public class DataInitializer implements CommandLineRunner {
             } catch (Exception ex) {
                 log.warn("[POSTGRES DDL] Column check note: {}", ex.getMessage());
             }
+
+            // Seed 16 khung giờ tiết học chuẩn theo test/thoi-gian-hoc.md
+            seedStudyPeriods();
 
             // Sync any existing courses without subject or active status
             Department defaultDept = departmentRepository.findByCode("CNTT").orElseGet(() ->
@@ -175,7 +186,12 @@ public class DataInitializer implements CommandLineRunner {
             // Expired course to test read-only feature
             Course expiredCourse = new Course(defaultSubject, "DHKTPM16A - Nhóm 1", semExpired, lecturer, 15);
             expiredCourse.setIsActive(false);
-            courseRepository.save(expiredCourse);
+            expiredCourse = courseRepository.save(expiredCourse);
+
+            // Seed default lessons for initial courses
+            seedLessonsForCourseIfEmpty(course1, LocalDate.of(2026, 8, 10), 1);
+            seedLessonsForCourseIfEmpty(course2, LocalDate.of(2026, 8, 11), 7);
+            seedLessonsForCourseIfEmpty(expiredCourse, LocalDate.of(2025, 8, 10), 1);
 
             // 3. Initialize 48 Students and assign nominal classes
             String[] hoNames = {"Nguyễn", "Trần", "Lê", "Phạm", "Hoàng", "Vũ", "Võ", "Đặng", "Bùi", "Đỗ", "Hồ", "Ngô", "Dương", "Lý"};
@@ -212,5 +228,43 @@ public class DataInitializer implements CommandLineRunner {
         } catch (Exception e) {
             log.error("Failed to check database tables or seed data: {}", e.getMessage(), e);
         }
+    }
+
+    private void seedStudyPeriods() {
+        if (studyPeriodRepository.count() >= 16) return;
+        List<StudyPeriod> periods = List.of(
+                // Sáng
+                new StudyPeriod(1, "SANG", java.time.LocalTime.of(6, 30), java.time.LocalTime.of(7, 20)),
+                new StudyPeriod(2, "SANG", java.time.LocalTime.of(7, 20), java.time.LocalTime.of(8, 10)),
+                new StudyPeriod(3, "SANG", java.time.LocalTime.of(8, 10), java.time.LocalTime.of(9, 0)),
+                new StudyPeriod(4, "SANG", java.time.LocalTime.of(9, 10), java.time.LocalTime.of(10, 0)),
+                new StudyPeriod(5, "SANG", java.time.LocalTime.of(10, 0), java.time.LocalTime.of(10, 50)),
+                new StudyPeriod(6, "SANG", java.time.LocalTime.of(10, 50), java.time.LocalTime.of(11, 40)),
+                // Chiều
+                new StudyPeriod(7, "CHIEU", java.time.LocalTime.of(12, 30), java.time.LocalTime.of(13, 20)),
+                new StudyPeriod(8, "CHIEU", java.time.LocalTime.of(13, 20), java.time.LocalTime.of(14, 10)),
+                new StudyPeriod(9, "CHIEU", java.time.LocalTime.of(14, 10), java.time.LocalTime.of(15, 0)),
+                new StudyPeriod(10, "CHIEU", java.time.LocalTime.of(15, 10), java.time.LocalTime.of(16, 0)),
+                new StudyPeriod(11, "CHIEU", java.time.LocalTime.of(16, 0), java.time.LocalTime.of(16, 50)),
+                new StudyPeriod(12, "CHIEU", java.time.LocalTime.of(16, 50), java.time.LocalTime.of(17, 40)),
+                // Tối
+                new StudyPeriod(13, "TOI", java.time.LocalTime.of(18, 0), java.time.LocalTime.of(18, 50)),
+                new StudyPeriod(14, "TOI", java.time.LocalTime.of(18, 50), java.time.LocalTime.of(19, 40)),
+                new StudyPeriod(15, "TOI", java.time.LocalTime.of(19, 50), java.time.LocalTime.of(20, 40)),
+                new StudyPeriod(16, "TOI", java.time.LocalTime.of(20, 40), java.time.LocalTime.of(21, 30))
+        );
+        studyPeriodRepository.saveAll(periods);
+        log.info("[DataInitializer] Seeded 16 study periods (Sáng 1-6, Chiều 7-12, Tối 13-16).");
+    }
+
+    private void seedLessonsForCourseIfEmpty(Course course, LocalDate firstDate, int startPeriod) {
+        if (course == null || course.getId() == null) return;
+        if (courseLessonRepository.countByCourseId(course.getId()) > 0) return;
+        int total = course.getTotalSessions();
+        List<CourseLesson> lessons = new ArrayList<>();
+        for (int i = 0; i < total; i++) {
+            lessons.add(new CourseLesson(course, i + 1, firstDate.plusWeeks(i), 3, startPeriod));
+        }
+        courseLessonRepository.saveAll(lessons);
     }
 }

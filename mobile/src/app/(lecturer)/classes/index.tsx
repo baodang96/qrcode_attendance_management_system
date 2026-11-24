@@ -88,24 +88,44 @@ export default function LecturerClassesScreen() {
     return rawList;
   }, [semestersList, classGroups]);
 
-  const filtered = (classGroups || []).filter((item) => {
-    const q = search.toLowerCase();
-    const matchesSearch =
-      (item.name || '').toLowerCase().includes(q) ||
-      (item.courseName || '').toLowerCase().includes(q) ||
-      (item.courseCode || '').toLowerCase().includes(q);
+  const filtered = useMemo(() => {
+    const semStartMap = new Map<string, string>();
+    semestersList.forEach((s) => {
+      if (s.name) semStartMap.set(s.name, s.startDate || '');
+    });
 
-    if (!matchesSearch) return false;
+    return (classGroups || [])
+      .filter((item) => {
+        const q = search.toLowerCase();
+        const matchesSearch =
+          (item.name || '').toLowerCase().includes(q) ||
+          (item.courseName || '').toLowerCase().includes(q) ||
+          (item.courseCode || '').toLowerCase().includes(q);
 
-    if (selectedSemester !== 'Tất cả') {
-      const itemSem = item.semester || (item as any).semesterName;
-      if (itemSem && itemSem !== selectedSemester) {
-        return false;
-      }
-    }
+        if (!matchesSearch) return false;
 
-    return true;
-  });
+        if (selectedSemester !== 'Tất cả') {
+          const itemSem = item.semester || (item as any).semesterName;
+          if (itemSem && itemSem !== selectedSemester) {
+            return false;
+          }
+        }
+
+        return true;
+      })
+      .sort((a, b) => {
+        const semA = a.semester || (a as any).semesterName || '';
+        const semB = b.semester || (b as any).semesterName || '';
+        const startA = semStartMap.get(semA) || '';
+        const startB = semStartMap.get(semB) || '';
+        if (startA !== startB) return startB.localeCompare(startA);
+        if (semA !== semB) return semB.localeCompare(semA);
+        const idA = Number(a.id);
+        const idB = Number(b.id);
+        if (!Number.isNaN(idA) && !Number.isNaN(idB)) return idB - idA;
+        return String(b.id).localeCompare(String(a.id));
+      });
+  }, [classGroups, semestersList, search, selectedSemester]);
 
   // Candidate classes for announcement (chỉ các lớp trong học kỳ đang hoạt động)
   const candidateClasses = useMemo(() => {

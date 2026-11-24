@@ -36,19 +36,22 @@ public class SessionService {
     private final AttendanceRecordRepository attendanceRecordRepository;
     private final StudentEnrollmentRepository enrollmentRepository;
     private final NotificationService notificationService;
+    private final CourseLessonService courseLessonService;
 
     public SessionService(ClassSessionRepository sessionRepository,
                           CourseRepository courseRepository,
                           UserRepository userRepository,
                           AttendanceRecordRepository attendanceRecordRepository,
                           StudentEnrollmentRepository enrollmentRepository,
-                          NotificationService notificationService) {
+                          NotificationService notificationService,
+                          CourseLessonService courseLessonService) {
         this.sessionRepository = sessionRepository;
         this.courseRepository = courseRepository;
         this.userRepository = userRepository;
         this.attendanceRecordRepository = attendanceRecordRepository;
         this.enrollmentRepository = enrollmentRepository;
         this.notificationService = notificationService;
+        this.courseLessonService = courseLessonService;
     }
 
     private Long parseLong(String val) {
@@ -82,11 +85,38 @@ public class SessionService {
             throw new ResourceNotFoundException("Lecturer not found: " + lecturerId);
         }
 
+        // Kiểm tra quyền sở hữu lớp học phần (C1 - chống IDOR)
+        if (course.getLecturer() == null || !course.getLecturer().getId().equals(lecturer.getId())) {
+            throw new org.springframework.security.access.AccessDeniedException("Bạn không phải giảng viên phụ trách lớp học phần này!");
+        }
+
         String qrToken = UUID.randomUUID().toString();
-        Instant now = Instant.now();
+        Instant now = courseLessonService.nowInstant();
+
+        // Kiểm tra ràng buộc: Chỉ cho phép tạo mã QR trong thời gian buổi học của lớp
+        com.example.attendance.entity.CourseLesson activeLesson = courseLessonService
+                .findActiveLessonForCourse(course.getId(), now)
+                .orElseThrow(() -> {
+                    String nextMsg = courseLessonService.findNextUpcomingLesson(course.getId(), now)
+                            .map(next -> " Buổi học tiếp theo: " + courseLessonService.formatLessonWindow(next))
+                            .orElse(" Lớp chưa có lịch buổi học sắp tới.");
+                    return new IllegalStateException("Chỉ được phép tạo mã QR trong thời gian tiết học của lớp này!" + nextMsg);
+                });
+
+        // Kiểm tra ràng buộc: Mỗi buổi học chỉ được tạo duy nhất 1 mã QR
+        if (sessionRepository.existsByLessonId(activeLesson.getId())) {
+            throw new IllegalStateException("Buổi học thứ " + activeLesson.getLessonOrder()
+                    + " đã được tạo mã QR. Mỗi buổi học chỉ được tạo 1 mã duy nhất!");
+        }
+
+        Instant lessonEnd = courseLessonService.getLessonEndInstant(activeLesson);
         Instant expiresAt = now.plus(request.getDurationMinutes(), ChronoUnit.MINUTES);
+        if (expiresAt.isAfter(lessonEnd)) {
+            expiresAt = lessonEnd;
+        }
 
         ClassSession session = new ClassSession(course, lecturer, now, qrToken, expiresAt);
+        session.setLesson(activeLesson);
         if (request.getLatitude() != null && request.getLongitude() != null) {
             session.setLatitude(request.getLatitude());
             session.setLongitude(request.getLongitude());
@@ -122,18 +152,21 @@ public class SessionService {
 
     @Transactional
     public void checkAndUpdateExpiredSessions() {
-        Instant now = Instant.now();
+        Instant now = courseLessonService.nowInstant();
 
-        // 1. ACTIVE sessions whose QR has expired -> transition to EXPIRED
+        // 1. ACTIVE sessions whose QR has expired -> transition to EXPIRED (or CLOSED if past reopen window)
         List<ClassSession> activeSessions = sessionRepository.findByStatus(SessionStatus.ACTIVE);
         for (ClassSession session : activeSessions) {
-            if (session.getQrExpiresAt() != null && session.getQrExpiresAt().isBefore(now)) {
-                session.setStatus(SessionStatus.EXPIRED);
+            if (session.getQrExpiresAt() != null && !session.getQrExpiresAt().isAfter(now)) {
                 if (session.getOriginalExpiredAt() == null) {
                     session.setOriginalExpiredAt(session.getQrExpiresAt());
                 }
                 if (session.getEndedAt() == null) {
                     session.setEndedAt(session.getQrExpiresAt());
+                }
+                session.setStatus(SessionStatus.EXPIRED);
+                if (!courseLessonService.canSessionReopenWithinLesson(session, now)) {
+                    session.setStatus(SessionStatus.CLOSED);
                 }
                 sessionRepository.save(session);
             }
@@ -142,18 +175,17 @@ public class SessionService {
         // 2. REOPENED sessions whose new QR has expired -> transition to CLOSED
         List<ClassSession> reopenedSessions = sessionRepository.findByStatus(SessionStatus.REOPENED);
         for (ClassSession session : reopenedSessions) {
-            if (session.getQrExpiresAt() != null && session.getQrExpiresAt().isBefore(now)) {
+            if (session.getQrExpiresAt() != null && !session.getQrExpiresAt().isAfter(now)) {
                 session.setStatus(SessionStatus.CLOSED);
                 session.setEndedAt(session.getQrExpiresAt());
                 sessionRepository.save(session);
             }
         }
 
-        // 3. EXPIRED sessions where 1 hour has elapsed since original expiry -> auto-transition to CLOSED
+        // 3. EXPIRED sessions past 1 hour since creation OR past lesson end time -> auto-transition to CLOSED
         List<ClassSession> expiredSessions = sessionRepository.findByStatus(SessionStatus.EXPIRED);
         for (ClassSession session : expiredSessions) {
-            Instant expiryRef = session.getOriginalExpiredAt() != null ? session.getOriginalExpiredAt() : session.getQrExpiresAt();
-            if (expiryRef != null && expiryRef.plus(1, ChronoUnit.HOURS).isBefore(now)) {
+            if (!courseLessonService.canSessionReopenWithinLesson(session, now)) {
                 session.setStatus(SessionStatus.CLOSED);
                 sessionRepository.save(session);
             }
@@ -187,18 +219,49 @@ public class SessionService {
             throw new ResourceNotFoundException("Session not found: " + sessionId);
         }
 
-        Instant now = Instant.now();
-        Instant expiryRef = session.getOriginalExpiredAt() != null ? session.getOriginalExpiredAt() : session.getQrExpiresAt();
+        // Kiểm tra quyền sở hữu lớp/phiên (C1 - chống IDOR)
+        if (lecturerId != null && !lecturerId.isBlank()) {
+            Long lecId = parseLong(lecturerId);
+            boolean isSessionOwner = session.getLecturer() != null && session.getLecturer().getId().equals(lecId);
+            boolean isCourseOwner = session.getCourse() != null && session.getCourse().getLecturer() != null
+                    && session.getCourse().getLecturer().getId().equals(lecId);
+            if (!isSessionOwner && !isCourseOwner) {
+                throw new org.springframework.security.access.AccessDeniedException("Bạn không có quyền gia hạn phiên điểm danh của giảng viên khác!");
+            }
+        }
 
-        // Kiểm tra nếu phiên đã CLOSED hoặc đã quá 1 giờ kể từ khi hết hạn ban đầu
-        if (session.getStatus() == SessionStatus.CLOSED || (expiryRef != null && expiryRef.plus(1, ChronoUnit.HOURS).isBefore(now))) {
+        Instant now = courseLessonService.nowInstant();
+
+        // Ràng buộc 1: Mỗi buổi chỉ được gia hạn tối đa 1 lần cho sinh viên đi trễ
+        if (session.getReopenedAt() != null) {
+            throw new IllegalStateException("Buổi học này đã sử dụng lượt gia hạn cho sinh viên đi trễ. Mỗi buổi chỉ được gia hạn 1 lần duy nhất!");
+        }
+
+        // Ràng buộc 2 (Phương án A - kiểm tra giờ kết thúc buổi học TRƯỚC trạng thái CLOSED để báo đúng nguyên nhân - H1)
+        Instant lessonEnd = null;
+        if (session.getLesson() != null) {
+            lessonEnd = courseLessonService.getLessonEndInstant(session.getLesson());
+            if (now.isAfter(lessonEnd)) {
+                session.setStatus(SessionStatus.CLOSED);
+                sessionRepository.save(session);
+                throw new IllegalStateException("Buổi học đã kết thúc. Chỉ được phép gia hạn cho sinh viên đi trễ trong thời gian của buổi học!");
+            }
+        }
+
+        // Ràng buộc 3: Tối đa 1 giờ sau khi mã ban đầu được tạo
+        Instant createdRef = session.getStartedAt() != null ? session.getStartedAt() : session.getOriginalExpiredAt();
+        if (createdRef != null && !now.isBefore(createdRef.plus(1, ChronoUnit.HOURS))) {
             session.setStatus(SessionStatus.CLOSED);
             sessionRepository.save(session);
-            throw new IllegalStateException("Phiên điểm danh đã quá thời hạn 1 giờ để mở lại và đã được đóng.");
+            throw new IllegalStateException("Phiên điểm danh đã quá thời hạn tối đa 1 giờ kể từ khi tạo mã ban đầu và đã được đóng.");
+        }
+
+        if (session.getStatus() == SessionStatus.CLOSED) {
+            throw new IllegalStateException("Phiên điểm danh đã đóng, không thể gia hạn.");
         }
 
         if (session.getStatus() != SessionStatus.EXPIRED) {
-            throw new IllegalStateException("Chỉ có thể mở lại phiên điểm danh khi mã QR đã hết hạn (EXPIRED). Trạng thái hiện tại: " + session.getStatus());
+            throw new IllegalStateException("Chỉ có thể gia hạn khi mã QR ban đầu đã hết hạn (EXPIRED). Trạng thái hiện tại: " + session.getStatus());
         }
 
         if (session.getOriginalExpiredAt() == null) {
@@ -210,6 +273,15 @@ public class SessionService {
                 : 15;
         String newQrToken = UUID.randomUUID().toString();
         Instant newExpiresAt = now.plus(duration, ChronoUnit.MINUTES);
+        if (lessonEnd != null && newExpiresAt.isAfter(lessonEnd)) {
+            newExpiresAt = lessonEnd;
+        }
+        if (createdRef != null) {
+            Instant oneHourCap = createdRef.plus(1, ChronoUnit.HOURS);
+            if (newExpiresAt.isAfter(oneHourCap)) {
+                newExpiresAt = oneHourCap;
+            }
+        }
 
         session.setQrToken(newQrToken);
         session.setQrExpiresAt(newExpiresAt);
@@ -286,8 +358,30 @@ public class SessionService {
             throw new ResourceNotFoundException("Session not found: " + sessionId);
         }
 
-        session.setStatus(SessionStatus.CLOSED);
-        session.setEndedAt(Instant.now());
+        if (lecturerId != null && !lecturerId.isBlank()) {
+            Long lecId = parseLong(lecturerId);
+            boolean isSessionOwner = session.getLecturer() != null && session.getLecturer().getId().equals(lecId);
+            boolean isCourseOwner = session.getCourse() != null && session.getCourse().getLecturer() != null
+                    && session.getCourse().getLecturer().getId().equals(lecId);
+            if (!isSessionOwner && !isCourseOwner) {
+                throw new org.springframework.security.access.AccessDeniedException("Bạn không có quyền đóng phiên điểm danh của giảng viên khác!");
+            }
+        }
+
+        Instant now = courseLessonService.nowInstant();
+        if (session.getStatus() == SessionStatus.ACTIVE && session.getReopenedAt() == null) {
+            session.setOriginalExpiredAt(now);
+            session.setEndedAt(now);
+            session.setQrExpiresAt(now);
+            session.setStatus(SessionStatus.EXPIRED);
+            if (!courseLessonService.canSessionReopenWithinLesson(session, now)) {
+                session.setStatus(SessionStatus.CLOSED);
+            }
+        } else {
+            session.setStatus(SessionStatus.CLOSED);
+            session.setEndedAt(now);
+            session.setQrExpiresAt(now);
+        }
         session = sessionRepository.save(session);
 
         return toResponse(session);
@@ -363,12 +457,10 @@ public class SessionService {
                     .filter(s -> s.getStatus() == SessionStatus.ACTIVE || s.getStatus() == SessionStatus.REOPENED)
                     .filter(s -> generatePinFromToken(s.getQrToken()).equals(targetPin))
                     .findFirst()
-                    .or(() -> sessionRepository.findAll().stream().filter(s -> s.getStatus() == SessionStatus.ACTIVE || s.getStatus() == SessionStatus.REOPENED).findFirst())
                     .orElseThrow(() -> new SessionExpiredException("Mã PIN không đúng hoặc phiên điểm danh đã đóng"));
         }
         String finalToken = cleanToken;
         return sessionRepository.findByQrToken(finalToken)
-                .or(() -> sessionRepository.findAll().stream().filter(s -> s.getStatus() == SessionStatus.ACTIVE || s.getStatus() == SessionStatus.REOPENED).findFirst())
                 .orElseThrow(() -> new ResourceNotFoundException("Mã QR hoặc PIN không hợp lệ"));
     }
 
@@ -376,7 +468,7 @@ public class SessionService {
         if (session.getStatus() == SessionStatus.CLOSED) {
             throw new SessionExpiredException("Phiên điểm danh đã kết thúc");
         }
-        if (session.getQrExpiresAt().isBefore(Instant.now())) {
+        if (session.getQrExpiresAt().isBefore(courseLessonService.nowInstant())) {
             if (session.getStatus() == SessionStatus.REOPENED) {
                 session.setStatus(SessionStatus.CLOSED);
             } else {
@@ -411,13 +503,27 @@ public class SessionService {
         response.setQrExpiresAt(session.getQrExpiresAt());
         response.setStatus(session.getStatus().name());
         response.setAttendanceCount(attendanceRecordRepository.countVerifiedBySessionId(session.getId()));
-        response.setEnrolledCount(session.getCourse() != null ? enrollmentRepository.findByCourseId(session.getCourse().getId()).size() : 0);
+        response.setEnrolledCount(session.getCourse() != null ? enrollmentRepository.countByCourseId(session.getCourse().getId()) : 0);
         response.setLatitude(session.getLatitude());
         response.setLongitude(session.getLongitude());
         response.setMaxRadiusMeters(session.getMaxRadiusMeters());
         response.setGeofencingEnabled(session.isGeofencingEnabled());
-        response.setCanReopen(session.canReopen());
+        Instant now = courseLessonService.nowInstant();
+        response.setCanReopen(courseLessonService.canSessionReopenWithinLesson(session, now));
         response.setReopenedAt(session.getReopenedAt());
+        response.setHasReopened(session.getReopenedAt() != null);
+        if (session.getLesson() != null) {
+            com.example.attendance.entity.CourseLesson l = session.getLesson();
+            response.setLessonId(l.getId());
+            response.setLessonOrder(l.getLessonOrder());
+            response.setLessonDate(l.getLessonDate() != null ? l.getLessonDate().toString() : null);
+            response.setStartPeriod(l.getStartPeriod());
+            response.setEndPeriod(l.getEndPeriod());
+            com.example.attendance.entity.StudyPeriod sp = courseLessonService.getStudyPeriod(l.getStartPeriod());
+            com.example.attendance.entity.StudyPeriod ep = courseLessonService.getStudyPeriod(l.getEndPeriod());
+            if (sp != null) response.setLessonStartTime(sp.getStartTime().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")));
+            if (ep != null) response.setLessonEndTime(ep.getEndTime().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")));
+        }
         return response;
     }
 }

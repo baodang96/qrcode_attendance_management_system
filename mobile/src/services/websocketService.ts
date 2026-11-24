@@ -28,6 +28,8 @@ class WebSocketService {
 
     this.client = new Client({
       brokerURL: WS_BASE_URL,
+      forceBinaryWSFrames: true,
+      appendMissingNULLonIncoming: true,
       connectHeaders: {
         Authorization: `Bearer ${token}`,
         token: token,

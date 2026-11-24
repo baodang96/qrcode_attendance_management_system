@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { View, Text, FlatList, TouchableOpacity, RefreshControl, Dimensions, Switch, TextInput, ScrollView, Modal as RNModal } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter, useFocusEffect } from 'expo-router';
+import { useRouter, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import * as Location from 'expo-location';
 import QRCode from 'react-native-qrcode-svg';
 import Toast from 'react-native-toast-message';
@@ -12,20 +12,26 @@ import { useClassGroupsQuery } from '@/hooks/queries/useClassGroupsQuery';
 import { useCreateSessionMutation } from '@/hooks/mutations/useCreateSessionMutation';
 import { useCloseSessionMutation } from '@/hooks/mutations/useCloseSessionMutation';
 import { generatePinFromToken, apiService } from '@/services/api';
+import api from '@/services/api';
 import { SessionResponse, SemesterDto } from '@/types';
 
 const QR_SIZE = Math.min(260, Dimensions.get('window').width - 120);
 
 export default function LecturerSessionsScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ autoOpenSessionId?: string; autoReopenSessionId?: string }>();
+  const [handledParamId, setHandledParamId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'CLOSED'>('ALL');
   const [selectedSemester, setSelectedSemester] = useState<string>('ALL');
+  const [selectedFilterClassId, setSelectedFilterClassId] = useState<string>('ALL');
   const [qrModalSession, setQrModalSession] = useState<SessionResponse | null>(null);
   const [showPinCode, setShowPinCode] = useState<boolean>(false);
   const [createModalVisible, setCreateModalVisible] = useState(false);
   const [selectedClassId, setSelectedClassId] = useState<string>('');
   const [selectedDuration, setSelectedDuration] = useState<number>(10);
   const [secondsLeft, setSecondsLeft] = useState<number>(0);
+  const [lessonStatus, setLessonStatus] = useState<any>(null);
+  const [loadingLessonStatus, setLoadingLessonStatus] = useState<boolean>(false);
 
   // Semester & Class Picker states for Create Modal
   const [semestersList, setSemestersList] = useState<SemesterDto[]>([]);
@@ -57,6 +63,23 @@ export default function LecturerSessionsScreen() {
     }, [refetch])
   );
 
+  useEffect(() => {
+    if (!sessions || sessions.length === 0) return;
+    if (params.autoOpenSessionId && handledParamId !== `open:${params.autoOpenSessionId}`) {
+      const target = sessions.find((s) => String(s.id) === String(params.autoOpenSessionId));
+      if (target) {
+        setQrModalSession(target);
+        setHandledParamId(`open:${params.autoOpenSessionId}`);
+      }
+    } else if (params.autoReopenSessionId && handledParamId !== `reopen:${params.autoReopenSessionId}`) {
+      const target = sessions.find((s) => String(s.id) === String(params.autoReopenSessionId));
+      if (target) {
+        handleOpenReopenModal(target);
+        setHandledParamId(`reopen:${params.autoReopenSessionId}`);
+      }
+    }
+  }, [sessions, params.autoOpenSessionId, params.autoReopenSessionId, handledParamId]);
+
   // Load semesters from API
   useEffect(() => {
     apiService
@@ -66,6 +89,7 @@ export default function LecturerSessionsScreen() {
         const current = data.find((s) => s.isCurrent);
         if (current) {
           setCreateSemester(current.name);
+          setSelectedSemester(current.name);
         }
       })
       .catch((err) => {
@@ -85,7 +109,8 @@ export default function LecturerSessionsScreen() {
 
   // Danh sách các học kỳ đã/đang diễn ra (loại bỏ chưa diễn ra, xếp mới nhất -> cũ nhất)
   const availableSemesters = useMemo(() => {
-    const todayStr = new Date().toISOString().split('T')[0];
+    const nowLocal = new Date();
+    const todayStr = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
     const list: string[] = [];
     semestersList.forEach((s) => {
       if (s.isCurrent || !s.startDate || s.startDate <= todayStr) {
@@ -182,6 +207,29 @@ export default function LecturerSessionsScreen() {
     }
   }, [createModalVisible, enableGeofencing]);
 
+  useEffect(() => {
+    if (!createModalVisible || !selectedClassId) {
+      setLessonStatus(null);
+      return;
+    }
+    let cancelled = false;
+    setLoadingLessonStatus(true);
+    api
+      .get(`/courses/${selectedClassId}/current-lesson`)
+      .then((res) => {
+        if (!cancelled) setLessonStatus(res.data);
+      })
+      .catch(() => {
+        if (!cancelled) setLessonStatus(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingLessonStatus(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [createModalVisible, selectedClassId]);
+
   // Real-time polling attendance count every 3s while QR modal is active or reopened
   useEffect(() => {
     if (!qrModalSession || (qrModalSession.status !== 'ACTIVE' && qrModalSession.status !== 'REOPENED')) return;
@@ -232,16 +280,28 @@ export default function LecturerSessionsScreen() {
       });
       setCreateModalVisible(false);
       setQrModalSession(newSession);
-    } catch {}
+    } catch (error: any) {
+      Toast.show({
+        type: 'error',
+        text1: 'Không thể tạo phiên điểm danh',
+        text2: error?.response?.data?.message || 'Vui lòng kiểm tra khung giờ buổi học và thử lại.',
+      });
+    }
   };
 
   const handleCloseSession = async (sessionId: string) => {
     try {
-      await closeMutation.mutateAsync(sessionId);
+      const updated = await closeMutation.mutateAsync(sessionId);
       if (qrModalSession && qrModalSession.id === sessionId) {
-        setQrModalSession((prev) => (prev ? { ...prev, status: 'CLOSED' } : null));
+        setQrModalSession((prev) => (prev ? { ...prev, status: (updated as any)?.status || 'CLOSED' } : null));
       }
-    } catch {}
+    } catch (error: any) {
+      Toast.show({
+        type: 'error',
+        text1: 'Không thể đóng phiên',
+        text2: error?.response?.data?.message || 'Đã xảy ra lỗi khi đóng phiên điểm danh.',
+      });
+    }
   };
 
   const handleOpenReopenModal = (item: SessionResponse) => {
@@ -290,11 +350,24 @@ export default function LecturerSessionsScreen() {
     }
   };
 
+  const filterableClasses = useMemo(() => {
+    return (classGroups || []).filter((cg) => {
+      if (selectedSemester === 'ALL') return true;
+      const sem = cg.semester || (cg as any).semesterName;
+      return sem === selectedSemester;
+    });
+  }, [classGroups, selectedSemester]);
+
   const filteredSessions = (sessions || []).filter((s) => {
     if (selectedSemester !== 'ALL') {
       const group = (classGroups || []).find((g) => g.id === s.classGroupId);
       const sem = group?.semester || (group as any)?.semesterName;
-      if (sem && sem !== selectedSemester) {
+      if (sem !== selectedSemester) {
+        return false;
+      }
+    }
+    if (selectedFilterClassId !== 'ALL') {
+      if (String(s.classGroupId) !== String(selectedFilterClassId)) {
         return false;
       }
     }
@@ -342,7 +415,10 @@ export default function LecturerSessionsScreen() {
         <View className="px-5 mb-2">
           <ScrollView horizontal showsHorizontalScrollIndicator={false} className="py-0.5">
             <TouchableOpacity
-              onPress={() => setSelectedSemester('ALL')}
+              onPress={() => {
+                setSelectedSemester('ALL');
+                setSelectedFilterClassId('ALL');
+              }}
               className={`px-3 py-1 rounded-full mr-1.5 border ${
                 selectedSemester === 'ALL'
                   ? 'bg-iuh-600 border-iuh-600'
@@ -365,7 +441,10 @@ export default function LecturerSessionsScreen() {
               return (
                 <TouchableOpacity
                   key={sem}
-                  onPress={() => setSelectedSemester(sem)}
+                  onPress={() => {
+                    setSelectedSemester(sem);
+                    setSelectedFilterClassId('ALL');
+                  }}
                   className={`px-3 py-1 rounded-full mr-1.5 border flex-row items-center ${
                     isSelected
                       ? 'bg-iuh-600 border-iuh-600'
@@ -394,6 +473,53 @@ export default function LecturerSessionsScreen() {
                       </Text>
                     </View>
                   )}
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        </View>
+      )}
+
+      {/* Class Filter Bar */}
+      {filterableClasses.length > 0 && (
+        <View className="px-5 mb-2">
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} className="py-0.5">
+            <TouchableOpacity
+              onPress={() => setSelectedFilterClassId('ALL')}
+              className={`px-3 py-1 rounded-full mr-1.5 border ${
+                selectedFilterClassId === 'ALL'
+                  ? 'bg-[#022448] border-[#022448]'
+                  : 'bg-white border-gray-200'
+              }`}
+            >
+              <Text
+                className={`text-[11px] font-bold ${
+                  selectedFilterClassId === 'ALL' ? 'text-white' : 'text-figma-subtext'
+                }`}
+              >
+                Tất cả lớp ({filterableClasses.length})
+              </Text>
+            </TouchableOpacity>
+
+            {filterableClasses.map((cg) => {
+              const isSelected = selectedFilterClassId === cg.id;
+              return (
+                <TouchableOpacity
+                  key={cg.id}
+                  onPress={() => setSelectedFilterClassId(cg.id)}
+                  className={`px-3 py-1 rounded-full mr-1.5 border ${
+                    isSelected
+                      ? 'bg-[#022448] border-[#022448]'
+                      : 'bg-white border-gray-200'
+                  }`}
+                >
+                  <Text
+                    className={`text-[11px] font-bold ${
+                      isSelected ? 'text-white' : 'text-figma-subtext'
+                    }`}
+                  >
+                    {cg.name} ({cg.courseCode})
+                  </Text>
                 </TouchableOpacity>
               );
             })}
@@ -474,6 +600,9 @@ export default function LecturerSessionsScreen() {
                     </Text>
                     <Text className="text-xs text-figma-subtext mt-0.5">
                       {item.courseName} • Mã HP: {item.courseCode}
+                      {item.lessonOrder != null
+                        ? ` • Buổi ${item.lessonOrder}${item.startPeriod != null && item.endPeriod != null ? ` (Tiết ${item.startPeriod}-${item.endPeriod})` : ''}`
+                        : ''}
                     </Text>
                   </View>
                   <View className="flex-row items-center">
@@ -718,9 +847,9 @@ export default function LecturerSessionsScreen() {
                 Lưu ý khi mở lại phiên:
               </Text>
               <Text className="text-[11px] text-amber-700 leading-4">
-                • Phiên chỉ được phép mở lại trong vòng 1 giờ kể từ khi hết hạn.{'\n'}
-                • Sinh viên quét mã QR mở lại sẽ được ghi nhận là ĐI TRỄ và bị trừ điểm chuyên cần theo cấu hình môn học.{'\n'}
-                • Khi hết hạn mở lại, phiên sẽ tự động chuyển sang ĐÃ ĐÓNG (CLOSED).
+                • Chỉ được phép gia hạn 1 lần duy nhất trong thời gian của buổi học và tối đa 1 giờ sau khi mã ban đầu được tạo.{'\n'}
+                • Sinh viên quét mã QR gia hạn sẽ được ghi nhận là ĐI TRỄ và bị trừ điểm chuyên cần theo cấu hình môn học.{'\n'}
+                • Khi hết hạn gia hạn, phiên sẽ tự động chuyển sang ĐÃ ĐÓNG (CLOSED).
               </Text>
             </View>
 
@@ -800,9 +929,9 @@ export default function LecturerSessionsScreen() {
                       {gettingLocation
                         ? 'Đang lấy vị trí thiết bị...'
                         : gpsCoords
-                        ? `📍 Tọa độ: ${gpsCoords.lat.toFixed(4)}, ${gpsCoords.lng.toFixed(4)}`
+                        ? `Tọa độ: ${gpsCoords.lat.toFixed(4)}, ${gpsCoords.lng.toFixed(4)}`
                         : reopenModalSession.latitude && reopenModalSession.longitude
-                        ? `📍 Tọa độ cũ: ${reopenModalSession.latitude.toFixed(4)}, ${reopenModalSession.longitude.toFixed(4)}`
+                        ? `Tọa độ cũ: ${reopenModalSession.latitude.toFixed(4)}, ${reopenModalSession.longitude.toFixed(4)}`
                         : 'Chưa có tọa độ GPS'}
                     </Text>
                     <TouchableOpacity onPress={fetchLocation} disabled={gettingLocation}>
@@ -1068,7 +1197,7 @@ export default function LecturerSessionsScreen() {
                   {gettingLocation
                     ? 'Đang lấy vị trí thiết bị...'
                     : gpsCoords
-                    ? `📍 Tọa độ: ${gpsCoords.lat.toFixed(6)}, ${gpsCoords.lng.toFixed(6)}`
+                    ? `Tọa độ: ${gpsCoords.lat.toFixed(6)}, ${gpsCoords.lng.toFixed(6)}`
                     : 'Chưa có tọa độ GPS'}
                 </Text>
                 <TouchableOpacity onPress={fetchLocation} disabled={gettingLocation}>
@@ -1084,7 +1213,7 @@ export default function LecturerSessionsScreen() {
         {/* 5. Cấu hình bảo mật tự động banner (như trên web) */}
         <View className="p-3 bg-blue-50/60 border border-blue-200 rounded-xl mb-4">
           <Text className="text-[11px] font-bold text-figma-navy mb-1">
-            🔒 Cấu hình bảo mật tự động:
+            Cấu hình bảo mật tự động:
           </Text>
           <Text className="text-[10px] text-iuh-800 leading-3.5">
             • Mã QR tự xoay vòng token mỗi 15 giây{'\n'}
@@ -1093,12 +1222,49 @@ export default function LecturerSessionsScreen() {
           </Text>
         </View>
 
+        {/* Trạng thái buổi học hiện tại */}
+        {Boolean(selectedClassId) && (
+          <View
+            className={`p-3 rounded-xl border mb-3 ${
+              lessonStatus?.canCreateQr
+                ? 'bg-emerald-50 border-emerald-300'
+                : lessonStatus?.hasSession
+                ? 'bg-amber-50 border-amber-300'
+                : 'bg-rose-50 border-rose-300'
+            }`}
+          >
+            <Text className="text-xs font-bold text-figma-navy mb-0.5">
+              {loadingLessonStatus
+                ? 'Đang kiểm tra khung giờ buổi học...'
+                : lessonStatus?.canCreateQr
+                ? `🟢 Đang trong giờ Buổi ${lessonStatus.currentLesson?.lessonOrder} (Tiết ${lessonStatus.currentLesson?.startPeriod}-${lessonStatus.currentLesson?.endPeriod})`
+                : lessonStatus?.hasSession
+                ? '🟡 Buổi học này đã tạo mã QR (1 mã/buổi)'
+                : '🔴 Ngoài thời gian học của lớp'}
+            </Text>
+            {Boolean(lessonStatus?.message) && (
+              <Text className="text-[11px] text-figma-subtext">{lessonStatus.message}</Text>
+            )}
+          </View>
+        )}
+
         <Button
-          title={eligibleClassesForCreate.length === 0 ? 'Không thể tạo phiên' : 'Bắt đầu phiên điểm danh'}
+          title={
+            eligibleClassesForCreate.length === 0
+              ? 'Không thể tạo phiên'
+              : lessonStatus && !lessonStatus.canCreateQr
+              ? 'Ngoài giờ học / Đã tạo mã'
+              : 'Bắt đầu phiên điểm danh'
+          }
           variant="primary"
           size="lg"
           fullWidth
-          disabled={!selectedClassId || eligibleClassesForCreate.length === 0}
+          disabled={
+            !selectedClassId ||
+            eligibleClassesForCreate.length === 0 ||
+            loadingLessonStatus ||
+            (lessonStatus != null && !lessonStatus.canCreateQr)
+          }
           loading={createMutation.isPending}
           onPress={handleCreateSession}
         />

@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { apiService } from '@/services/api';
-import { SessionResponse, ClassGroupDto } from '@/types';
+import { SessionResponse, ClassGroupDto, CourseLessonDto } from '@/types';
 
 export interface LecturerDashboardData {
   classGroups: ClassGroupDto[];
   sessions: SessionResponse[];
   activeSessions: SessionResponse[];
+  scheduleLessons: CourseLessonDto[];
   totalStudents: number;
   totalClasses: number;
   recentSessions: SessionResponse[];

@@ -280,14 +280,14 @@ export default function StudentProfileScreen() {
           <View className="flex-row items-center justify-between py-2.5 border-b border-gray-100">
             <Text className="text-xs text-figma-muted">Lớp danh nghĩa</Text>
             <Text className="text-xs font-semibold text-figma-navy">
-              {user?.classGroupName ? `🏫 ${user.classGroupName}` : 'Chưa cập nhật'}
+              {user?.classGroupName ? ` ${user.classGroupName}` : 'Chưa cập nhật'}
             </Text>
           </View>
 
           <View className="flex-row items-center justify-between py-2.5 border-b border-gray-100">
             <Text className="text-xs text-figma-muted">Khoa / Viện</Text>
             <Text className="text-xs font-semibold text-figma-navy">
-              {user?.departmentName ? `🏛️ ${user.departmentName}` : 'Chưa cập nhật'}
+              {user?.departmentName ? ` ${user.departmentName}` : 'Chưa cập nhật'}
             </Text>
           </View>
 
@@ -451,7 +451,7 @@ export default function StudentProfileScreen() {
             <Text className="text-sm font-medium text-figma-navy mb-1.5">Lớp danh nghĩa</Text>
             <View className="p-3 bg-gray-100 rounded-xl border border-gray-200">
               <Text className="text-xs font-semibold text-figma-navy">
-                {user?.classGroupName ? `🏫 ${user.classGroupName}` : 'Chưa phân lớp danh nghĩa'}
+                {user?.classGroupName ? ` ${user.classGroupName}` : 'Chưa phân lớp danh nghĩa'}
               </Text>
               <Text className="text-[10px] text-figma-muted mt-0.5">
                 * Lớp danh nghĩa do Quản trị viên phân bổ, sinh viên không được tự ý thay đổi.

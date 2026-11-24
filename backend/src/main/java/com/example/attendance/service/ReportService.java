@@ -37,12 +37,17 @@ public class ReportService {
         Course course = courseRepository.findById(cid)
                 .orElseThrow(() -> new ResourceNotFoundException("Course not found: " + classGroupId));
 
-        // Báo cáo & thống kê: Chỉ tính và hiển thị các phiên điểm danh đã đóng (CLOSED) theo thứ tự thời gian tăng dần (Buổi 1 -> Buổi n)
+        // Báo cáo & thống kê: Chỉ tính và hiển thị các phiên điểm danh đã đóng (CLOSED), ưu tiên sắp xếp theo lessonOrder ASC (fallback startedAt ASC)
         List<ClassSession> sessions = sessionRepository.findByCourseIdOrderByStartedAtAsc(cid)
                 .stream()
                 .filter(session -> session.getStatus() == SessionStatus.CLOSED)
+                .sorted(java.util.Comparator
+                        .comparing((ClassSession s) -> s.getLesson() != null && s.getLesson().getLessonOrder() != null
+                                ? s.getLesson().getLessonOrder() : Integer.MAX_VALUE)
+                        .thenComparing(ClassSession::getStartedAt, java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())))
                 .collect(Collectors.toList());
-        long enrolledCount = enrollmentRepository.findByCourseId(cid).size();
+        var enrollments = enrollmentRepository.findByCourseId(cid);
+        long enrolledCount = enrollments.size();
 
         List<ReportResponse.SessionSummary> sessionSummaries = sessions.stream()
                 .map(session -> {
@@ -51,6 +56,10 @@ public class ReportService {
 
                     ReportResponse.SessionSummary summary = new ReportResponse.SessionSummary();
                     summary.setSessionId(session.getId() != null ? session.getId().toString() : null);
+                    if (session.getLesson() != null) {
+                        summary.setLessonOrder(session.getLesson().getLessonOrder());
+                        summary.setLessonDate(session.getLesson().getLessonDate() != null ? session.getLesson().getLessonDate().toString() : null);
+                    }
                     summary.setStartedAt(session.getStartedAt().toString());
                     summary.setAttendedCount(attended);
                     summary.setEnrolledCount(enrolledCount);
@@ -64,7 +73,6 @@ public class ReportService {
                 .average()
                 .orElse(0);
 
-        var enrollments = enrollmentRepository.findByCourseId(cid);
         long warningCount = 0;
         int courseTotalSessions = (course.getTotalSessions() != null && course.getTotalSessions() > 0)
                 ? course.getTotalSessions()
@@ -81,10 +89,10 @@ public class ReportService {
                 }
                 long studentAttended = attendanceRecordRepository.countVerifiedByStudentIdAndClassGroupId(e.getStudent().getId(), cid);
                 long missedSessions = Math.max(0, totalConductedSessions - studentAttended);
-                // Tỉ lệ an toàn = (Tổng số tiết môn - số buổi vắng) / Tổng số tiết môn * 100%
+                // Tỉ lệ an toàn = (Tổng số buổi môn - số buổi vắng) / Tổng số buổi môn * 100%
                 double safetyRate = Math.max(0.0, Math.round(((courseTotalSessions - missedSessions) * 100.0) / courseTotalSessions));
-                // Nguy cơ cấm thi khi tỉ lệ an toàn dưới 85% (< 85)
-                return safetyRate < 85.0;
+                // Đồng bộ ngưỡng cảnh báo cấm thi < 80% với Frontend
+                return safetyRate < 80.0;
             }).count();
         }
 

@@ -164,60 +164,62 @@ export default function Navbar() {
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-white border-b border-iuh-100 shadow-sm">
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16 gap-3">
+    <header className="sticky top-0 z-40 w-full bg-white border-b border-iuh-100 shadow-sm">
+      <div className="max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-6">
+        <div className="flex items-center justify-between h-16 gap-2 lg:gap-3 min-w-0">
           {/* Logo & Brand */}
-          <div className="flex items-center gap-3 lg:gap-5 shrink-0">
-            <Link to="/" className="flex items-center gap-2.5 group">
-              <div className="w-10 h-10 rounded-xl bg-[#0055c9] flex items-center justify-center shadow-md shadow-iuh-500/25 group-hover:scale-105 transition-transform shrink-0">
-                <svg className="w-6 h-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <Link to="/" className="flex items-center gap-2 group">
+              <div className="w-9 h-9 rounded-xl bg-[#0055c9] flex items-center justify-center shadow-md shadow-iuh-500/25 group-hover:scale-105 transition-transform shrink-0">
+                <svg className="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
                     d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
                 </svg>
               </div>
               <div className="flex flex-col">
-                <span className="text-sm sm:text-base font-black font-display tracking-tight text-[#022448] flex items-center gap-1.5 whitespace-nowrap">
-                  IUH <span className="text-[#0055c9] font-semibold text-xs bg-[#e5eeff] px-1.5 py-0.5 rounded border border-[#adc8f5]">Smart Campus</span>
+                <span className="text-sm font-black font-display tracking-tight text-[#022448] flex items-center gap-1.5 whitespace-nowrap">
+                  IUH <span className="text-[#0055c9] font-semibold text-[11px] bg-[#e5eeff] px-1.5 py-0.5 rounded border border-[#adc8f5]">Smart Campus</span>
                 </span>
-                <span className="text-[10px] text-slate-500 font-semibold uppercase tracking-wider hidden sm:block whitespace-nowrap">
+                <span className="text-[10px] text-slate-500 font-semibold uppercase tracking-wider hidden 2xl:block whitespace-nowrap">
                   Hệ thống Quản lý Điểm danh QR
                 </span>
               </div>
             </Link>
 
-            {/* Semester Tag */}
-            <div className="hidden xl:flex items-center gap-2 px-3 py-1 rounded-lg bg-[#e5eeff] border border-[#adc8f5] text-xs font-semibold text-[#0055c9] shrink-0">
+            {/* Semester Tag (chỉ hiển thị ở màn hình rất rộng >= 1536px để tránh tràn header) */}
+            <div className="hidden 2xl:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#e5eeff] border border-[#adc8f5] text-[11px] font-semibold text-[#0055c9] shrink-0">
               <span className="w-2 h-2 rounded-full bg-[#10b981] animate-pulse" />
-              <span>HK2 (2025 - 2026)</span>
+              <span>HK1 (2026 - 2027)</span>
             </div>
           </div>
 
-          {/* Nav Links (Desktop & Tablet) */}
-          <div className="hidden md:flex items-center gap-1 bg-[#eff4ff] p-1 rounded-xl border border-iuh-200 shrink-0">
-            {navItems.map((item) => (
-              <Link
-                key={item.path}
-                to={item.path}
-                className={`px-2.5 xl:px-3.5 py-1.5 rounded-lg text-xs xl:text-sm font-extrabold transition-all duration-200 flex items-center gap-1.5 whitespace-nowrap ${
-                  isActive(item.path)
-                    ? 'bg-[#0055c9] text-white shadow-sm'
-                    : 'text-[#43474e] hover:text-[#0055c9] hover:bg-white'
-                }`}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-                {item.path === '/messages' && unreadMessages > 0 && (
-                  <span className="bg-red-500 text-white text-[10px] font-black rounded-full min-w-[18px] h-[18px] px-1 flex items-center justify-center shadow-sm -ml-0.5">
-                    {unreadMessages > 99 ? '99+' : unreadMessages}
-                  </span>
-                )}
-              </Link>
-            ))}
-          </div>
+          {/* Nav Links (Desktop >= 1024px) */}
+          <nav className="hidden lg:flex items-center justify-center min-w-0 flex-1">
+            <div className="flex items-center gap-0.5 xl:gap-1 bg-[#eff4ff] p-1 rounded-xl border border-iuh-200 max-w-full overflow-x-auto">
+              {navItems.map((item) => (
+                <Link
+                  key={item.path}
+                  to={item.path}
+                  className={`px-2 xl:px-2.5 2xl:px-3 py-1.5 rounded-lg text-xs 2xl:text-[13px] font-extrabold transition-all duration-200 flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                    isActive(item.path)
+                      ? 'bg-[#0055c9] text-white shadow-sm'
+                      : 'text-[#43474e] hover:text-[#0055c9] hover:bg-white'
+                  }`}
+                >
+                  {item.icon}
+                  <span>{item.label}</span>
+                  {item.path === '/messages' && unreadMessages > 0 && (
+                    <span className="bg-red-500 text-white text-[10px] font-black rounded-full min-w-[18px] h-[18px] px-1 flex items-center justify-center shadow-sm -ml-0.5">
+                      {unreadMessages > 99 ? '99+' : unreadMessages}
+                    </span>
+                  )}
+                </Link>
+              ))}
+            </div>
+          </nav>
 
           {/* Right Action Area: Bell Notifications + User Menu */}
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             {/* Notification Bell Dropdown Trigger (Ảnh 1) */}
             <div className="relative" ref={notifRef}>
               <button
@@ -341,15 +343,15 @@ export default function Navbar() {
               >
                 {/* Avatar Button */}
                 <div
-                  className="w-10 h-10 rounded-full bg-[#022448] group-hover:bg-[#0055c9] text-white flex items-center justify-center text-xs font-black shadow-md transition-all ring-2 ring-[#e5eeff] shrink-0"
+                  className="w-9 h-9 rounded-full bg-[#022448] group-hover:bg-[#0055c9] text-white flex items-center justify-center text-xs font-black shadow-md transition-all ring-2 ring-[#e5eeff] shrink-0"
                   title="Tài khoản cá nhân"
                 >
                   {getInitials(user?.name)}
                 </div>
 
                 {/* Name & Role */}
-                <div className="hidden sm:flex flex-col items-start shrink-0">
-                  <span className="text-xs xl:text-sm font-bold text-[#022448] group-hover:text-[#0055c9] transition-colors whitespace-nowrap">
+                <div className="hidden xl:flex flex-col items-start shrink-0 max-w-[130px]">
+                  <span className="text-xs font-bold text-[#022448] group-hover:text-[#0055c9] transition-colors truncate w-full">
                     {user?.name}
                   </span>
                   <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded border whitespace-nowrap ${roleInfo.bg}`}>
@@ -488,8 +490,8 @@ export default function Navbar() {
         </div>
       </div>
 
-        {/* Mobile Nav */}
-        <div className="md:hidden flex gap-1 pb-3 overflow-x-auto">
+        {/* Mobile & Tablet Nav (< 1024px) */}
+        <div className="lg:hidden flex gap-1.5 pb-2.5 overflow-x-auto">
           {navItems.map((item) => (
             <Link
               key={item.path}

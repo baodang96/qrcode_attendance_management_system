@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { classService, ClassGroupDto, StudentDto, SemesterDto } from '../services/classService';
 import { NotificationModal } from '../components/NotificationModal';
+import CourseLessonsPanel from '../components/CourseLessonsPanel';
 import api from '../services/api';
 
 export default function ClassManagementPage() {
@@ -15,6 +16,7 @@ export default function ClassManagementPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [semesterFilter, setSemesterFilter] = useState('ALL');
   const [selectedClass, setSelectedClass] = useState<ClassGroupDto | null>(null);
+  const [activeDetailTab, setActiveDetailTab] = useState<'STUDENTS' | 'LESSONS'>('STUDENTS');
 
   // Broadcast Announcement State
   const [showBroadcastModal, setShowBroadcastModal] = useState(false);
@@ -369,18 +371,41 @@ export default function ClassManagementPage() {
     return list;
   }, [semestersList, classGroups]);
 
-  // Search & Semester Filtering for Class Groups
-  const filteredClasses = classGroups.filter((cg) => {
-    const matchesSearch =
-      cg.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (cg.courseCode && cg.courseCode.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (cg.courseName && cg.courseName.toLowerCase().includes(searchQuery.toLowerCase()));
+  // Search, Semester Filtering & Sort (newest -> oldest when viewing all semesters)
+  const filteredClasses = useMemo(() => {
+    const semStartMap = new Map<string, string>();
+    allSemesters.forEach((s) => {
+      if (s.name) semStartMap.set(s.name, s.startDate || '');
+    });
 
-    const matchesSemester =
-      semesterFilter === 'ALL' || (cg.semester || 'HK2 (2025-2026)') === semesterFilter;
+    return classGroups
+      .filter((cg) => {
+        const matchesSearch =
+          cg.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          (cg.courseCode && cg.courseCode.toLowerCase().includes(searchQuery.toLowerCase())) ||
+          (cg.courseName && cg.courseName.toLowerCase().includes(searchQuery.toLowerCase()));
 
-    return matchesSearch && matchesSemester;
-  });
+        const matchesSemester =
+          semesterFilter === 'ALL' || (cg.semester || 'HK2 (2025-2026)') === semesterFilter;
+
+        return matchesSearch && matchesSemester;
+      })
+      .sort((a, b) => {
+        const startA = semStartMap.get(a.semester || '') || '';
+        const startB = semStartMap.get(b.semester || '') || '';
+        if (startA !== startB) {
+          return startB.localeCompare(startA);
+        }
+        const semCmp = (b.semester || '').localeCompare(a.semester || '');
+        if (semCmp !== 0) return semCmp;
+        const idA = Number(a.id);
+        const idB = Number(b.id);
+        if (!Number.isNaN(idA) && !Number.isNaN(idB)) {
+          return idB - idA;
+        }
+        return String(b.id).localeCompare(String(a.id));
+      });
+  }, [classGroups, allSemesters, searchQuery, semesterFilter]);
 
   // Multi-Criteria Filtering for Enrolled Students (Search + Gender + Safety Rate + Exam Ban Status)
   const filteredStudents = students.filter((st) => {
@@ -662,7 +687,42 @@ export default function ClassManagementPage() {
             </div>
           )}
 
-          {/* Table Controls: Search Students & Multi-Filters */}
+          {/* Tab Switcher: Danh Sách Sinh Viên vs Lịch Buổi Học */}
+          <div className="flex items-center gap-2 border-b border-iuh-200 pb-2">
+            <button
+              type="button"
+              onClick={() => setActiveDetailTab('STUDENTS')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                activeDetailTab === 'STUDENTS'
+                  ? 'bg-[#0055c9] text-white shadow-md'
+                  : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+              }`}
+            >
+              👥 Danh Sách Sinh Viên ({students.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveDetailTab('LESSONS')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                activeDetailTab === 'LESSONS'
+                  ? 'bg-[#0055c9] text-white shadow-md'
+                  : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+              }`}
+            >
+              📅 Lịch Buổi Học ({selectedClass.totalSessions || 15} buổi · {selectedClass.totalPeriods || (selectedClass.totalSessions || 15) * 3} tiết)
+            </button>
+          </div>
+
+          {activeDetailTab === 'LESSONS' ? (
+            <CourseLessonsPanel
+              courseId={selectedClass.id}
+              courseName={selectedClass.name}
+              totalSessions={selectedClass.totalSessions}
+              totalPeriods={selectedClass.totalPeriods}
+              isAdmin={isAdmin}
+            />
+          ) : (
+          /* Table Controls: Search Students & Multi-Filters */
           <div className="glass-card overflow-hidden">
             <div className="px-6 py-4 bg-[#f8fafc] border-b border-iuh-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               {/* Search + 3 Dropdown Filters */}
@@ -824,7 +884,7 @@ export default function ClassManagementPage() {
                                 className="px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-400 font-bold text-xs flex items-center gap-1 select-none"
                                 title="Học kỳ đã kết thúc, giảng viên không thể thay đổi trạng thái"
                               >
-                                🔒 Đã kết thúc
+                                Đã kết thúc
                               </span>
                             ) : (
                               <button
@@ -861,6 +921,7 @@ export default function ClassManagementPage() {
               )}
             </div>
           </div>
+          )}
         </div>
       )}
 

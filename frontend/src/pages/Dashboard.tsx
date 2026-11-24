@@ -3,16 +3,92 @@ import { useNavigate, Link } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { sessionService, SessionResponse } from '../services/sessionService';
-import { attendanceService, AttendanceResponse } from '../services/attendanceService';
-import { classService, ClassGroupDto, StudentDto, SemesterDto, CourseDto, DepartmentDto, SubjectDto } from '../services/classService';
-import { scoreService, ScoreConfig, StudentScoreSummary, ClassScoreStatistics } from '../services/scoreService';
+import { classService, ClassGroupDto, StudentDto, SemesterDto, CourseLessonDto } from '../services/classService';
+import { scoreService, ScoreConfig, ClassScoreStatistics } from '../services/scoreService';
 import { downloadStudentTemplate, parseStudentCSV } from '../utils/fileUtils';
+import CourseLessonsPanel from '../components/CourseLessonsPanel';
+import CreateCourseModal from '../components/CreateCourseModal';
+import WeeklyTimetableGrid from '../components/WeeklyTimetableGrid';
+import LecturerLessonActionModal from '../components/LecturerLessonActionModal';
+import { getLocalTodayISO } from '../utils/scheduleUtils';
 
 export default function Dashboard() {
   const { user } = useAuth();
 
   if (user?.role === 'STUDENT') return <StudentDashboard />;
+  if (user?.role === 'LECTURER') return <LecturerDashboard />;
   return <AdminDashboard />;
+}
+
+function LecturerDashboard() {
+  const navigate = useNavigate();
+  const [scheduleLessons, setScheduleLessons] = useState<CourseLessonDto[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedScheduleLesson, setSelectedScheduleLesson] = useState<CourseLessonDto | null>(null);
+
+  const loadSchedule = async (isBackground = false) => {
+    if (!isBackground) setLoading(true);
+    try {
+      const data = await classService.getMySchedule();
+      setScheduleLessons(data || []);
+    } catch (err) {
+      console.error('Lỗi khi tải lịch giảng dạy:', err);
+      if (!isBackground) setScheduleLessons([]);
+    } finally {
+      if (!isBackground) setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadSchedule();
+    const interval = setInterval(() => loadSchedule(true), 30000);
+    return () => clearInterval(interval);
+  }, []);
+
+  return (
+    <div className="page-container animate-fade-in space-y-6">
+      {/* Header Banner */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-2xl shadow-sm border border-iuh-200">
+        <div>
+          <div className="flex items-center gap-2 text-xs font-extrabold text-[#0055c9] uppercase tracking-widest mb-1">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#10b981] animate-pulse" />
+            CỔNG HỌC VỤ IUH · BÀN LÀM VIỆC GIẢNG VIÊN
+          </div>
+          <h1 className="page-title text-2xl font-black text-[#022448]">Tổng Quan Lịch Giảng Dạy</h1>
+          <p className="text-[#43474e] text-sm mt-1 font-medium">
+            Theo dõi toàn bộ lịch giảng dạy các lớp học phần trong tuần. Nhấp vào buổi học để tạo phiên điểm danh QR.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            onClick={() => navigate('/sessions')}
+            className="btn-primary text-xs py-2.5 px-4 flex items-center gap-2 shadow-md"
+          >
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+            </svg>
+            Tạo Phiên Điểm Danh QR
+          </button>
+        </div>
+      </div>
+
+      {/* Weekly Teaching Schedule across all courses of the Lecturer */}
+      <WeeklyTimetableGrid
+        role="LECTURER"
+        lessons={scheduleLessons}
+        loading={loading}
+        onLessonClick={(lesson) => setSelectedScheduleLesson(lesson)}
+      />
+
+      {/* Modal hỏi tạo phiên QR / xem chi tiết khi ấn vào buổi dạy */}
+      <LecturerLessonActionModal
+        lesson={selectedScheduleLesson}
+        onClose={() => setSelectedScheduleLesson(null)}
+        onSessionCreated={() => loadSchedule(true)}
+      />
+    </div>
+  );
 }
 
 function AdminDashboard() {
@@ -40,33 +116,26 @@ function AdminDashboard() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
 
-  // Admin Create Class Group Modal States
+  // Admin Create Class Group Modal State
   const [showCreateClassModal, setShowCreateClassModal] = useState(false);
-  const [departmentsList, setDepartmentsList] = useState<DepartmentDto[]>([]);
-  const [selectedDepartmentId, setSelectedDepartmentId] = useState<string>('');
-  const [newDepartmentCode, setNewDepartmentCode] = useState<string>('');
-  const [newDepartmentName, setNewDepartmentName] = useState<string>('');
-
-  const [subjectsList, setSubjectsList] = useState<SubjectDto[]>([]);
-  const [selectedSubjectId, setSelectedSubjectId] = useState<string>('');
-  const [newSubjectCode, setNewSubjectCode] = useState<string>('');
-  const [newSubjectName, setNewSubjectName] = useState<string>('');
-  const [newSubjectCredits, setNewSubjectCredits] = useState<number>(3);
-
   const [semestersList, setSemestersList] = useState<SemesterDto[]>([]);
-  const [selectedSemesterOption, setSelectedSemesterOption] = useState<string>('');
-  const [newSemesterName, setNewSemesterName] = useState<string>('');
-  const [newSemesterStartDate, setNewSemesterStartDate] = useState<string>('');
-  const [newSemesterEndDate, setNewSemesterEndDate] = useState<string>('');
 
-  const [newClassGroupName, setNewClassGroupName] = useState<string>('');
-  const [newTotalSessions, setNewTotalSessions] = useState<number>(15);
+  // Weekly Schedule State (Lecturer / Admin)
+  const [scheduleLessons, setScheduleLessons] = useState<CourseLessonDto[]>([]);
+  const [loadingSchedule, setLoadingSchedule] = useState(true);
+  const [selectedScheduleLesson, setSelectedScheduleLesson] = useState<CourseLessonDto | null>(null);
 
-  const [lecturersList, setLecturersList] = useState<Array<{ id: string; name: string; email: string }>>([]);
-  const [selectedLecturerId, setSelectedLecturerId] = useState<string>('');
-  const [lecturerSearchQuery, setLecturerSearchQuery] = useState<string>('');
-  const [isLecturerDropdownOpen, setIsLecturerDropdownOpen] = useState(false);
-  const [creatingClass, setCreatingClass] = useState(false);
+  const refreshSchedule = async () => {
+    setLoadingSchedule(true);
+    try {
+      const data = await classService.getMySchedule();
+      setScheduleLessons(data || []);
+    } catch {
+      setScheduleLessons([]);
+    } finally {
+      setLoadingSchedule(false);
+    }
+  };
 
   // 1. Fetch Class Groups & Build Semester List on Mount
   useEffect(() => {
@@ -75,13 +144,16 @@ function AdminDashboard() {
 
   const fetchInitialData = async () => {
     setLoading(true);
+    setLoadingSchedule(true);
     try {
-      const [groups, semsData] = await Promise.all([
+      const [groups, semsData, scheduleData] = await Promise.all([
         classService.getClassGroups(),
         classService.getSemesters().catch(() => []),
+        classService.getMySchedule().catch(() => []),
       ]);
       setClassGroups(groups);
       setSemestersList(semsData);
+      setScheduleLessons(scheduleData || []);
 
       // Extract & sort unique semesters
       const groupSemesters = groups.map((cg) => cg.semester).filter((s): s is string => !!s);
@@ -130,6 +202,7 @@ function AdminDashboard() {
       console.error('Lỗi khi tải dữ liệu lớp học phần:', err);
     } finally {
       setLoading(false);
+      setLoadingSchedule(false);
     }
   };
 
@@ -197,145 +270,15 @@ function AdminDashboard() {
     }
   };
 
-  const filteredLecturers = useMemo(() => {
-    const q = lecturerSearchQuery.toLowerCase().trim();
-    if (!q) return lecturersList;
-    return lecturersList.filter(
-      (l) => l.name.toLowerCase().includes(q) || l.email.toLowerCase().includes(q)
-    );
-  }, [lecturersList, lecturerSearchQuery]);
-
-  const openCreateClassModal = async () => {
+  const openCreateClassModal = () => {
     setShowCreateClassModal(true);
-    try {
-      const [depts, sbjs, sems, lecs] = await Promise.all([
-        classService.getDepartments().catch(() => []),
-        classService.getSubjects().catch(() => []),
-        classService.getSemesters().catch(() => []),
-        classService.getLecturers().catch(() => []),
-      ]);
-
-      setDepartmentsList(depts);
-      setSubjectsList(sbjs);
-      setSemestersList(sems);
-      setLecturersList(lecs);
-
-      if (depts.length > 0) {
-        setSelectedDepartmentId(depts[0].id);
-        const filteredSubs = sbjs.filter((s) => s.departmentId === depts[0].id);
-        if (filteredSubs.length > 0) {
-          setSelectedSubjectId(filteredSubs[0].id);
-        } else {
-          setSelectedSubjectId('__NEW__');
-        }
-      } else {
-        setSelectedDepartmentId('__NEW__');
-        setSelectedSubjectId('__NEW__');
-      }
-
-      const todayStr = new Date().toISOString().split('T')[0];
-      const futureSems = sems.filter(
-        (s) => s.startDate && s.startDate > todayStr
-      );
-
-      const currentSem = sems.find((s) => s.isCurrent);
-      if (currentSem) {
-        setSelectedSemesterOption(String(currentSem.id));
-      } else if (futureSems.length > 0) {
-        setSelectedSemesterOption(String(futureSems[0].id));
-      } else if (sems.length > 0) {
-        setSelectedSemesterOption(String(sems[0].id));
-      } else {
-        setSelectedSemesterOption('__NEW__');
-      }
-
-      if (lecs.length > 0) {
-        setSelectedLecturerId(lecs[0].id);
-        setLecturerSearchQuery('');
-      }
-    } catch (e) {
-      console.error('Lỗi khi tải dữ liệu cho modal tạo lớp:', e);
-    }
   };
 
-  const handleCreateClassGroupSubmit = async () => {
-    if (!newClassGroupName.trim()) {
-      alert('Vui lòng nhập Tên Lớp Học Phần!');
-      return;
-    }
-
-    setCreatingClass(true);
-    try {
-      let targetDeptId = selectedDepartmentId;
-      if (selectedDepartmentId === '__NEW__') {
-        if (!newDepartmentCode.trim() || !newDepartmentName.trim()) {
-          alert('Vui lòng nhập Mã khoa và Tên khoa mới!');
-          setCreatingClass(false);
-          return;
-        }
-        const createdDept = await classService.createDepartment(newDepartmentCode.trim(), newDepartmentName.trim());
-        targetDeptId = createdDept.id;
-      }
-
-      let targetSubjectId = selectedSubjectId;
-      if (selectedSubjectId === '__NEW__') {
-        if (!newSubjectCode.trim() || !newSubjectName.trim()) {
-          alert('Vui lòng nhập Mã môn học và Tên môn học mới!');
-          setCreatingClass(false);
-          return;
-        }
-        const createdSub = await classService.createSubject(
-          newSubjectCode.trim(),
-          newSubjectName.trim(),
-          targetDeptId,
-          newSubjectCredits || 3
-        );
-        targetSubjectId = createdSub.id;
-      }
-
-      let targetSemesterId: number | undefined;
-      if (selectedSemesterOption === '__NEW__') {
-        if (!newSemesterName.trim()) {
-          alert('Vui lòng nhập Tên Học Kỳ Mới!');
-          setCreatingClass(false);
-          return;
-        }
-        const createdSem = await classService.createSemester(
-          newSemesterName.trim(),
-          newSemesterStartDate || undefined,
-          newSemesterEndDate || undefined
-        );
-        targetSemesterId = createdSem.id;
-      } else if (selectedSemesterOption) {
-        targetSemesterId = Number(selectedSemesterOption);
-      }
-
-      const createdClassGroup = await classService.createCourseSection({
-        name: newClassGroupName.trim(),
-        subjectId: targetSubjectId,
-        semesterId: targetSemesterId,
-        lecturerId: selectedLecturerId || undefined,
-        totalSessions: newTotalSessions || 15,
-      });
-
-      alert(`Khởi tạo thành công Lớp Học Phần: ${createdClassGroup.name}!`);
-      setShowCreateClassModal(false);
-      setNewClassGroupName('');
-      setNewSubjectCode('');
-      setNewSubjectName('');
-      setNewDepartmentCode('');
-      setNewDepartmentName('');
-      setNewSemesterName('');
-
-      const groups = await classService.getClassGroups();
-      setClassGroups(groups);
-      setSelectedClassId(createdClassGroup.id);
-    } catch (err: any) {
-      console.error(err);
-      alert(err.response?.data?.message || 'Không thể tạo lớp học phần mới! (Trong cùng học kỳ và môn học, tên lớp học phần không được trùng nhau)');
-    } finally {
-      setCreatingClass(false);
-    }
+  const handleClassCreated = async (createdClassGroup: ClassGroupDto) => {
+    const groups = await classService.getClassGroups();
+    setClassGroups(groups);
+    setSelectedClassId(createdClassGroup.id);
+    refreshSchedule();
   };
 
   const handleFileDrop = (e: React.DragEvent) => {
@@ -497,6 +440,17 @@ function AdminDashboard() {
         </div>
       </div>
 
+      {/* Weekly Teaching Schedule across all courses of the Lecturer/Admin */}
+      <WeeklyTimetableGrid
+        role={isAdmin ? 'ADMIN' : 'LECTURER'}
+        lessons={scheduleLessons}
+        selectedCourseId={selectedClassId}
+        selectedCourseName={selectedClassGroup?.name}
+        selectedSemester={selectedSemester}
+        loading={loadingSchedule}
+        onLessonClick={(lesson) => setSelectedScheduleLesson(lesson)}
+      />
+
       {/* Main Grid: Left Column (Semester Dropdown & Class Search List) + Right Section (Stats Cards & Sessions List) */}
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
         {/* COLUMN 1: Semester Selector & Class List Sidebar */}
@@ -515,7 +469,7 @@ function AdminDashboard() {
                 {semesters.map((sem) => {
                   const semInfo = semestersList.find((s) => s.name === sem);
                   const isCurrent = semInfo?.isCurrent;
-                  const todayStr = new Date().toISOString().split('T')[0];
+                  const todayStr = getLocalTodayISO();
                   const isFuture = !!(semInfo?.startDate && semInfo.startDate > todayStr);
                   return (
                     <option key={sem} value={sem}>
@@ -588,7 +542,7 @@ function AdminDashboard() {
                       </span>
                       {(() => {
                         const semInfo = semestersList.find(s => s.name === cg.semester);
-                        const todayStr = new Date().toISOString().split('T')[0];
+                        const todayStr = getLocalTodayISO();
                         const isFuture = !!(semInfo?.startDate && semInfo.startDate > todayStr);
                         if (isFuture) {
                           return (
@@ -722,7 +676,7 @@ function AdminDashboard() {
               {/* Future or Expired Class Notice */}
               {(() => {
                 const semInfo = semestersList.find(s => s.name === selectedClassGroup.semester);
-                const todayStr = new Date().toISOString().split('T')[0];
+                const todayStr = getLocalTodayISO();
                 const isFuture = !!(semInfo?.startDate && semInfo.startDate > todayStr);
                 if (isFuture) {
                   return (
@@ -884,6 +838,15 @@ function AdminDashboard() {
                 </button>
               </div>
 
+              {/* Course Lessons Schedule Panel (Admin can edit upcoming lessons) */}
+              <CourseLessonsPanel
+                courseId={selectedClassGroup.id}
+                courseName={selectedClassGroup.name}
+                totalSessions={selectedClassGroup.totalSessions}
+                totalPeriods={selectedClassGroup.totalPeriods}
+                isAdmin={isAdmin}
+              />
+
               {/* Sessions List for Selected Class */}
               <div className="bg-[#ffffff] rounded-2xl shadow-sm border border-iuh-200 p-6 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -988,441 +951,40 @@ function AdminDashboard() {
         </div>
       </div>
 
-      {/* ADMIN MODAL: TẠO LỚP HỌC PHẦN MỚI */}
-      {showCreateClassModal && createPortal(
-        <div className="fixed inset-0 bg-[#022448]/60 backdrop-blur-sm flex items-center justify-center z-[9999] p-4 animate-fade-in overflow-y-auto">
-          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-xl w-full shadow-2xl border border-iuh-200 my-auto animate-scale-up text-[#022448] space-y-5">
-            {/* Modal Header */}
-            <div className="flex items-center justify-between pb-4 border-b border-iuh-100">
-              <div>
-                <span className="text-[10px] font-extrabold text-[#0055c9] uppercase tracking-wider bg-[#e5eeff] px-2 py-0.5 rounded border border-[#adc8f5]">
-                  Quản Trị Viên · Khởi Tạo Học Vụ
-                </span>
-                <h2 className="text-xl font-black text-[#022448] mt-1 flex items-center gap-2">
-                  <svg className="w-6 h-6 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                  </svg>
-                  Tạo Lớp Học Phần Mới
-                </h2>
-              </div>
-              <button
-                onClick={() => setShowCreateClassModal(false)}
-                className="text-slate-400 hover:text-[#022448] p-1.5 rounded-xl hover:bg-slate-100 transition-colors"
-              >
-                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
-            </div>
+      {/* ADMIN MODAL: TẠO LỚP HỌC PHẦN MỚI (Shared Component) */}
+      <CreateCourseModal
+        isOpen={showCreateClassModal}
+        onClose={() => setShowCreateClassModal(false)}
+        onCreated={handleClassCreated}
+      />
 
-            <div className="space-y-4 text-xs font-medium">
-              {/* 1. SELECTION: KHOA (DEPARTMENT) */}
-              <div className="space-y-1.5">
-                <label className="block font-extrabold text-[#022448] uppercase tracking-wider flex items-center gap-1.5">
-                  <svg className="w-4 h-4 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
-                  </svg>
-                  1. Chọn Khoa / Viện (hoặc Tạo mới)
-                </label>
-                <select
-                  value={selectedDepartmentId}
-                  onChange={(e) => {
-                    const deptId = e.target.value;
-                    setSelectedDepartmentId(deptId);
-                    if (deptId === '__NEW__') {
-                      // Không ép tạo môn học mới nếu danh sách môn học đã có sẵn môn học cũ
-                      if (subjectsList.length > 0) {
-                        const exists = subjectsList.some((s) => s.id === selectedSubjectId);
-                        if (!exists && selectedSubjectId !== '__NEW__') {
-                          setSelectedSubjectId(subjectsList[0].id);
-                        }
-                      } else {
-                        setSelectedSubjectId('__NEW__');
-                      }
-                    } else {
-                      const subs = subjectsList.filter((s) => s.departmentId === deptId);
-                      if (subs.length > 0) {
-                        setSelectedSubjectId(subs[0].id);
-                      } else {
-                        setSelectedSubjectId('__NEW__');
-                      }
-                    }
-                  }}
-                  className="input-field font-bold bg-[#f0f4fc] cursor-pointer"
-                >
-                  {departmentsList.map((dept) => (
-                    <option key={dept.id} value={dept.id}>
-                      🏛️ {dept.name} ({dept.code})
-                    </option>
-                  ))}
-                  <option value="__NEW__" className="text-[#0055c9] font-black">
-                    ➕ TẠO KHOA MỚI KHÁC...
-                  </option>
-                </select>
-
-                {/* Sub-form: Create New Department */}
-                {selectedDepartmentId === '__NEW__' && (
-                  <div className="p-3.5 bg-[#e5eeff]/60 border border-[#adc8f5] rounded-xl space-y-3 mt-2 animate-fade-in">
-                    <div className="text-[11px] font-bold text-[#0055c9]">
-                      <span>➕ Thông tin Khoa mới</span>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Mã Khoa:</label>
-                        <input
-                          type="text"
-                          placeholder="VD: CNTT, DTVT..."
-                          value={newDepartmentCode}
-                          onChange={(e) => setNewDepartmentCode(e.target.value)}
-                          className="input-field bg-white font-bold"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Tên Khoa:</label>
-                        <input
-                          type="text"
-                          placeholder="VD: Khoa Công Nghệ Thông Tin"
-                          value={newDepartmentName}
-                          onChange={(e) => setNewDepartmentName(e.target.value)}
-                          className="input-field bg-white font-bold"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* 2. SELECTION: MÔN HỌC (SUBJECT) */}
-              <div className="space-y-1.5">
-                <label className="block font-extrabold text-[#022448] uppercase tracking-wider flex items-center gap-1.5">
-                  <svg className="w-4 h-4 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-                  </svg>
-                  2. Chọn Môn Học Thuộc Khoa (hoặc Tạo mới)
-                </label>
-                <select
-                  value={selectedSubjectId}
-                  onChange={(e) => setSelectedSubjectId(e.target.value)}
-                  className="input-field font-bold bg-[#f0f4fc] cursor-pointer"
-                >
-                  {subjectsList
-                    .filter((s) => selectedDepartmentId === '__NEW__' || s.departmentId === selectedDepartmentId)
-                    .map((sbj) => (
-                      <option key={sbj.id} value={sbj.id}>
-                        📘 {sbj.code} - {sbj.name} ({sbj.credits} tín chỉ)
-                      </option>
-                    ))}
-                  <option value="__NEW__" className="text-[#0055c9] font-black">
-                    ➕ TẠO MÔN HỌC MỚI KHÁC...
-                  </option>
-                </select>
-
-                {/* Sub-form: Create New Subject */}
-                {selectedSubjectId === '__NEW__' && (
-                  <div className="p-3.5 bg-[#e5eeff]/60 border border-[#adc8f5] rounded-xl space-y-3 mt-2 animate-fade-in">
-                    <div className="text-[11px] font-bold text-[#0055c9]">
-                      <span>➕ Thông tin Môn học mới</span>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <div>
-                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Mã Môn Học:</label>
-                        <input
-                          type="text"
-                          placeholder="VD: CS205"
-                          value={newSubjectCode}
-                          onChange={(e) => setNewSubjectCode(e.target.value)}
-                          className="input-field bg-white font-bold"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Tên Môn Học:</label>
-                        <input
-                          type="text"
-                          placeholder="VD: Công Nghệ Phần Mềm"
-                          value={newSubjectName}
-                          onChange={(e) => setNewSubjectName(e.target.value)}
-                          className="input-field bg-white font-bold"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Số Tín Chỉ:</label>
-                        <input
-                          type="number"
-                          min={1}
-                          max={10}
-                          value={newSubjectCredits}
-                          onChange={(e) => setNewSubjectCredits(Number(e.target.value) || 3)}
-                          className="input-field bg-white font-bold"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* 3. SELECTION: HỌC KỲ */}
-              <div className="space-y-1.5">
-                <label className="block font-extrabold text-[#022448] uppercase tracking-wider flex items-center gap-1.5">
-                  <svg className="w-4 h-4 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                  </svg>
-                  3. Chọn Học Kỳ (hoặc Tạo mới)
-                </label>
-                <select
-                  value={selectedSemesterOption}
-                  onChange={(e) => setSelectedSemesterOption(e.target.value)}
-                  className="input-field font-bold bg-[#f0f4fc] cursor-pointer"
-                >
-                  <optgroup label="-- Danh sách Học Kỳ --">
-                    {semestersList.map((sem) => {
-                      const isFuture = sem.startDate && sem.startDate > new Date().toISOString().split('T')[0];
-                      return (
-                        <option key={sem.id} value={sem.id}>
-                          📅 {sem.name} {sem.startDate ? `(Từ ${sem.startDate})` : ''} {sem.isCurrent ? ' [Hiện tại]' : isFuture ? ' (Chưa diễn ra)' : ''}
-                        </option>
-                      );
-                    })}
-                  </optgroup>
-                  <option value="__NEW__" className="text-[#0055c9] font-black">
-                    ➕ TẠO HỌC KỲ MỚI KHÁC...
-                  </option>
-                </select>
-
-                {/* Sub-form: Create New Semester */}
-                {selectedSemesterOption === '__NEW__' && (
-                  <div className="p-3.5 bg-[#e5eeff]/60 border border-[#adc8f5] rounded-xl space-y-3 mt-2 animate-fade-in">
-                    <div className="text-[11px] font-bold text-[#0055c9] flex items-center gap-1">
-                      <span>➕ Thông tin Học kỳ mới</span>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Tên Học Kỳ mới:</label>
-                      <input
-                        type="text"
-                        placeholder="Ví dụ: HK1-2027"
-                        value={newSemesterName}
-                        onChange={(e) => setNewSemesterName(e.target.value)}
-                        className="input-field bg-white font-bold"
-                      />
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Ngày bắt đầu:</label>
-                        <input
-                          type="date"
-                          value={newSemesterStartDate}
-                          onChange={(e) => setNewSemesterStartDate(e.target.value)}
-                          className="input-field bg-white font-bold"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Ngày kết thúc:</label>
-                        <input
-                          type="date"
-                          value={newSemesterEndDate}
-                          onChange={(e) => setNewSemesterEndDate(e.target.value)}
-                          className="input-field bg-white font-bold"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* 4. TÊN LỚP HỌC PHẦN */}
-              <div className="space-y-1.5">
-                <label className="block font-extrabold text-[#022448] uppercase tracking-wider flex items-center gap-1.5">
-                  <svg className="w-4 h-4 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
-                  </svg>
-                  4. Tên Lớp Học Phần (Nhập tuỳ ý - không trùng nhau trong cùng môn & học kỳ)
-                </label>
-                <input
-                  type="text"
-                  placeholder="Ví dụ: DHKTPM18A - Nhóm 1, Lớp Thứ 2 Ca 1..."
-                  value={newClassGroupName}
-                  onChange={(e) => setNewClassGroupName(e.target.value)}
-                  className="input-field font-bold"
-                  required
-                />
-                <p className="text-[11px] text-slate-500 font-medium">Trong cùng học kỳ và môn học, tên lớp học phần không được trùng nhau.</p>
-              </div>
-
-              {/* 5. TỔNG SỐ BUỔI HỌC */}
-              <div className="space-y-1.5">
-                <label className="block font-extrabold text-[#022448] uppercase tracking-wider flex items-center gap-1.5">
-                  <svg className="w-4 h-4 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-                  </svg>
-                  5. Tổng Số Buổi Học (Mặc định 15 buổi)
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={100}
-                  value={newTotalSessions}
-                  onChange={(e) => setNewTotalSessions(Number(e.target.value) || 15)}
-                  className="input-field font-bold bg-[#f8fafc]"
-                />
-              </div>
-
-              {/* 6. CHỌN GIẢNG VIÊN */}
-              <div className="space-y-1.5 relative">
-                <label className="block font-extrabold text-[#022448] uppercase tracking-wider flex items-center gap-1.5">
-                  <svg className="w-4 h-4 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                  </svg>
-                  6. Chọn Giảng Viên Phụ Trách
-                </label>
-
-                {/* Simulated Select Input Trigger Box */}
-                <div
-                  onClick={() => setIsLecturerDropdownOpen(!isLecturerDropdownOpen)}
-                  className="input-field font-bold bg-[#f0f4fc] cursor-pointer flex items-center justify-between py-2.5 px-3 border border-[#adc8f5] hover:border-[#0055c9] transition-all rounded-xl shadow-sm"
-                >
-                  {(() => {
-                    const selectedLec = lecturersList.find((l) => l.id === selectedLecturerId);
-                    return selectedLec ? (
-                      <div className="flex items-center gap-2 overflow-hidden text-[#022448]">
-                        <span className="text-sm">👨‍🏫</span>
-                        <span className="font-bold truncate">{selectedLec.name}</span>
-                        <span className="text-[11px] text-slate-400 font-mono hidden sm:inline">({selectedLec.email})</span>
-                      </div>
-                    ) : (
-                      <span className="text-slate-400 font-medium">-- Click để chọn giảng viên --</span>
-                    );
-                  })()}
-                  <svg className={`w-4 h-4 text-[#0055c9] transition-transform duration-200 ${isLecturerDropdownOpen ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" />
-                  </svg>
-                </div>
-
-                {/* Dropdown Menu Container with Filter Box & Items */}
-                {isLecturerDropdownOpen && (
-                  <div className="absolute left-0 right-0 top-full mt-1.5 bg-white border border-iuh-200 rounded-2xl shadow-2xl z-[1000] p-2 space-y-2 animate-scale-up">
-                    {/* Search Input Filter */}
-                    <div className="relative">
-                      <input
-                        type="text"
-                        placeholder="🔍 Nhập từ khóa tên/email để lọc..."
-                        value={lecturerSearchQuery}
-                        onChange={(e) => setLecturerSearchQuery(e.target.value)}
-                        autoFocus
-                        className="w-full text-xs font-bold bg-[#f8fafc] border border-slate-200 rounded-xl px-3 py-2 pl-8 pr-7 focus:outline-none focus:border-[#0055c9] focus:bg-white transition-colors"
-                      />
-                      <svg className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                      </svg>
-                      {lecturerSearchQuery && (
-                        <button
-                          type="button"
-                          onClick={() => setLecturerSearchQuery('')}
-                          className="absolute right-2 top-2 text-slate-400 hover:text-slate-600 text-[10px] font-bold bg-slate-200 rounded-full w-4 h-4 flex items-center justify-center"
-                        >
-                          ✕
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Filtered Item Options */}
-                    <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 pr-1">
-                      {filteredLecturers.length === 0 ? (
-                        <div className="p-4 text-center text-xs text-slate-400 font-medium">
-                          Không tìm thấy giảng viên nào phù hợp từ khóa "{lecturerSearchQuery}"
-                        </div>
-                      ) : (
-                        filteredLecturers.map((lec) => {
-                          const isSelected = lec.id === selectedLecturerId;
-                          return (
-                            <button
-                              key={lec.id}
-                              type="button"
-                              onClick={() => {
-                                setSelectedLecturerId(lec.id);
-                                setIsLecturerDropdownOpen(false);
-                              }}
-                              className={`w-full text-left p-2.5 rounded-xl text-xs flex items-center justify-between transition-colors ${
-                                isSelected
-                                  ? 'bg-[#e5eeff] font-extrabold text-[#0055c9]'
-                                  : 'hover:bg-slate-50 text-[#022448] font-medium'
-                              }`}
-                            >
-                              <div className="flex items-center gap-2">
-                                <span className="text-base">👨‍🏫</span>
-                                <div>
-                                  <p className="font-bold">{lec.name}</p>
-                                  <p className="text-[10px] text-slate-400 font-mono">{lec.email}</p>
-                                </div>
-                              </div>
-                              {isSelected && (
-                                <span className="text-[11px] font-black text-[#0055c9] bg-white px-2 py-0.5 rounded-full border border-blue-200 shadow-sm">
-                                  ✓ Đã chọn
-                                </span>
-                              )}
-                            </button>
-                          );
-                        })
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Modal Actions */}
-            <div className="flex gap-3 pt-4 border-t border-iuh-100">
-              <button
-                onClick={() => setShowCreateClassModal(false)}
-                className="btn-secondary flex-1 py-2.5 text-xs font-bold"
-              >
-                Hủy Bỏ
-              </button>
-              <button
-                onClick={handleCreateClassGroupSubmit}
-                disabled={creatingClass}
-                className="btn-primary flex-1 py-2.5 text-xs font-bold shadow-md"
-              >
-                {creatingClass ? 'Đang Khởi Tạo...' : 'Khởi Tạo Lớp Học Mới'}
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
+      {/* LECTURER / ADMIN MODAL: CHI TIẾT BUỔI DẠY & HỎI TẠO PHIÊN QR */}
+      <LecturerLessonActionModal
+        lesson={selectedScheduleLesson}
+        onClose={() => setSelectedScheduleLesson(null)}
+        onSelectCourse={(courseId) => setSelectedClassId(courseId)}
+        onSessionCreated={refreshSchedule}
+      />
     </div>
   );
 }
 
-interface StudentClassDetail {
-  classGroup: ClassGroupDto;
-  sessions: SessionResponse[];
-  myRecords: AttendanceResponse[];
-  scoreConfig: ScoreConfig;
-  scoreSummary?: StudentScoreSummary;
-  totalSessions: number;
-  attendedCount: number;
-  attendancePercent: number;
-  riskStatus: 'SAFE' | 'WARNING' | 'ELIGIBLE_BAN' | 'EXAM_BANNED';
-}
-
 function StudentDashboard() {
   const { user } = useAuth();
-  const [classDetails, setClassDetails] = useState<StudentClassDetail[]>([]);
-  const [selectedClassId, setSelectedClassId] = useState<string | null>(null);
+  const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
-  const [classSearchQuery, setClassSearchQuery] = useState('');
-  const [semesters, setSemesters] = useState<string[]>([]);
-  const [semestersList, setSemestersList] = useState<SemesterDto[]>([]);
-  const [selectedSemester, setSelectedSemester] = useState<string>('');
+  const [scheduleLessons, setScheduleLessons] = useState<CourseLessonDto[]>([]);
+  const [selectedStudentLesson, setSelectedStudentLesson] = useState<CourseLessonDto | null>(null);
 
   useEffect(() => {
-    loadStudentDashboardData();
+    loadStudentSchedule();
 
-    // Auto-refresh periodically to detect active sessions live
+    // Auto-refresh periodically to detect active QR sessions live
     const interval = setInterval(() => {
-      loadStudentDashboardData(true);
-    }, 12000);
+      loadStudentSchedule(true);
+    }, 15000);
 
-    const onFocus = () => loadStudentDashboardData(true);
+    const onFocus = () => loadStudentSchedule(true);
     window.addEventListener('focus', onFocus);
 
     return () => {
@@ -1431,172 +993,27 @@ function StudentDashboard() {
     };
   }, []);
 
-  const loadStudentDashboardData = async (isBackground = false) => {
+  const loadStudentSchedule = async (isBackground = false) => {
     if (!isBackground) setLoading(true);
     try {
-      // 1. Fetch student's enrolled classes, attendance history, and semesters (only past and current)
-      const [enrolledClasses, myAttendanceRecords, semsData] = await Promise.all([
-        classService.getClassGroups(),
-        attendanceService.getMyAttendance().catch(() => []),
-        classService.getSemesters().catch(() => []),
-      ]);
-
-      const today = new Date().toISOString().split('T')[0];
-      const validSemsData = semsData.filter((s) => !s.startDate || s.startDate <= today);
-      setSemestersList(validSemsData);
-
-      // Sinh viên: chỉ load học kì mà bản thân có dữ liệu học phần
-      const groupSemesters = enrolledClasses
-        .map((cg) => cg.semester)
-        .filter((s): s is string => !!s);
-      const extractedSemesters = Array.from(new Set(groupSemesters));
-
-      // Sort semesters chronologically by start date
-      extractedSemesters.sort((a, b) => {
-        const semA = validSemsData.find((s) => s.name === a);
-        const semB = validSemsData.find((s) => s.name === b);
-        if (semA?.startDate && semB?.startDate) {
-          return semA.startDate.localeCompare(semB.startDate);
-        }
-        return a.localeCompare(b);
-      });
-
-      setSemesters(extractedSemesters);
-
-      const currentSem = validSemsData.find((s) => s.isCurrent);
-      const defaultSemester = (currentSem && extractedSemesters.includes(currentSem.name))
-        ? currentSem.name
-        : (extractedSemesters[extractedSemesters.length - 1] || extractedSemesters[0] || '');
-      setSelectedSemester((prev) => (prev && extractedSemesters.includes(prev)) ? prev : defaultSemester);
-
-      const details: StudentClassDetail[] = [];
-
-      // 2. Fetch details for each enrolled class
-      for (const cg of enrolledClasses) {
-        let sessions: SessionResponse[] = [];
-        let scoreConfig: ScoreConfig = { classGroupId: cg.id, enabled: false, defaultScore: 10, absentPenalty: 1, latePenalty: 0.5 };
-        let scoreSummary: StudentScoreSummary | undefined = undefined;
-
-        try {
-          sessions = await sessionService.getSessionsByClassGroup(cg.id);
-        } catch (e) {
-          console.error(`Error fetching sessions for class ${cg.id}:`, e);
-        }
-
-        try {
-          scoreConfig = await scoreService.getScoreConfig(cg.id);
-          if (scoreConfig.enabled) {
-            scoreSummary = await scoreService.getMyScoreInClass(cg.id);
-          }
-        } catch (e) {
-          console.error(`Error fetching score config/summary for class ${cg.id}:`, e);
-        }
-
-        // Calculate statistics based on total sessions of the course (default 15)
-        const courseTotalSessions = cg.totalSessions || 15;
-        const totalSessions = sessions.length;
-        // Count attended sessions (verified records for this class sessions)
-        const sessionIds = new Set(sessions.map((s) => String(s.id)));
-        const classRecords = myAttendanceRecords.filter((r) => sessionIds.has(String(r.sessionId)));
-
-        const attendedCount = classRecords.filter((r) => r.verificationStatus === 'VERIFIED' || r.verificationStatus === 'LATE' || r.verificationStatus === 'EXCUSED').length;
-        const attendancePercent = totalSessions > 0 ? Math.round((attendedCount / totalSessions) * 100) : 100;
-        const missedCount = totalSessions - attendedCount;
-        // Tính điều kiện cấm thi: số buổi vắng / tổng số buổi học của môn học * 100
-        const banCondition = courseTotalSessions > 0 ? Math.round((missedCount / courseTotalSessions) * 100) : 0;
-
-        let riskStatus: 'SAFE' | 'WARNING' | 'ELIGIBLE_BAN' | 'EXAM_BANNED' = 'SAFE';
-        if (cg.examBanned === true) {
-          riskStatus = 'EXAM_BANNED'; // Đã bị cấm thi bởi giảng viên
-        } else if (banCondition > 20) {
-          riskStatus = 'ELIGIBLE_BAN'; // Đủ điều kiện cấm thi (vắng > 20% dựa trên tổng số buổi môn học)
-        } else if (banCondition > 15 || (totalSessions >= 2 && missedCount >= 2)) {
-          riskStatus = 'WARNING'; // Nguy cơ cấm thi (vắng > 15% hoặc vắng >2 buổi)
-        }
-
-        details.push({
-          classGroup: cg,
-          sessions: sessions.sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime()),
-          myRecords: classRecords,
-          scoreConfig,
-          scoreSummary,
-          totalSessions,
-          attendedCount,
-          attendancePercent,
-          riskStatus,
-        });
-      }
-
-      setClassDetails(details);
-      if (details.length > 0) {
-        setSelectedClassId((prev) => {
-          if (prev && details.some((d) => d.classGroup.id === prev)) return prev;
-          const targetSem = selectedSemester || defaultSemester;
-          const matchSemClass = details.find((d) => (d.classGroup.semester || '') === targetSem);
-          return matchSemClass ? matchSemClass.classGroup.id : details[0].classGroup.id;
-        });
-      }
+      const scheduleData = await classService.getMySchedule();
+      setScheduleLessons(scheduleData || []);
     } catch (err) {
-      console.error('Lỗi khi tải dữ liệu tổng quan sinh viên:', err);
+      console.error('Lỗi khi tải lịch học sinh viên:', err);
+      if (!isBackground) setScheduleLessons([]);
     } finally {
       if (!isBackground) setLoading(false);
     }
   };
 
-  const handleSemesterChange = (newSem: string) => {
-    setSelectedSemester(newSem);
-    const classesInNewSem = classDetails.filter(
-      (d) => !newSem || newSem === 'Tất cả' || (d.classGroup.semester || '') === newSem
+  const activeLessonsForStudent = useMemo(() => {
+    return scheduleLessons.filter(
+      (l) =>
+        (l.sessionStatus === 'ACTIVE' || l.sessionStatus === 'REOPENED') &&
+        l.myAttendanceStatus !== 'VERIFIED' &&
+        l.myAttendanceStatus !== 'LATE'
     );
-    if (classesInNewSem.length > 0) {
-      setSelectedClassId(classesInNewSem[0].classGroup.id);
-    } else {
-      setSelectedClassId(null);
-    }
-  };
-
-  const activeSessionsForStudent = useMemo(() => {
-    const list: Array<{ session: SessionResponse; classGroup: ClassGroupDto }> = [];
-    classDetails.forEach((cd) => {
-      cd.sessions.forEach((s) => {
-        if (s.status === 'ACTIVE' && !sessionService.isExpired(s)) {
-          const hasAttended = cd.myRecords.some((r) => r.sessionId === s.id && r.verificationStatus === 'VERIFIED');
-          if (!hasAttended) {
-            list.push({ session: s, classGroup: cd.classGroup });
-          }
-        }
-      });
-    });
-    return list;
-  }, [classDetails]);
-
-  if (loading) {
-    return (
-      <div className="page-container flex justify-center items-center min-h-[60vh]">
-        <div className="flex items-center gap-3 text-[#0055c9] font-bold animate-pulse">
-          <div className="w-5 h-5 border-2 border-[#0055c9] border-t-transparent rounded-full animate-spin" />
-          Đang tải dữ liệu tổng quan sinh viên...
-        </div>
-      </div>
-    );
-  }
-
-  const filteredClassDetails = classDetails.filter((d) => {
-    const matchSemester =
-      !selectedSemester ||
-      selectedSemester === 'Tất cả' ||
-      (d.classGroup.semester || '') === selectedSemester;
-    const matchSearch =
-      d.classGroup.name.toLowerCase().includes(classSearchQuery.toLowerCase()) ||
-      d.classGroup.courseCode.toLowerCase().includes(classSearchQuery.toLowerCase()) ||
-      d.classGroup.courseName.toLowerCase().includes(classSearchQuery.toLowerCase());
-    return matchSemester && matchSearch;
-  });
-
-  const selectedClass =
-    filteredClassDetails.find((d) => d.classGroup.id === selectedClassId) ||
-    filteredClassDetails[0] ||
-    classDetails.find((d) => d.classGroup.id === selectedClassId);
+  }, [scheduleLessons]);
 
   return (
     <div className="page-container animate-fade-in space-y-6">
@@ -1607,9 +1024,9 @@ function StudentDashboard() {
             <span className="w-2.5 h-2.5 rounded-full bg-[#10b981] animate-pulse" />
             Xin Chào, {user?.name}
           </div>
-          <h1 className="page-title text-2xl font-black text-[#022448]">Tổng Quan Điểm Danh & Chuyên Cần</h1>
+          <h1 className="page-title text-2xl font-black text-[#022448]">Tổng Quan Lịch Học Theo Tuần</h1>
           <p className="text-[#43474e] text-sm mt-1 font-medium">
-            Chọn lớp học phần để theo dõi chi tiết lượt điểm danh, tỷ lệ hiện tại và điểm chuyên cần.
+            Theo dõi lịch học các lớp học phần trong tuần và trạng thái điểm danh của từng buổi.
           </p>
         </div>
 
@@ -1625,11 +1042,11 @@ function StudentDashboard() {
       </div>
 
       {/* Active Live Session Alert Banner for Student */}
-      {activeSessionsForStudent.length > 0 && (
+      {activeLessonsForStudent.length > 0 && (
         <div className="space-y-3">
-          {activeSessionsForStudent.map(({ session, classGroup }) => (
+          {activeLessonsForStudent.map((lesson) => (
             <div
-              key={session.id}
+              key={lesson.id}
               className="relative overflow-hidden bg-gradient-to-r from-emerald-600 via-teal-600 to-[#0055c9] text-white p-5 rounded-2xl shadow-xl shadow-emerald-600/20 border-2 border-emerald-400 animate-pulse-soft"
             >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative z-10">
@@ -1641,19 +1058,16 @@ function StudentDashboard() {
                     <div className="flex items-center gap-2 mb-1 flex-wrap">
                       <span className="px-2.5 py-0.5 rounded-full bg-white text-emerald-800 text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5 shadow-sm">
                         <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
-                        ĐANG MỞ ĐIỂM DANH TRỰC TIẾP (LIVE)
+                        {lesson.sessionStatus === 'REOPENED'
+                          ? 'ĐANG MỞ LẠI ĐIỂM DANH (ĐI TRỄ)'
+                          : 'ĐANG MỞ ĐIỂM DANH TRỰC TIẾP (LIVE)'}
                       </span>
-                      {session.geofencingEnabled && (
-                        <span className="px-2.5 py-0.5 rounded-full bg-white/20 text-white text-[11px] font-bold border border-white/30">
-                          📍 Yêu cầu GPS ({session.maxRadiusMeters || 100}m)
-                        </span>
-                      )}
                     </div>
                     <h3 className="text-lg font-black font-display text-white">
-                      {classGroup.name} — {classGroup.courseName}
+                      {lesson.courseName} — {lesson.subjectName || lesson.courseCode}
                     </h3>
                     <p className="text-xs text-white/90 font-medium mt-0.5">
-                      Giảng viên: <strong className="text-white">{classGroup.lecturerName}</strong> · Bắt đầu lúc: {new Date(session.startedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} · Vui lòng quét mã QR để ghi nhận có mặt!
+                      Buổi {lesson.lessonOrder} · Tiết {lesson.startPeriod}–{lesson.endPeriod} ({lesson.startTime}–{lesson.endTime}) · GV: <strong className="text-white">{lesson.lecturerName || 'IUH'}</strong>
                     </p>
                   </div>
                 </div>
@@ -1673,385 +1087,112 @@ function StudentDashboard() {
         </div>
       )}
 
-      {classDetails.length === 0 ? (
-        <div className="bg-white p-12 rounded-2xl shadow-sm border border-iuh-200 text-center space-y-3">
-          <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
-            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 14l9-5-9-5-9 5 9 5z" />
-            </svg>
-          </div>
-          <h3 className="text-base font-bold text-[#022448]">Bạn chưa tham gia lớp học phần nào</h3>
-          <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Vui lòng liên hệ Văn phòng Khoa hoặc Giảng viên để được ghi danh vào lớp học phần trên hệ thống IUH Smart Campus.
-          </p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-          {/* COLUMN 1: Semester Selector & Class List Sidebar with Search Bar & Exam Ban Risk Badges */}
-          <div className="space-y-4">
-            {/* Semester Selector */}
-            <div className="bg-white p-4 rounded-2xl shadow-sm border border-iuh-200 space-y-2">
-              <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block">
-                Chọn Học Kỳ
-              </label>
-              <div className="relative">
-                <select
-                  value={selectedSemester}
-                  onChange={(e) => handleSemesterChange(e.target.value)}
-                  className="w-full text-xs font-black text-[#022448] bg-[#f0f4fc] border border-iuh-200 rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#0055c9] cursor-pointer appearance-none pr-8"
-                >
-                  <option value="Tất cả">📅 Tất cả học kỳ</option>
-                  {semesters.map((sem) => {
-                    const semInfo = semestersList.find((s) => s.name === sem);
-                    const isCurrent = semInfo?.isCurrent;
-                    return (
-                      <option key={sem} value={sem}>
-                        📅 {sem} {isCurrent ? ' [Hiện tại]' : ''}
-                      </option>
-                    );
-                  })}
-                </select>
-                <svg
-                  className="w-4 h-4 text-[#0055c9] absolute right-2.5 top-3 pointer-events-none"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                </svg>
+      {/* Weekly Schedule Grid */}
+      <WeeklyTimetableGrid
+        role="STUDENT"
+        lessons={scheduleLessons}
+        loading={loading}
+        onLessonClick={(lesson) => setSelectedStudentLesson(lesson)}
+      />
+
+      {/* Student Lesson Detail Modal */}
+      {selectedStudentLesson && createPortal(
+        <div className="fixed inset-0 z-[9999] bg-[#022448]/60 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-iuh-200 space-y-4">
+            <div className="flex items-start justify-between pb-3 border-b border-iuh-100">
+              <div>
+                <span className="text-[10px] font-extrabold text-[#0055c9] uppercase bg-[#e5eeff] px-2 py-0.5 rounded border border-[#adc8f5]">
+                  Chi Tiết Buổi Học
+                </span>
+                <h3 className="text-base font-black text-[#022448] mt-1">
+                  {selectedStudentLesson.subjectName || selectedStudentLesson.courseName}
+                </h3>
+                <p className="text-xs text-slate-500 font-semibold">
+                  {selectedStudentLesson.courseName} · {selectedStudentLesson.courseCode}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedStudentLesson(null)}
+                className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-500 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 p-3.5 rounded-2xl bg-[#f0f4fc] border border-iuh-200 text-xs">
+              <div>
+                <span className="text-[10px] font-bold uppercase text-slate-500 block">Buổi & Ngày</span>
+                <span className="font-black text-[#022448]">
+                  Buổi {selectedStudentLesson.lessonOrder} · {selectedStudentLesson.lessonDate.split('-').reverse().join('/')}
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] font-bold uppercase text-slate-500 block">Tiết & Giờ Học</span>
+                <span className="font-black text-[#0055c9]">
+                  Tiết {selectedStudentLesson.startPeriod}–{selectedStudentLesson.endPeriod} ({selectedStudentLesson.startTime}–{selectedStudentLesson.endTime})
+                </span>
+              </div>
+              <div className="col-span-2">
+                <span className="text-[10px] font-bold uppercase text-slate-500 block">Giảng Viên</span>
+                <span className="font-bold text-[#022448]">{selectedStudentLesson.lecturerName || 'IUH'}</span>
               </div>
             </div>
 
-            {/* Class List & Search */}
-            <div className="space-y-2">
-              <h2 className="text-xs font-bold text-slate-400 uppercase tracking-wider px-1">
-                Danh sách lớp học phần ({filteredClassDetails.length})
-              </h2>
-
-              {/* Search Bar for Class List */}
-              <div className="relative">
-                <input
-                  type="text"
-                  placeholder="Tìm mã HP, tên môn..."
-                  value={classSearchQuery}
-                  onChange={(e) => setClassSearchQuery(e.target.value)}
-                  className="w-full text-xs font-medium pl-8 pr-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#0055c9] bg-white shadow-sm"
-                />
-                <svg className="w-4 h-4 text-slate-400 absolute left-2.5 top-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                </svg>
-              </div>
-            </div>
-
-            <div className="bg-white rounded-2xl shadow-sm border border-iuh-200 p-2 space-y-2 max-h-[520px] overflow-y-auto">
-              {filteredClassDetails.length === 0 ? (
-                <div className="p-4 text-center text-xs text-slate-400">Không tìm thấy lớp nào trong học kỳ này.</div>
+            <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50 text-xs flex items-center justify-between">
+              <span className="font-bold text-slate-600">Trạng thái điểm danh:</span>
+              {selectedStudentLesson.sessionStatus === 'ACTIVE' || selectedStudentLesson.sessionStatus === 'REOPENED' ? (
+                <span className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-extrabold">
+                  🟢 Đang mở điểm danh QR
+                </span>
+              ) : selectedStudentLesson.myAttendanceStatus === 'VERIFIED' ? (
+                <span className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 font-extrabold border border-emerald-200">
+                  ✓ Có mặt đúng giờ
+                </span>
+              ) : selectedStudentLesson.myAttendanceStatus === 'LATE' ? (
+                <span className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 font-extrabold border border-amber-200">
+                  ⚠ Đi học muộn
+                </span>
+              ) : selectedStudentLesson.myAttendanceStatus === 'EXCUSED' ? (
+                <span className="px-2.5 py-1 rounded-lg bg-blue-100 text-[#0055c9] font-extrabold border border-blue-200">
+                  Vắng có phép
+                </span>
+              ) : selectedStudentLesson.myAttendanceStatus === 'ABSENT' ? (
+                <span className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-700 font-extrabold border border-rose-200">
+                  ✕ Vắng mặt
+                </span>
               ) : (
-                filteredClassDetails.map((detail) => {
-                  const isSelected = detail.classGroup.id === selectedClassId;
-
-                  return (
-                    <button
-                      key={detail.classGroup.id}
-                      onClick={() => setSelectedClassId(detail.classGroup.id)}
-                      className={`w-full text-left p-3.5 rounded-xl transition-all flex flex-col gap-2 relative overflow-hidden border ${
-                        isSelected
-                          ? 'bg-[#0055c9] text-white border-[#0055c9] shadow-md'
-                          : 'bg-white hover:bg-slate-50 text-[#022448] border-slate-200'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded ${
-                            isSelected ? 'bg-white/20 text-white' : 'bg-blue-50 text-[#0055c9]'
-                          }`}>
-                            {detail.classGroup.courseCode}
-                          </span>
-                          <h3 className={`text-xs font-black mt-1 leading-tight ${isSelected ? 'text-white' : 'text-[#022448]'}`}>
-                            {detail.classGroup.name}
-                          </h3>
-                        </div>
-                      </div>
-
-                      <p className={`text-[11px] truncate ${isSelected ? 'text-blue-100' : 'text-slate-500'}`}>
-                        {detail.classGroup.courseName}
-                      </p>
-
-                      {/* Exam Ban Warning Badge */}
-                      <div className="pt-1 flex items-center justify-between border-t border-white/10 text-[10px] font-bold">
-                        <span className={isSelected ? 'text-blue-100' : 'text-slate-400'}>
-                          {/* Số ngày vắng / tổng số tiết học của môn học */}
-                          Vắng {detail.totalSessions - detail.attendedCount}/{detail.classGroup.totalSessions || 15} buổi ({((Number(detail.totalSessions - detail.attendedCount) / Number(detail.classGroup.totalSessions || 15)) * 100).toFixed(1)}%)
-                        </span>
-
-                        {detail.riskStatus === 'EXAM_BANNED' && (
-                          <span className="px-2 py-0.5 rounded bg-rose-700 text-white font-black animate-pulse shadow-sm">
-                            🛑 ĐÃ BỊ CẤM THI
-                          </span>
-                        )}
-                        {detail.riskStatus === 'ELIGIBLE_BAN' && (
-                          <span className="px-2 py-0.5 rounded bg-rose-500 text-white font-black shadow-sm">
-                            🚨 ĐỦ ĐIỀU KIỆN CẤM THI
-                          </span>
-                        )}
-                        {detail.riskStatus === 'WARNING' && (
-                          <span className={`px-2 py-0.5 rounded font-black ${
-                            isSelected ? 'bg-amber-300 text-amber-950' : 'bg-amber-100 text-amber-800'
-                          }`}>
-                            ⚠️ NGUY CƠ CẤM THI
-                          </span>
-                        )}
-                        {detail.riskStatus === 'SAFE' && (
-                          <span className={`px-2 py-0.5 rounded font-bold ${
-                            isSelected ? 'bg-emerald-400 text-[#022448]' : 'bg-emerald-100 text-emerald-800'
-                          }`}>
-                            ✓ An Toàn
-                          </span>
-                        )}
-                      </div>
-                    </button>
-                  );
-                })
+                <span className="px-2.5 py-1 rounded-lg bg-slate-200 text-slate-700 font-bold">
+                  {selectedStudentLesson.status === 'UPCOMING' ? ' Chưa diễn ra' : ' Chưa có phiên QR'}
+                </span>
               )}
             </div>
+
+            <div className="flex gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setSelectedStudentLesson(null)}
+                className="btn-secondary flex-1 py-2.5 text-xs font-bold"
+              >
+                Đóng
+              </button>
+              {(selectedStudentLesson.sessionStatus === 'ACTIVE' || selectedStudentLesson.sessionStatus === 'REOPENED') &&
+                selectedStudentLesson.myAttendanceStatus !== 'VERIFIED' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedStudentLesson(null);
+                      navigate('/scan');
+                    }}
+                    className="btn-primary flex-1 py-2.5 text-xs font-bold"
+                  >
+                    Quét QR Ngay
+                  </button>
+                )}
+            </div>
           </div>
-
-          {/* COLUMN 2 & 3: Selected Class Details & Attendance Logs */}
-          <div className="lg:col-span-3 space-y-6">
-            {selectedClass && (
-              <>
-                {/* Exam Ban Warning Alert (If Risk or Banned) */}
-                {selectedClass.riskStatus === 'EXAM_BANNED' && (
-                  <div className="bg-rose-100 border-2 border-rose-500 p-4 rounded-2xl text-rose-950 flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-rose-700 text-white flex items-center justify-center font-black shrink-0 text-lg">
-                      🛑
-                    </div>
-                    <div>
-                      <h3 className="text-sm font-black text-rose-950">THÔNG BÁO: BẠN ĐÃ BỊ CẤM THI MÔN NÀY</h3>
-                      <p className="text-xs text-rose-800 mt-0.5">
-                        Học phần này đã bị giảng viên chuyển sang trạng thái <strong>"Đã bị cấm thi"</strong>. Vui lòng liên hệ Giảng viên phụ trách hoặc Phòng Giáo vụ để biết thêm chi tiết.
-                      </p>
-                    </div>
-                  </div>
-                )}
-
-                {selectedClass.riskStatus === 'ELIGIBLE_BAN' && (
-                  <div className="bg-rose-50 border-2 border-rose-300 p-4 rounded-2xl text-rose-900 flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-rose-500 text-white flex items-center justify-center font-black shrink-0 text-lg">
-                      🚨
-                    </div>
-                    <div>
-                      <h3 className="text-sm font-black text-rose-900">CẢNH BÁO: BẠN ĐÃ ĐỦ ĐIỀU KIỆN CẤM THI MÔN NÀY</h3>
-                      <p className="text-xs text-rose-700 mt-0.5">
-                        Tỷ lệ điểm danh hiện tại ({selectedClass.attendancePercent}%) dưới mức 80% quy định. Hiện tại giảng viên chưa cấm thi nhưng bạn đã <strong>đủ điều kiện cấm thi</strong>. Vui lòng liên hệ giảng viên môn học ngay lập tức để được hỗ trợ.
-                      </p>
-                    </div>
-                  </div>
-                )}
-
-                {selectedClass.riskStatus === 'WARNING' && (
-                  <div className="bg-amber-50 border-2 border-amber-300 p-4 rounded-2xl text-amber-900 flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center font-black shrink-0 text-lg">
-                      ⚠️
-                    </div>
-                    <div>
-                      <h3 className="text-sm font-black text-amber-900">CẢNH BÁO: NGUY CƠ CẤM THI LỚP {selectedClass.classGroup.name}</h3>
-                      <p className="text-xs text-amber-800 mt-0.5">
-                        Bạn đã vắng {selectedClass.totalSessions - selectedClass.attendedCount} buổi. Tỷ lệ điểm danh đang ở mức rủi ro ({selectedClass.attendancePercent}%). Hãy chú ý đi học đầy đủ các buổi còn lại!
-                      </p>
-                    </div>
-                  </div>
-                )}
-
-                {/* Class Metric Cards */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  {/* Card 1: Attendance Rate */}
-                  <div className="bg-white p-5 rounded-2xl shadow-sm border border-iuh-200">
-                    <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Tỷ Lệ Điểm Danh Đúng Giờ</span>
-                    <div className="flex items-baseline justify-between mt-2">
-                      <p className="text-3xl font-black text-[#0055c9] font-display">{selectedClass.attendancePercent}%</p>
-                      <span className="text-xs font-bold text-slate-500">
-                        {selectedClass.attendedCount}/{selectedClass.totalSessions} buổi
-                      </span>
-                    </div>
-                    <div className="w-full bg-slate-100 rounded-full h-2 mt-3 overflow-hidden">
-                      <div
-                        className={`h-2 rounded-full transition-all ${
-                          selectedClass.attendancePercent >= 85
-                            ? 'bg-emerald-500'
-                            : selectedClass.attendancePercent >= 80
-                            ? 'bg-amber-500'
-                            : 'bg-rose-500'
-                        }`}
-                        style={{ width: `${Math.min(100, selectedClass.attendancePercent)}%` }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Card 2: Exam Ban Status */}
-                  <div className="bg-white p-5 rounded-2xl shadow-sm border border-iuh-200">
-                    <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Trạng Thái Dự Thi</span>
-                    <p className="text-xl font-black mt-2">
-                      {selectedClass.riskStatus === 'EXAM_BANNED' && (
-                        <span className="text-rose-700 font-extrabold">Đã bị cấm thi</span>
-                      )}
-                      {selectedClass.riskStatus === 'ELIGIBLE_BAN' && (
-                        <span className="text-rose-600 font-extrabold">Đủ điều kiện cấm thi</span>
-                      )}
-                      {selectedClass.riskStatus === 'WARNING' && (
-                        <span className="text-amber-600 font-extrabold">Nguy cơ cấm thi</span>
-                      )}
-                      {selectedClass.riskStatus === 'SAFE' && (
-                        <span className="text-emerald-600 font-extrabold">An Toàn Dự Thi</span>
-                      )}
-                    </p>
-                    <p className="text-[11px] text-slate-400 font-medium mt-1">
-                      Giảng viên: <strong className="text-[#022448]">{selectedClass.classGroup.lecturerName}</strong>
-                    </p>
-                  </div>
-
-                  {/* Card 3: Overall Attendance Score */}
-                  <div className="bg-white p-5 rounded-2xl shadow-sm border border-iuh-200">
-                    <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Điểm Chuyên Cần Trung Bình</span>
-                    <p className="text-3xl font-black mt-2">
-                      {selectedClass.scoreConfig.enabled && selectedClass.scoreSummary ? (
-                        <span className="text-[#0055c9]">{selectedClass.scoreSummary.averageScore} <span className="text-xs font-bold text-slate-400">/ 10</span></span>
-                      ) : (
-                        <span className="text-slate-400 text-lg font-bold">Không có</span>
-                      )}
-                    </p>
-                    <p className="text-[11px] text-slate-400 font-medium mt-1">
-                      {selectedClass.scoreConfig.enabled ? 'Đã bật tính điểm theo buổi' : 'Chưa áp dụng tính điểm'}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Session Attendance Logs & Scores Table */}
-                <div className="bg-white rounded-2xl shadow-sm border border-iuh-200 p-6 space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <h2 className="text-base font-black text-[#022448]">
-                      Lịch Sử Điểm Danh & Điểm Chuyên Cần — {selectedClass.classGroup.name}
-                    </h2>
-                    <span className="text-xs text-slate-500 font-semibold">
-                      Tổng số {selectedClass.sessions.length} buổi học đã diễn ra
-                    </span>
-                  </div>
-
-                  <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-[#f0f4fc] text-[#022448] font-bold border-b border-slate-200">
-                        <tr>
-                          <th className="p-3">Buổi</th>
-                          <th className="p-3">Thời Gian Diễn Ra</th>
-                          <th className="p-3 text-center">Trạng Thái Điểm Danh</th>
-                          <th className="p-3 text-center">Thời Gian Quét QR</th>
-                          <th className="p-3 text-center font-black bg-blue-100/50 text-[#0055c9]">
-                            Điểm Chuyên Cần Buổi
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 font-medium">
-                        {selectedClass.sessions.length === 0 ? (
-                          <tr>
-                            <td colSpan={5} className="p-8 text-center text-slate-400">
-                              Chưa có buổi học nào được khởi tạo cho lớp này.
-                            </td>
-                          </tr>
-                        ) : (
-                          selectedClass.sessions.map((session, idx) => {
-                            const record = selectedClass.myRecords.find((r) => String(r.sessionId) === String(session.id));
-                            
-                            // Find score item for this session if scoring is enabled
-                            const scoreItem = selectedClass.scoreConfig.enabled && selectedClass.scoreSummary
-                              ? selectedClass.scoreSummary.sessionScores.find((ss) => String(ss.sessionId) === String(session.id))
-                              : null;
-
-                            const isAttended = record && record.verificationStatus === 'VERIFIED';
-                            const isLate = record && record.verificationStatus === 'LATE';
-                            const isExcused = record && record.verificationStatus === 'EXCUSED';
-                            const isDuplicate = record && record.verificationStatus === 'DUPLICATE';
-                            const isAbsent = !record || record.verificationStatus === 'ABSENT' || record.verificationStatus === 'REJECTED';
-
-                            return (
-                              <tr key={session.id} className="hover:bg-blue-50/40 transition-colors">
-                                <td className="p-3 font-bold text-[#022448]">
-                                  Buổi {selectedClass.sessions.length - idx}
-                                </td>
-                                <td className="p-3 text-slate-600">
-                                  {new Date(session.startedAt).toLocaleString('vi-VN', {
-                                    weekday: 'short',
-                                    day: '2-digit',
-                                    month: '2-digit',
-                                    year: 'numeric',
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                  })}
-                                </td>
-                                <td className="p-3 text-center">
-                                  {isAttended && (
-                                    <span className="px-2.5 py-1 rounded-lg text-xs font-extrabold bg-[#d1fae5] text-[#065f46] border border-[#a7f3d0]">
-                                      ✓ Có mặt đúng giờ
-                                    </span>
-                                  )}
-                                  {isLate && (
-                                    <span className="px-2.5 py-1 rounded-lg text-xs font-extrabold bg-amber-100 text-amber-800 border border-amber-200">
-                                      ⚠ Đi học muộn
-                                    </span>
-                                  )}
-                                  {isExcused && (
-                                    <span className="px-2.5 py-1 rounded-lg text-xs font-extrabold bg-blue-50 text-[#0055c9] border border-blue-200">
-                                      Vắng có phép
-                                    </span>
-                                  )}
-                                  {isDuplicate && (
-                                    <span className="px-2.5 py-1 rounded-lg text-xs font-extrabold bg-amber-50 text-amber-800 border border-amber-200">
-                                      Nghi vấn quét trùng
-                                    </span>
-                                  )}
-                                  {isAbsent && !isExcused && !isLate && (
-                                    <span className="px-2.5 py-1 rounded-lg text-xs font-extrabold bg-[#ffdad6] text-[#ba1a1a] border border-[#ffb4ab]">
-                                      ✕ Vắng mặt
-                                    </span>
-                                  )}
-                                </td>
-                                <td className="p-3 text-center text-slate-500 font-mono">
-                                  {record?.scannedAt ? (
-                                    new Date(record.scannedAt).toLocaleTimeString('vi-VN')
-                                  ) : (
-                                    <span className="text-slate-400 italic">Chưa quét</span>
-                                  )}
-                                </td>
-                                <td className="p-3 text-center bg-blue-50/30">
-                                  {selectedClass.scoreConfig.enabled ? (
-                                    scoreItem ? (
-                                      <span className={`px-2.5 py-1 rounded-lg text-xs font-black border ${
-                                        scoreItem.score >= 8
-                                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                          : scoreItem.score >= 5
-                                          ? 'bg-amber-50 text-amber-700 border-amber-200'
-                                          : 'bg-rose-50 text-rose-700 border-rose-200'
-                                      }`}>
-                                        {scoreItem.score}
-                                      </span>
-                                    ) : (
-                                      <span className="text-slate-400 font-semibold">Chưa tính</span>
-                                    )
-                                  ) : (
-                                    <span className="text-slate-400 font-semibold italic">Không có</span>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

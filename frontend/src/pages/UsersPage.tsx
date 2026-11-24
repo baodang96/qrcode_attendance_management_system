@@ -349,7 +349,7 @@ export default function UsersPage() {
                         {u.role === 'STUDENT' ? (
                           u.classGroupName ? (
                             <span className="font-bold text-[#0055c9] bg-blue-50 px-2 py-0.5 rounded-lg border border-blue-200">
-                              🏫 {u.classGroupName}
+                               {u.classGroupName}
                             </span>
                           ) : (
                             <span className="text-slate-400 italic">Chưa gán</span>
@@ -557,7 +557,7 @@ export default function UsersPage() {
                     <option value="">-- Chọn hoặc để trống --</option>
                     {nominalClasses.map((nc) => (
                       <option key={nc.id} value={nc.id}>
-                        🏫 {nc.name} {nc.departmentName ? `(${nc.departmentName})` : ''}
+                         {nc.name} {nc.departmentName ? `(${nc.departmentName})` : ''}
                       </option>
                     ))}
                   </select>
@@ -715,7 +715,7 @@ export default function UsersPage() {
                     <option value="">-- Chọn hoặc để trống --</option>
                     {nominalClasses.map((nc) => (
                       <option key={nc.id} value={nc.id}>
-                        🏫 {nc.name} {nc.departmentName ? `(${nc.departmentName})` : ''}
+                         {nc.name} {nc.departmentName ? `(${nc.departmentName})` : ''}
                       </option>
                     ))}
                   </select>
