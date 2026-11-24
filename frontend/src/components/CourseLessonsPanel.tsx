@@ -83,27 +83,27 @@ export default function CourseLessonsPanel({
     if (lesson.status === 'IN_PROGRESS') {
       return (
         <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300">
-          🟢 Đang diễn ra
+          Đang diễn ra
         </span>
       );
     }
     if (lesson.status === 'COMPLETED') {
       return (
         <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-blue-100 text-[#0055c9] border border-blue-200">
-          ✓ Đã điểm danh ({lesson.attendanceCount ?? 0}/{lesson.enrolledCount ?? 0} SV)
+          Đã điểm danh ({lesson.attendanceCount ?? 0}/{lesson.enrolledCount ?? 0} SV)
         </span>
       );
     }
     if (lesson.status === 'MISSED') {
       return (
         <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-slate-100 text-slate-500 border border-slate-200">
-          ⚪ Bỏ trống (Không tạo QR)
+          Bỏ trống (Không tạo QR)
         </span>
       );
     }
     return (
       <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-sky-50 text-sky-700 border border-sky-200">
-        🕒 Chưa diễn ra
+        Chưa diễn ra
       </span>
     );
   };
@@ -198,14 +198,14 @@ export default function CourseLessonsPanel({
                             onClick={() => openEditModal(lesson)}
                             className="px-3 py-1.5 rounded-xl bg-[#0055c9] hover:bg-blue-700 text-white text-[11px] font-bold shadow-sm cursor-pointer transition-all"
                           >
-                            ✏️ Chỉnh Sửa
+                            Chỉnh Sửa
                           </button>
                         ) : (
                           <span
                             className="px-2.5 py-1 rounded-xl bg-slate-100 text-slate-400 border border-slate-200 text-[11px] font-bold cursor-not-allowed"
                             title="Buổi học đã diễn ra nên bị khóa, không thể chỉnh sửa"
                           >
-                            🔒 Đã khóa
+                            Đã khóa
                           </span>
                         )
                       )}

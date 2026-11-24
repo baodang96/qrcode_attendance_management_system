@@ -371,18 +371,41 @@ export default function ClassManagementPage() {
     return list;
   }, [semestersList, classGroups]);
 
-  // Search & Semester Filtering for Class Groups
-  const filteredClasses = classGroups.filter((cg) => {
-    const matchesSearch =
-      cg.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (cg.courseCode && cg.courseCode.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (cg.courseName && cg.courseName.toLowerCase().includes(searchQuery.toLowerCase()));
+  // Search, Semester Filtering & Sort (newest -> oldest when viewing all semesters)
+  const filteredClasses = useMemo(() => {
+    const semStartMap = new Map<string, string>();
+    allSemesters.forEach((s) => {
+      if (s.name) semStartMap.set(s.name, s.startDate || '');
+    });
 
-    const matchesSemester =
-      semesterFilter === 'ALL' || (cg.semester || 'HK2 (2025-2026)') === semesterFilter;
+    return classGroups
+      .filter((cg) => {
+        const matchesSearch =
+          cg.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          (cg.courseCode && cg.courseCode.toLowerCase().includes(searchQuery.toLowerCase())) ||
+          (cg.courseName && cg.courseName.toLowerCase().includes(searchQuery.toLowerCase()));
 
-    return matchesSearch && matchesSemester;
-  });
+        const matchesSemester =
+          semesterFilter === 'ALL' || (cg.semester || 'HK2 (2025-2026)') === semesterFilter;
+
+        return matchesSearch && matchesSemester;
+      })
+      .sort((a, b) => {
+        const startA = semStartMap.get(a.semester || '') || '';
+        const startB = semStartMap.get(b.semester || '') || '';
+        if (startA !== startB) {
+          return startB.localeCompare(startA);
+        }
+        const semCmp = (b.semester || '').localeCompare(a.semester || '');
+        if (semCmp !== 0) return semCmp;
+        const idA = Number(a.id);
+        const idB = Number(b.id);
+        if (!Number.isNaN(idA) && !Number.isNaN(idB)) {
+          return idB - idA;
+        }
+        return String(b.id).localeCompare(String(a.id));
+      });
+  }, [classGroups, allSemesters, searchQuery, semesterFilter]);
 
   // Multi-Criteria Filtering for Enrolled Students (Search + Gender + Safety Rate + Exam Ban Status)
   const filteredStudents = students.filter((st) => {
@@ -861,7 +884,7 @@ export default function ClassManagementPage() {
                                 className="px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-400 font-bold text-xs flex items-center gap-1 select-none"
                                 title="Học kỳ đã kết thúc, giảng viên không thể thay đổi trạng thái"
                               >
-                                🔒 Đã kết thúc
+                                Đã kết thúc
                               </span>
                             ) : (
                               <button

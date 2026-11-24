@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { View, Text, FlatList, TouchableOpacity, RefreshControl, Dimensions, Switch, TextInput, ScrollView, Modal as RNModal } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter, useFocusEffect } from 'expo-router';
+import { useRouter, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import * as Location from 'expo-location';
 import QRCode from 'react-native-qrcode-svg';
 import Toast from 'react-native-toast-message';
@@ -19,8 +19,11 @@ const QR_SIZE = Math.min(260, Dimensions.get('window').width - 120);
 
 export default function LecturerSessionsScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ autoOpenSessionId?: string; autoReopenSessionId?: string }>();
+  const [handledParamId, setHandledParamId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'CLOSED'>('ALL');
   const [selectedSemester, setSelectedSemester] = useState<string>('ALL');
+  const [selectedFilterClassId, setSelectedFilterClassId] = useState<string>('ALL');
   const [qrModalSession, setQrModalSession] = useState<SessionResponse | null>(null);
   const [showPinCode, setShowPinCode] = useState<boolean>(false);
   const [createModalVisible, setCreateModalVisible] = useState(false);
@@ -60,6 +63,23 @@ export default function LecturerSessionsScreen() {
     }, [refetch])
   );
 
+  useEffect(() => {
+    if (!sessions || sessions.length === 0) return;
+    if (params.autoOpenSessionId && handledParamId !== `open:${params.autoOpenSessionId}`) {
+      const target = sessions.find((s) => String(s.id) === String(params.autoOpenSessionId));
+      if (target) {
+        setQrModalSession(target);
+        setHandledParamId(`open:${params.autoOpenSessionId}`);
+      }
+    } else if (params.autoReopenSessionId && handledParamId !== `reopen:${params.autoReopenSessionId}`) {
+      const target = sessions.find((s) => String(s.id) === String(params.autoReopenSessionId));
+      if (target) {
+        handleOpenReopenModal(target);
+        setHandledParamId(`reopen:${params.autoReopenSessionId}`);
+      }
+    }
+  }, [sessions, params.autoOpenSessionId, params.autoReopenSessionId, handledParamId]);
+
   // Load semesters from API
   useEffect(() => {
     apiService
@@ -69,6 +89,7 @@ export default function LecturerSessionsScreen() {
         const current = data.find((s) => s.isCurrent);
         if (current) {
           setCreateSemester(current.name);
+          setSelectedSemester(current.name);
         }
       })
       .catch((err) => {
@@ -329,11 +350,24 @@ export default function LecturerSessionsScreen() {
     }
   };
 
+  const filterableClasses = useMemo(() => {
+    return (classGroups || []).filter((cg) => {
+      if (selectedSemester === 'ALL') return true;
+      const sem = cg.semester || (cg as any).semesterName;
+      return sem === selectedSemester;
+    });
+  }, [classGroups, selectedSemester]);
+
   const filteredSessions = (sessions || []).filter((s) => {
     if (selectedSemester !== 'ALL') {
       const group = (classGroups || []).find((g) => g.id === s.classGroupId);
       const sem = group?.semester || (group as any)?.semesterName;
-      if (sem && sem !== selectedSemester) {
+      if (sem !== selectedSemester) {
+        return false;
+      }
+    }
+    if (selectedFilterClassId !== 'ALL') {
+      if (String(s.classGroupId) !== String(selectedFilterClassId)) {
         return false;
       }
     }
@@ -381,7 +415,10 @@ export default function LecturerSessionsScreen() {
         <View className="px-5 mb-2">
           <ScrollView horizontal showsHorizontalScrollIndicator={false} className="py-0.5">
             <TouchableOpacity
-              onPress={() => setSelectedSemester('ALL')}
+              onPress={() => {
+                setSelectedSemester('ALL');
+                setSelectedFilterClassId('ALL');
+              }}
               className={`px-3 py-1 rounded-full mr-1.5 border ${
                 selectedSemester === 'ALL'
                   ? 'bg-iuh-600 border-iuh-600'
@@ -404,7 +441,10 @@ export default function LecturerSessionsScreen() {
               return (
                 <TouchableOpacity
                   key={sem}
-                  onPress={() => setSelectedSemester(sem)}
+                  onPress={() => {
+                    setSelectedSemester(sem);
+                    setSelectedFilterClassId('ALL');
+                  }}
                   className={`px-3 py-1 rounded-full mr-1.5 border flex-row items-center ${
                     isSelected
                       ? 'bg-iuh-600 border-iuh-600'
@@ -433,6 +473,53 @@ export default function LecturerSessionsScreen() {
                       </Text>
                     </View>
                   )}
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        </View>
+      )}
+
+      {/* Class Filter Bar */}
+      {filterableClasses.length > 0 && (
+        <View className="px-5 mb-2">
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} className="py-0.5">
+            <TouchableOpacity
+              onPress={() => setSelectedFilterClassId('ALL')}
+              className={`px-3 py-1 rounded-full mr-1.5 border ${
+                selectedFilterClassId === 'ALL'
+                  ? 'bg-[#022448] border-[#022448]'
+                  : 'bg-white border-gray-200'
+              }`}
+            >
+              <Text
+                className={`text-[11px] font-bold ${
+                  selectedFilterClassId === 'ALL' ? 'text-white' : 'text-figma-subtext'
+                }`}
+              >
+                Tất cả lớp ({filterableClasses.length})
+              </Text>
+            </TouchableOpacity>
+
+            {filterableClasses.map((cg) => {
+              const isSelected = selectedFilterClassId === cg.id;
+              return (
+                <TouchableOpacity
+                  key={cg.id}
+                  onPress={() => setSelectedFilterClassId(cg.id)}
+                  className={`px-3 py-1 rounded-full mr-1.5 border ${
+                    isSelected
+                      ? 'bg-[#022448] border-[#022448]'
+                      : 'bg-white border-gray-200'
+                  }`}
+                >
+                  <Text
+                    className={`text-[11px] font-bold ${
+                      isSelected ? 'text-white' : 'text-figma-subtext'
+                    }`}
+                  >
+                    {cg.name} ({cg.courseCode})
+                  </Text>
                 </TouchableOpacity>
               );
             })}
@@ -842,9 +929,9 @@ export default function LecturerSessionsScreen() {
                       {gettingLocation
                         ? 'Đang lấy vị trí thiết bị...'
                         : gpsCoords
-                        ? `📍 Tọa độ: ${gpsCoords.lat.toFixed(4)}, ${gpsCoords.lng.toFixed(4)}`
+                        ? `Tọa độ: ${gpsCoords.lat.toFixed(4)}, ${gpsCoords.lng.toFixed(4)}`
                         : reopenModalSession.latitude && reopenModalSession.longitude
-                        ? `📍 Tọa độ cũ: ${reopenModalSession.latitude.toFixed(4)}, ${reopenModalSession.longitude.toFixed(4)}`
+                        ? `Tọa độ cũ: ${reopenModalSession.latitude.toFixed(4)}, ${reopenModalSession.longitude.toFixed(4)}`
                         : 'Chưa có tọa độ GPS'}
                     </Text>
                     <TouchableOpacity onPress={fetchLocation} disabled={gettingLocation}>
@@ -1110,7 +1197,7 @@ export default function LecturerSessionsScreen() {
                   {gettingLocation
                     ? 'Đang lấy vị trí thiết bị...'
                     : gpsCoords
-                    ? `📍 Tọa độ: ${gpsCoords.lat.toFixed(6)}, ${gpsCoords.lng.toFixed(6)}`
+                    ? `Tọa độ: ${gpsCoords.lat.toFixed(6)}, ${gpsCoords.lng.toFixed(6)}`
                     : 'Chưa có tọa độ GPS'}
                 </Text>
                 <TouchableOpacity onPress={fetchLocation} disabled={gettingLocation}>
@@ -1126,7 +1213,7 @@ export default function LecturerSessionsScreen() {
         {/* 5. Cấu hình bảo mật tự động banner (như trên web) */}
         <View className="p-3 bg-blue-50/60 border border-blue-200 rounded-xl mb-4">
           <Text className="text-[11px] font-bold text-figma-navy mb-1">
-            🔒 Cấu hình bảo mật tự động:
+            Cấu hình bảo mật tự động:
           </Text>
           <Text className="text-[10px] text-iuh-800 leading-3.5">
             • Mã QR tự xoay vòng token mỗi 15 giây{'\n'}

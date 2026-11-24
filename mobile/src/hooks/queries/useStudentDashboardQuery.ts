@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { apiService } from '@/services/api';
 import {
   ClassGroupDto,
+  CourseLessonDto,
   SessionResponse,
   AttendanceResponse,
   ScoreConfig,
@@ -25,6 +26,7 @@ export interface StudentClassDetail {
 
 export interface StudentDashboardData {
   classDetails: StudentClassDetail[];
+  scheduleLessons: CourseLessonDto[];
   totalAttended: number;
   totalMissed: number;
   overallPercent: number;

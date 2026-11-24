@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { sessionService, SessionResponse, ClassGroup } from '../services/sessionService';
 import { classService, SemesterDto, CurrentLessonStatusDto } from '../services/classService';
@@ -8,12 +9,15 @@ import { NotificationModal } from '../components/NotificationModal';
 
 export default function SessionsPage() {
   const { user } = useAuth();
+  const location = useLocation();
   const isAdmin = user?.role === 'ADMIN';
   const [sessions, setSessions] = useState<SessionResponse[]>([]);
   const [classGroups, setClassGroups] = useState<ClassGroup[]>([]);
   const [semesters, setSemesters] = useState<string[]>([]);
   const [semestersList, setSemestersList] = useState<SemesterDto[]>([]);
   const [selectedSemester, setSelectedSemester] = useState<string>('Tất cả');
+  const [filterSemester, setFilterSemester] = useState<string>('ALL');
+  const [filterClassGroupId, setFilterClassGroupId] = useState<string>('ALL');
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [selectedGroupId, setSelectedGroupId] = useState('');
@@ -156,11 +160,31 @@ export default function SessionsPage() {
       const currentSem = semList.find((item: SemesterDto) => item.isCurrent);
       if (currentSem && combinedSemesters.includes(currentSem.name)) {
         setSelectedSemester(currentSem.name);
+        setFilterSemester(currentSem.name);
       } else if (combinedSemesters.length > 0) {
-        setSelectedSemester(combinedSemesters[combinedSemesters.length - 1]);
+        const latest = combinedSemesters[combinedSemesters.length - 1];
+        setSelectedSemester(latest);
+        setFilterSemester(latest);
       }
 
       if (g.length > 0) setSelectedGroupId(g[0].id);
+
+      const navState = location.state as { autoOpenSessionId?: string; autoReopenSessionId?: string } | null;
+      if (navState?.autoOpenSessionId) {
+        const target = sorted.find(item => String(item.id) === String(navState.autoOpenSessionId));
+        if (target) {
+          setQrModal(target);
+          setSecondsRemaining(15);
+          setShowPinCode(false);
+        }
+        window.history.replaceState({}, document.title);
+      } else if (navState?.autoReopenSessionId) {
+        const target = sorted.find(item => String(item.id) === String(navState.autoReopenSessionId));
+        if (target) {
+          openReopenModal(target);
+        }
+        window.history.replaceState({}, document.title);
+      }
     }).finally(() => setLoading(false));
   }, []);
 
@@ -168,6 +192,29 @@ export default function SessionsPage() {
     if (selectedSemester === 'Tất cả') return classGroups;
     return classGroups.filter(g => !g.semester || g.semester === selectedSemester);
   }, [classGroups, selectedSemester]);
+
+  const filterableClassGroups = useMemo(() => {
+    if (filterSemester === 'ALL') return classGroups;
+    return classGroups.filter(g => g.semester === filterSemester);
+  }, [classGroups, filterSemester]);
+
+  const filteredSessions = useMemo(() => {
+    const classSemesterMap = new Map<string, string>();
+    classGroups.forEach((g) => {
+      classSemesterMap.set(String(g.id), g.semester || '');
+    });
+
+    return sessions.filter((s) => {
+      if (filterSemester !== 'ALL') {
+        const sem = classSemesterMap.get(String(s.classGroupId)) || '';
+        if (sem !== filterSemester) return false;
+      }
+      if (filterClassGroupId !== 'ALL') {
+        if (String(s.classGroupId) !== String(filterClassGroupId)) return false;
+      }
+      return true;
+    });
+  }, [sessions, classGroups, filterSemester, filterClassGroupId]);
 
   useEffect(() => {
     if (filteredClassGroupsForModal.length > 0) {
@@ -1158,26 +1205,115 @@ export default function SessionsPage() {
         document.body
       )}
 
+      {/* Filter Bar: Học kỳ & Lớp học phần */}
+      <div className="glass-card p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-1 flex-wrap">
+          <div className="flex items-center gap-2">
+            <label className="text-xs font-extrabold text-[#022448] whitespace-nowrap">
+              Học kỳ:
+            </label>
+            <select
+              value={filterSemester}
+              onChange={(e) => {
+                setFilterSemester(e.target.value);
+                setFilterClassGroupId('ALL');
+              }}
+              className="text-xs font-bold bg-white border border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:border-[#0055c9] shadow-sm cursor-pointer min-w-[180px]"
+            >
+              <option value="ALL">📅 Tất cả học kỳ</option>
+              {[...semesters].reverse().map((sem) => {
+                const isCurrent = semestersList.find((s) => s.name === sem)?.isCurrent;
+                return (
+                  <option key={sem} value={sem}>
+                    📅 {sem} {isCurrent ? '[Hiện tại]' : ''}
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <label className="text-xs font-extrabold text-[#022448] whitespace-nowrap">
+              Lớp học phần:
+            </label>
+            <select
+              value={filterClassGroupId}
+              onChange={(e) => setFilterClassGroupId(e.target.value)}
+              className="text-xs font-bold bg-white border border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:border-[#0055c9] shadow-sm cursor-pointer min-w-[220px] max-w-[320px]"
+            >
+              <option value="ALL">Tất cả lớp ({filterableClassGroups.length})</option>
+              {filterableClassGroups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.courseCode} - {g.name} ({g.courseName})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {(filterClassGroupId !== 'ALL' || filterSemester === 'ALL') && (
+            <button
+              type="button"
+              onClick={() => {
+                const current = semestersList.find((s) => s.isCurrent);
+                if (current && semesters.includes(current.name)) {
+                  setFilterSemester(current.name);
+                } else {
+                  setFilterSemester('ALL');
+                }
+                setFilterClassGroupId('ALL');
+              }}
+              className="text-xs font-bold text-[#0055c9] bg-[#e5eeff] hover:bg-[#d5e3ff] px-3 py-2 rounded-xl border border-[#adc8f5] transition-colors cursor-pointer"
+            >
+              Mặc định (HK hiện tại)
+            </button>
+          )}
+        </div>
+
+        <div className="text-xs font-bold text-[#0055c9] bg-[#e5eeff] px-3.5 py-2 rounded-xl border border-[#adc8f5] whitespace-nowrap self-start md:self-auto">
+          Hiển thị: <strong>{filteredSessions.length}</strong> / {sessions.length} phiên
+        </div>
+      </div>
+
       {/* Sessions List Table */}
-      {sessions.length === 0 ? (
+      {filteredSessions.length === 0 ? (
         <div className="glass-card p-12 text-center">
           <div className="w-16 h-16 mx-auto rounded-full bg-[#e5eeff] flex items-center justify-center text-[#0055c9] mb-4">
             <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
             </svg>
           </div>
-          <h3 className="text-lg font-black text-[#022448]">Chưa có phiên điểm danh nào</h3>
-          <p className="text-[#43474e] text-sm mt-1 mb-6 font-medium">Bấm vào nút "Mở Phiên Điểm Danh Mới" ở trên để tạo mã QR cho lớp học</p>
-          <button onClick={() => setShowCreate(true)} className="btn-primary">Tạo Phiên Đầu Tiên</button>
+          <h3 className="text-lg font-black text-[#022448]">
+            {sessions.length === 0 ? 'Chưa có phiên điểm danh nào' : 'Không có phiên điểm danh phù hợp bộ lọc'}
+          </h3>
+          <p className="text-[#43474e] text-sm mt-1 mb-6 font-medium">
+            {sessions.length === 0
+              ? 'Bấm vào nút "Mở Phiên Điểm Danh Mới" ở trên để tạo mã QR cho lớp học'
+              : 'Thử chọn học kỳ hoặc lớp học phần khác để xem lịch sử phiên điểm danh.'}
+          </p>
+          <div className="flex items-center justify-center gap-3">
+            {sessions.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFilterSemester('ALL');
+                  setFilterClassGroupId('ALL');
+                }}
+                className="btn-secondary"
+              >
+                Xem Tất Cả Phiên
+              </button>
+            )}
+            <button onClick={() => setShowCreate(true)} className="btn-primary">Tạo Phiên Mới</button>
+          </div>
         </div>
       ) : (
         <div className="space-y-4">
           <div className="flex items-center justify-between px-2 text-xs font-bold text-[#43474e] uppercase tracking-wider">
-            <span>Danh sách phiên gần đây ({sessions.length})</span>
+            <span>Danh sách phiên ({filteredSessions.length})</span>
             <span>Trạng thái hoạt động</span>
           </div>
 
-          {sessions.map((session) => (
+          {filteredSessions.map((session) => (
             <div key={session.id} className="glass-card p-5 hover:border-[#adc8f5] transition-all duration-200">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex-1">

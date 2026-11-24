@@ -349,7 +349,7 @@ export default function ImportReviewPage() {
             </button>
           ) : (
             <div className="p-2.5 rounded-xl bg-slate-100 border border-slate-200 text-[11px] font-semibold text-slate-500 text-center">
-              🔒 Tạo lớp mới dành riêng cho Quản trị viên
+              Tạo lớp mới dành riêng cho Quản trị viên
             </div>
           )}
         </div>

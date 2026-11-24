@@ -1,11 +1,17 @@
 package com.example.attendance.service;
 
 import com.example.attendance.dto.CourseLessonDto;
+import com.example.attendance.entity.AttendanceRecord;
 import com.example.attendance.entity.ClassSession;
 import com.example.attendance.entity.Course;
 import com.example.attendance.entity.CourseLesson;
+import com.example.attendance.entity.Semester;
 import com.example.attendance.entity.SessionStatus;
+import com.example.attendance.entity.StudentEnrollment;
 import com.example.attendance.entity.StudyPeriod;
+import com.example.attendance.entity.Subject;
+import com.example.attendance.entity.User;
+import com.example.attendance.entity.VerificationStatus;
 import com.example.attendance.repository.AttendanceRecordRepository;
 import com.example.attendance.repository.ClassSessionRepository;
 import com.example.attendance.repository.CourseLessonRepository;
@@ -561,6 +567,106 @@ class CourseLessonServiceTest {
             CourseLessonDto missed = service.toDto(lesson, null, 20, vnInstant(2026, 9, 10, 9, 1));
             assertEquals("MISSED", missed.getStatus());
             assertFalse(missed.isEditable());
+        }
+    }
+
+    @Nested
+    @DisplayName("5. Lấy lịch học / giảng dạy tổng hợp (/api/schedule)")
+    class ScheduleForUserTests {
+
+        @Test
+        @DisplayName("Giảng viên nhận đủ thông tin môn học, cờ canCreateQr đúng giờ và session đã tạo")
+        void lecturerScheduleIncludesAllCoursesAndCanCreateQr() {
+            Subject subj = new Subject();
+            subj.setCode("CS201");
+            subj.setName("Lập Trình Web");
+
+            User lecturer = new User();
+            lecturer.setId(1L);
+            lecturer.setName("TS. Nguyễn Văn A");
+
+            Semester sem = new Semester();
+            sem.setName("HK1-2026-2027");
+
+            Course c = makeCourse(10L, 15, 45);
+            c.setCode("CS201-01");
+            c.setSubject(subj);
+            c.setLecturer(lecturer);
+            c.setSemester(sem);
+
+            // Clock mặc định setUp là 2026-09-10 08:00 VN -> Buổi 1 (06:30-09:00) đang diễn ra
+            CourseLesson activeLesson = new CourseLesson(c, 1, LocalDate.of(2026, 9, 10), 3, 1);
+            activeLesson.setId(101L);
+
+            CourseLesson upcomingLesson = new CourseLesson(c, 2, LocalDate.of(2026, 9, 17), 3, 1);
+            upcomingLesson.setId(102L);
+
+            when(courseRepository.findByLecturerId(1L)).thenReturn(List.of(c));
+            when(lessonRepository.findByCourseIdInOrderByLessonDateAscStartPeriodAsc(List.of(10L)))
+                    .thenReturn(List.of(activeLesson, upcomingLesson));
+            when(sessionRepository.findByCourseIdIn(List.of(10L))).thenReturn(Collections.emptyList());
+            when(enrollmentRepository.countByCourseId(10L)).thenReturn(45L);
+
+            List<CourseLessonDto> result = service.getScheduleForUser(1L, "ROLE_LECTURER", null, null, null);
+            assertEquals(2, result.size());
+
+            CourseLessonDto first = result.get(0);
+            assertEquals("Lập Trình Web", first.getSubjectName());
+            assertEquals("DHKTPM17A - Nhóm 1", first.getCourseName());
+            assertEquals("TS. Nguyễn Văn A", first.getLecturerName());
+            assertEquals("HK1-2026-2027", first.getSemesterName());
+            assertEquals(45L, first.getEnrolledCount());
+            assertEquals(Boolean.TRUE, first.getCanCreateQr());
+
+            CourseLessonDto second = result.get(1);
+            assertEquals(Boolean.FALSE, second.getCanCreateQr());
+        }
+
+        @Test
+        @DisplayName("Sinh viên nhận trạng thái điểm danh cá nhân VERIFIED, ABSENT và NONE chính xác theo từng buổi")
+        void studentSchedulePopulatesAttendanceStatuses() {
+            Course c = makeCourse(20L, 15, 45);
+
+            CourseLesson lessonVerified = new CourseLesson(c, 1, LocalDate.of(2026, 9, 3), 3, 1);
+            lessonVerified.setId(201L);
+            ClassSession s1 = new ClassSession();
+            s1.setId(501L);
+            s1.setCourse(c);
+            s1.setLesson(lessonVerified);
+            s1.setStatus(SessionStatus.CLOSED);
+
+            CourseLesson lessonAbsent = new CourseLesson(c, 2, LocalDate.of(2026, 9, 8), 3, 1);
+            lessonAbsent.setId(202L);
+            ClassSession s2 = new ClassSession();
+            s2.setId(502L);
+            s2.setCourse(c);
+            s2.setLesson(lessonAbsent);
+            s2.setStatus(SessionStatus.CLOSED);
+
+            CourseLesson lessonBlank = new CourseLesson(c, 3, LocalDate.of(2026, 9, 10), 3, 1);
+            lessonBlank.setId(203L);
+
+            StudentEnrollment enrollment = new StudentEnrollment();
+            enrollment.setCourse(c);
+
+            AttendanceRecord rec = new AttendanceRecord();
+            rec.setSession(s1);
+            rec.setVerificationStatus(VerificationStatus.VERIFIED);
+            rec.setScannedAt(vnInstant(2026, 9, 3, 6, 45));
+
+            when(enrollmentRepository.findByStudentId(4L)).thenReturn(List.of(enrollment));
+            when(lessonRepository.findByCourseIdInOrderByLessonDateAscStartPeriodAsc(List.of(20L)))
+                    .thenReturn(List.of(lessonVerified, lessonAbsent, lessonBlank));
+            when(sessionRepository.findByCourseIdIn(List.of(20L))).thenReturn(List.of(s1, s2));
+            when(enrollmentRepository.countByCourseId(20L)).thenReturn(30L);
+            when(attendanceRecordRepository.findByStudentId(4L)).thenReturn(List.of(rec));
+
+            List<CourseLessonDto> result = service.getScheduleForUser(4L, "ROLE_STUDENT", null, null, null);
+            assertEquals(3, result.size());
+            assertEquals("VERIFIED", result.get(0).getMyAttendanceStatus());
+            assertNotNull(result.get(0).getMyScannedAt());
+            assertEquals("ABSENT", result.get(1).getMyAttendanceStatus());
+            assertEquals("NONE", result.get(2).getMyAttendanceStatus());
         }
     }
 }

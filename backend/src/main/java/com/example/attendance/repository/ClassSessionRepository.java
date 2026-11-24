@@ -7,12 +7,14 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
 @Repository
 public interface ClassSessionRepository extends JpaRepository<ClassSession, Long> {
     List<ClassSession> findByCourseId(Long courseId);
+    List<ClassSession> findByCourseIdIn(Collection<Long> courseIds);
     List<ClassSession> findByCourseIdOrderByStartedAtAsc(Long courseId);
     List<ClassSession> findByCourseIdOrderByStartedAtDesc(Long courseId);
     List<ClassSession> findByLecturerId(Long lecturerId);
