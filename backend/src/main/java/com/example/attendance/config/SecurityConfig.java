@@ -1,6 +1,7 @@
 package com.example.attendance.config;
 
 import com.example.attendance.security.JwtAuthenticationFilter;
+import jakarta.servlet.http.HttpServletResponse;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -55,6 +56,13 @@ public class SecurityConfig {
                     .anyRequest()
                     .authenticated())
         .headers(headers -> headers.frameOptions(frame -> frame.sameOrigin()))
+        .exceptionHandling(
+            exceptions ->
+                exceptions.authenticationEntryPoint(
+                    (request, response, exception) ->
+                        response.sendError(
+                            HttpServletResponse.SC_UNAUTHORIZED,
+                            "Authentication is required")))
         .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
     return http.build();

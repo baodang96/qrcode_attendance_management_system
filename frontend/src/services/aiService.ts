@@ -33,6 +33,13 @@ export const aiService = {
     return (await api.get(`/ai/conversations/${id}`))
       .data as AiConversationDetail;
   },
+  async update(
+    id: number,
+    changes: Partial<Pick<AiConversation, "title" | "status">>,
+  ) {
+    return (await api.patch(`/ai/conversations/${id}`, changes))
+      .data as AiConversation;
+  },
   async remove(id: number) {
     await api.delete(`/ai/conversations/${id}`);
   },
@@ -46,6 +53,9 @@ export const aiService = {
   },
   async run(id: string) {
     return (await api.get(`/ai/runs/${id}`)).data as AiRun;
+  },
+  async retry(id: string) {
+    return (await api.post(`/ai/runs/${id}/retry`)).data as AiRun;
   },
   async cancel(id: string) {
     return (await api.post(`/ai/runs/${id}/cancel`)).data as AiRun;
