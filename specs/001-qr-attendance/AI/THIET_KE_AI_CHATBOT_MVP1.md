@@ -50,7 +50,7 @@ Spring Boot AI Module
   +-- RetrievalService
   +-- PromptService
   +-- AiProvider (interface)
-  |     +-- OpenAiProvider
+  |     +-- GeminiProvider
   +-- AiRunWorker
         |
         +-- PostgreSQL: hội thoại, tài liệu, chunk, citation, run
@@ -136,7 +136,7 @@ Unique: `(conversation_id, client_message_id)` khi `client_message_id` khác nul
 | user_message_id | BIGINT | FK, unique |
 | assistant_message_id | BIGINT | FK, nullable đến khi hoàn tất |
 | status | VARCHAR(20) | `QUEUED`, `RUNNING`, `SUCCEEDED`, `FAILED`, `CANCELLED` |
-| provider | VARCHAR(50) | Ví dụ `OPENAI` |
+| provider | VARCHAR(50) | `GEMINI` |
 | model | VARCHAR(100) | Model thực tế đã gọi |
 | attempt_count | INT | Số lần thử |
 | input_tokens | INT | Nullable |
@@ -302,9 +302,8 @@ public interface AiProvider {
 Cấu hình bằng biến môi trường:
 
 ```text
-AI_PROVIDER=OPENAI
-OPENAI_API_KEY=...
-AI_CHAT_MODEL=...
+GEMINI_API_KEY=...
+AI_CHAT_MODEL=gemini-flash-lite-latest
 AI_EMBEDDING_MODEL=...
 AI_REQUEST_TIMEOUT_SECONDS=45
 AI_MAX_OUTPUT_TOKENS=800
