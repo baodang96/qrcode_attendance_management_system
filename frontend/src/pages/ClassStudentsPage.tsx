@@ -3,29 +3,63 @@ import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { classService, ClassGroupDto, StudentDto } from '../services/classService';
 
+/**
+ * Component trang quản lý và hiển thị danh sách sinh viên của một lớp học phần.
+ * Cách hoạt động:
+ * - Lấy `classGroupId` từ tham số URL và gọi API tải thông tin lớp học phần cùng danh sách sinh viên đã đăng ký.
+ * - Nếu có danh sách sinh viên mới truyền qua `location.state.addedStudents` từ luồng nhập file Excel, tự động chuẩn hóa và gộp không trùng lặp vào danh sách hiện tại.
+ * - Hỗ trợ tìm kiếm đa tiêu chí (MSSV, tên, email) và lọc theo giới tính, tỉ lệ chuyên cần an toàn, trạng thái cấm thi.
+ * - Tính toán thống kê sĩ số, số lượng sinh viên có nguy cơ cấm thi (< 85% hoặc đã bị cấm thi) và cho phép xuất danh sách đang lọc ra file CSV.
+ * @author baodang96
+ */
 export default function ClassStudentsPage() {
+  // Biến lấy thông tin người dùng đang đăng nhập từ AuthContext để kiểm tra phân quyền (ví dụ: ADMIN)
   const { user } = useAuth();
+  // Biến lấy mã định danh lớp học phần (classGroupId) từ đường dẫn URL hiện tại
   const { classGroupId } = useParams<{ classGroupId: string }>();
+  // Hàm điều hướng dùng để chuyển trang giữa các màn hình trong ứng dụng
   const navigate = useNavigate();
+  // Biến lưu đối tượng location hiện tại của React Router nhằm đọc dữ liệu truyền qua location.state
   const location = useLocation();
 
+  // State lưu thông tin chi tiết của lớp học phần đang xem (tên lớp, môn học, giảng viên, tổng số buổi,...)
   const [classGroup, setClassGroup] = useState<ClassGroupDto | null>(null);
+  // State lưu danh sách toàn bộ sinh viên thuộc lớp học phần hiện tại
   const [students, setStudents] = useState<StudentDto[]>([]);
+  // State theo dõi trạng thái đang tải dữ liệu từ máy chủ để hiển thị màn hình chờ
   const [loading, setLoading] = useState(true);
+  // State lưu từ khóa tìm kiếm sinh viên theo mã số sinh viên, họ tên hoặc email
   const [search, setSearch] = useState('');
+  // State lưu thông điệp thông báo nhanh (toast) nhận từ trang trước qua location.state nếu có
   const [toastMsg, setToastMsg] = useState<string | null>(location.state?.message || null);
 
   // Filter States for Student Roster
+  // State lưu điều kiện lọc theo giới tính sinh viên ('ALL', 'Nam', 'Nữ')
   const [genderFilter, setGenderFilter] = useState(location.state?.genderFilter || 'ALL');
+  // State lưu điều kiện lọc theo mức tỉ lệ chuyên cần an toàn ('ALL', 'GE85', 'LT85', 'LT80', 'GE80')
   const [rateFilter, setRateFilter] = useState(location.state?.rateFilter || 'ALL');
+  // State lưu điều kiện lọc theo trạng thái dự thi ('ALL', 'ELIGIBLE', 'BANNED')
   const [examBanFilter, setExamBanFilter] = useState(location.state?.examBanFilter || 'ALL');
 
+  /**
+   * Hook hiệu ứng theo dõi `toastMsg`: khi có thông báo hiển thị, thiết lập bộ hẹn giờ 4 giây
+   * để tự động xóa thông báo khỏi màn hình.
+   * @author baodang96
+   */
   useEffect(() => {
     if (toastMsg) {
       setTimeout(() => setToastMsg(null), 4000);
     }
   }, [toastMsg]);
 
+  /**
+   * Hook hiệu ứng tải dữ liệu lớp học phần và danh sách sinh viên khi `classGroupId` hoặc `location.state` thay đổi.
+   * Cách hoạt động:
+   * - Kiểm tra nếu không có `classGroupId` thì tắt trạng thái tải và kết thúc sớm.
+   * - Gọi song song API lấy danh sách nhóm lớp để tìm lớp khớp `classGroupId` và API lấy danh sách sinh viên của lớp.
+   * - Nếu có sinh viên mới trong `location.state.addedStudents`, chuẩn hóa dữ liệu, lọc bỏ các bản ghi trùng mã sinh viên hoặc email rồi nối vào danh sách gốc trước khi lưu vào state `students`.
+   * @author baodang96
+   */
   useEffect(() => {
     if (!classGroupId) {
       setLoading(false);
@@ -40,10 +74,12 @@ export default function ClassStudentsPage() {
       .then(([groupData, studentData]) => {
         if (groupData) setClassGroup(groupData);
 
+        // Biến mảng cơ sở chứa danh sách sinh viên trả về từ API (hoặc mảng rỗng nếu chưa có dữ liệu)
         let baseList: StudentDto[] = studentData || [];
 
         // If new students were added from file import preview, append/merge them to the existing roster!
         if (location.state?.addedStudents && Array.isArray(location.state.addedStudents)) {
+          // Biến mảng chứa các đối tượng sinh viên mới từ trang xem trước import đã được chuẩn hóa cấu trúc StudentDto
           const added: StudentDto[] = location.state.addedStudents.map((s: any, idx: number) => ({
             id: s.id || `added-${Date.now()}-${idx}`,
             studentId: s.studentCode || s.studentId,
@@ -54,9 +90,12 @@ export default function ClassStudentsPage() {
             enrolledAt: new Date().toISOString(),
           }));
 
+          // Tập hợp (Set) lưu tất cả mã sinh viên hiện có (dạng chữ thường) để đối chiếu chống trùng lặp
           const existingIds = new Set(baseList.map((st) => ((st as any).studentCode || st.studentId || '').toLowerCase()));
+          // Tập hợp (Set) lưu tất cả email sinh viên hiện có (dạng chữ thường) để đối chiếu chống trùng lặp
           const existingEmails = new Set(baseList.map((st) => (st.email || '').toLowerCase()));
 
+          // Biến mảng lọc ra những sinh viên mới hoàn toàn chưa trùng mã số hoặc email với danh sách hiện tại
           const newUniqueStudents = added.filter(
             (s) => !existingIds.has((s.studentId || '').toLowerCase()) && !existingEmails.has((s.email || '').toLowerCase())
           );
@@ -69,10 +108,22 @@ export default function ClassStudentsPage() {
       .finally(() => setLoading(false));
   }, [classGroupId, location.state]);
 
+  /**
+   * Hàm xuất danh sách sinh viên đang hiển thị sau khi lọc (`filteredStudents`) ra tệp tin CSV.
+   * Cách hoạt động:
+   * - Khởi tạo dòng tiêu đề cột và ánh xạ từng sinh viên trong `filteredStudents` thành mảng dữ liệu dòng (STT, MSSV, tên, email, giới tính, tỉ lệ điểm danh, trạng thái dự thi).
+   * - Ghép thông tin lớp học phần, môn học, giảng viên và bảng dữ liệu thành chuỗi CSV có gắn BOM `\uFEFF` (UTF-8) để hiển thị đúng tiếng Việt trên Excel.
+   * - Tạo đối tượng Blob, gắn URL tạm vào thẻ `<a>` ẩn để kích hoạt tải file về máy người dùng rồi thu hồi URL tạm.
+   * @author baodang96
+   */
   const exportRosterToCSV = () => {
+    // Biến mảng khai báo tiêu đề các cột cho bảng danh sách sinh viên trong file CSV
     const headers = ['STT', 'Mã Sinh Viên', 'Họ và Tên', 'Email', 'Giới Tính', 'Tỉ Lệ Điểm Danh', 'Trạng Thái Dự Thi'];
+    // Biến mảng hai chiều lưu dữ liệu từng dòng sinh viên đã định dạng để ghi vào file CSV
     const rows = filteredStudents.map((st, idx) => {
+      // Biến lưu số buổi sinh viên đã điểm danh có mặt (mặc định là 0 nếu chưa có dữ liệu)
       const attended = st.attendedCount ?? 0;
+      // Biến lưu tổng số buổi điểm danh đã tổ chức của sinh viên (mặc định là 0 nếu chưa có dữ liệu)
       const total = st.totalSessions ?? 0;
       return [
         idx + 1,
@@ -85,6 +136,7 @@ export default function ClassStudentsPage() {
       ];
     });
 
+    // Biến chuỗi chứa toàn bộ nội dung CSV kèm ký tự BOM UTF-8 ở đầu để tránh lỗi font tiếng Việt
     const csvContent =
       '\uFEFF' +
       [
@@ -96,8 +148,11 @@ export default function ClassStudentsPage() {
         ...rows.map((r) => r.join(',')),
       ].join('\n');
 
+    // Biến đối tượng Blob đóng gói chuỗi nội dung CSV với kiểu MIME text/csv mã hóa UTF-8
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    // Biến lưu đường dẫn URL tạm thời đại diện cho đối tượng Blob vừa tạo trên trình duyệt
     const url = URL.createObjectURL(blob);
+    // Biến phần tử thẻ liên kết `<a>` tạo động dùng để kích hoạt hành động tải tệp xuống
     const link = document.createElement('a');
     link.href = url;
     link.setAttribute('download', `Danh_Sach_Lop_${classGroup?.name || 'IUH'}.csv`);
@@ -108,21 +163,30 @@ export default function ClassStudentsPage() {
   };
 
   // Multi-Criteria Filtering for Enrolled Students (Search + Gender + Safety Rate + Exam Ban)
+  // Biến mảng lưu danh sách sinh viên thỏa mãn đồng thời cả 4 tiêu chí lọc: từ khóa tìm kiếm, giới tính, tỉ lệ an toàn và trạng thái cấm thi (Tác giả: baodang96)
   const filteredStudents = students.filter((st) => {
+    // Biến cờ kiểm tra sinh viên có khớp từ khóa tìm kiếm theo họ tên, MSSV hoặc email hay không
     const matchesSearch =
       !search ||
       st.name.toLowerCase().includes(search.toLowerCase()) ||
       st.studentId.toLowerCase().includes(search.toLowerCase()) ||
       st.email.toLowerCase().includes(search.toLowerCase());
 
+    // Biến cờ kiểm tra giới tính của sinh viên có khớp với bộ lọc giới tính đang chọn hay không
     const matchesGender = genderFilter === 'ALL' || (st.gender || 'Nam') === genderFilter;
 
+    // Biến lưu tổng số buổi học theo kế hoạch của lớp học phần (mặc định là 15 buổi nếu chưa thiết lập)
     const courseTotal = classGroup?.totalSessions || 15;
+    // Biến lưu số buổi học thực tế đã diễn ra điểm danh
     const sessionsHeld = st.totalSessions ?? 0;
+    // Biến lưu số buổi sinh viên đã điểm danh có mặt
     const attended = st.attendedCount ?? 0;
+    // Biến tính số buổi sinh viên đã vắng mặt (đảm bảo không nhỏ hơn 0)
     const missedCount = Math.max(0, sessionsHeld - attended);
+    // Biến tính phần trăm tỉ lệ chuyên cần an toàn còn lại so với tổng số buổi của khóa học
     const safetyRate = Math.max(0, Math.round(((courseTotal - missedCount) / courseTotal) * 100));
 
+    // Biến cờ kiểm tra tỉ lệ an toàn của sinh viên có khớp với ngưỡng lọc tỉ lệ đã chọn hay không
     const matchesRate =
       rateFilter === 'ALL' ||
       (rateFilter === 'GE85' && safetyRate >= 85) ||
@@ -130,6 +194,7 @@ export default function ClassStudentsPage() {
       (rateFilter === 'LT80' && safetyRate < 80) ||
       (rateFilter === 'GE80' && safetyRate >= 80);
 
+    // Biến cờ kiểm tra trạng thái cấm thi của sinh viên có khớp với bộ lọc trạng thái dự thi hay không
     const matchesExamBan =
       examBanFilter === 'ALL' ||
       (examBanFilter === 'ELIGIBLE' && !st.examBanned) ||
@@ -149,10 +214,14 @@ export default function ClassStudentsPage() {
     );
   }
 
+  // Biến lưu tổng số buổi học định mức của toàn khóa học để tính toán chỉ số cảnh báo (mặc định 15 buổi)
   const courseTotalSessions = classGroup?.totalSessions || 15;
+  // Biến đếm số lượng sinh viên đang bị cấm thi hoặc có nguy cơ cấm thi (tỉ lệ an toàn < 85%) để hiển thị trên thẻ thống kê (Tác giả: baodang96)
   const warningStudentCount = students.filter((st) => {
     if (st.examBanned) return true;
+    // Biến tính số buổi vắng mặt của sinh viên đang xét
     const missed = Math.max(0, (st.totalSessions ?? 0) - (st.attendedCount ?? 0));
+    // Biến tính phần trăm tỉ lệ chuyên cần an toàn của sinh viên đang xét
     const rate = Math.max(0, Math.round(((courseTotalSessions - missed) * 100) / courseTotalSessions));
     return rate < 85;
   }).length;
@@ -430,17 +499,27 @@ export default function ClassStudentsPage() {
               </thead>
               <tbody className="divide-y divide-iuh-100 text-xs font-medium">
                 {filteredStudents.map((st, idx) => {
+                  // Biến lưu tổng số buổi học theo kế hoạch của lớp học phần (mặc định là 15 buổi)
                   const courseTotal = classGroup?.totalSessions || 15;
+                  // Biến lưu số buổi học đã thực tế tổ chức điểm danh
                   const sessionsHeld = st.totalSessions ?? 0;
+                  // Biến lưu số buổi học sinh viên đã điểm danh có mặt
                   const attended = st.attendedCount ?? 0;
+                  // Biến tính số buổi sinh viên đã vắng mặt (không nhỏ hơn 0)
                   const missedCount = Math.max(0, sessionsHeld - attended);
+                  // Biến cờ kiểm tra lớp học phần chưa diễn ra buổi điểm danh nào (số buổi đã học bằng 0)
                   const isFutureOrNoSession = sessionsHeld === 0;
+                  // Biến tính phần trăm tỉ lệ chuyên cần an toàn (100% nếu chưa diễn ra buổi học nào)
                   const safetyRate = isFutureOrNoSession
                     ? 100
                     : Math.max(0, Math.round(((courseTotal - missedCount) / courseTotal) * 100));
+                  // Biến cờ xác định sinh viên đã đủ điều kiện bị cấm thi khi tỉ lệ an toàn dưới 80%
                   const isEligibleBan = !isFutureOrNoSession && safetyRate < 80;
+                  // Biến cờ xác định sinh viên đang nằm trong diện cảnh báo nguy cơ cấm thi khi tỉ lệ an toàn dưới 85%
                   const isWarning = !isFutureOrNoSession && safetyRate < 85;
+                  // Biến cờ xác định sinh viên đang ở trạng thái chuyên cần an toàn (chưa học buổi nào hoặc đạt từ 85% trở lên)
                   const isSafe = isFutureOrNoSession || safetyRate >= 85;
+                  // Biến lưu chuỗi mã số sinh viên hiển thị trên giao diện (ưu tiên studentCode, dự phòng studentId)
                   const mssvDisplay = (st as any).studentCode || st.studentId;
 
                   return (

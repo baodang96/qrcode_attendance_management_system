@@ -3,44 +3,86 @@ import { useAuth } from '../contexts/AuthContext';
 import chatService, { ConversationItem, MessageItem } from '../services/chatService';
 import api from '../services/api';
 
+/**
+ * Component trang Hệ thống Nhắn tin (ChatPage) phục vụ trao đổi trực tiếp giữa Sinh viên và Giảng viên.
+ * Cách thức hoạt động:
+ * - Xác định vai trò người dùng hiện tại (Giảng viên hoặc Sinh viên) thông qua AuthContext để hiển thị bố cục tương ứng
+ *   (3 cột phân cấp Lớp học phần -> Sinh viên -> Khung chat đối với Giảng viên; 2 cột Hội thoại -> Khung chat đối với Sinh viên).
+ * - Tự động tải danh sách học kỳ, danh sách lớp học phần, danh sách cuộc trò chuyện và thực hiện cơ chế polling 5 giây/lần để cập nhật tin nhắn mới.
+ * - Hỗ trợ lọc hội thoại theo học kỳ, lớp học phần, từ khóa tìm kiếm; kiểm tra trạng thái học kỳ để khóa gửi tin nhắn (chế độ chỉ xem) khi học kỳ đã kết thúc, đồng thời cung cấp hộp thoại (modal) bắt đầu cuộc trò chuyện mới.
+ * Tác giả: baodang96
+ */
 export default function ChatPage() {
+  // Biến lấy thông tin đối tượng người dùng đang đăng nhập từ ngữ cảnh xác thực AuthContext
   const { user } = useAuth();
+  // Biến lưu ID định danh dạng số của người dùng hiện tại để đối chiếu người gửi tin nhắn
   const currentUserId = user?.id ? Number(user.id) : 0;
+  // Biến cờ kiểm tra xem người dùng đăng nhập hiện tại có vai trò là Giảng viên (LECTURER) hay không
   const isLecturer = user?.role === 'LECTURER';
 
   // Conversations & Messages State
+  // State lưu danh sách toàn bộ các cuộc trò chuyện của người dùng hiện tại
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
+  // State lưu ID của cuộc trò chuyện đang được chọn để hiển thị nội dung tin nhắn chi tiết
   const [activeConversationId, setActiveConversationId] = useState<number | null>(null);
+  // State lưu danh sách các tin nhắn thuộc cuộc trò chuyện đang được mở
   const [messages, setMessages] = useState<MessageItem[]>([]);
+  // State lưu chuỗi từ khóa tìm kiếm hội thoại theo tên đối phương, mã số sinh viên hoặc tên/mã học phần
   const [searchQuery, setSearchQuery] = useState('');
+  // State lưu nội dung văn bản tin nhắn mà người dùng đang nhập ở thanh chat
   const [inputContent, setInputContent] = useState('');
+  // State cờ biểu thị trạng thái đang tải danh sách các cuộc trò chuyện từ máy chủ
   const [loadingConversations, setLoadingConversations] = useState(true);
+  // State cờ biểu thị trạng thái đang tải lịch sử tin nhắn của cuộc trò chuyện đang chọn
   const [loadingMessages, setLoadingMessages] = useState(false);
+  // State cờ biểu thị trạng thái đang gửi tin nhắn lên máy chủ nhằm ngăn gửi trùng lặp
   const [sending, setSending] = useState(false);
 
   // Semesters Filter State
+  // State lưu danh sách các học kỳ lấy từ hệ thống để phục vụ bộ lọc học kỳ
   const [semestersList, setSemestersList] = useState<any[]>([]);
+  // State lưu tên học kỳ đang được chọn trên bộ lọc (mặc định 'ALL' là hiển thị tất cả học kỳ)
   const [selectedSemester, setSelectedSemester] = useState<string>('ALL');
 
   // Lecturer Hierarchical State: Level 1 (Classes), Level 2 (Students/Conversations in Class)
+  // State lưu danh sách các lớp học phần do Giảng viên hiện tại phụ trách giảng dạy
   const [lecturerClasses, setLecturerClasses] = useState<any[]>([]);
+  // State lưu ID của lớp học phần đang được Giảng viên chọn ở cột bên trái để lọc sinh viên tương ứng
   const [selectedClassId, setSelectedClassId] = useState<number | null>(null);
 
   // New Chat Modal State (For Student picking Lecturer OR Lecturer picking Student)
+  // State cờ điều khiển trạng thái hiển thị hoặc ẩn hộp thoại (modal) tạo cuộc trò chuyện mới
   const [showNewChatModal, setShowNewChatModal] = useState(false);
+  // State lưu danh sách các lớp học phần đang hoạt động của Sinh viên để chọn Giảng viên bắt đầu trò chuyện
   const [activeCoursesList, setActiveCoursesList] = useState<any[]>([]);
+  // State lưu danh sách sinh viên thuộc lớp học phần đang chọn để Giảng viên khởi tạo cuộc trò chuyện
   const [classStudentsList, setClassStudentsList] = useState<any[]>([]);
+  // State cờ biểu thị trạng thái đang tải dữ liệu bên trong hộp thoại tạo cuộc trò chuyện mới
   const [loadingModalData, setLoadingModalData] = useState(false);
 
+  // Ref tham chiếu tới phần tử đánh dấu cuối khung danh sách tin nhắn nhằm hỗ trợ tự động cuộn xuống cuối
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
+  /**
+   * Effect chạy một lần khi khởi tạo trang để tải danh sách học kỳ và chọn mặc định học kỳ hiện tại.
+   * Tác giả: baodang96
+   */
   // Fetch Semesters
   useEffect(() => {
+    /**
+     * Hàm bất đồng bộ gọi API lấy danh sách các học kỳ từ máy chủ.
+     * Cách thức hoạt động: Gửi yêu cầu GET tới '/semesters', lưu danh sách nhận được vào state `semestersList`,
+     * sau đó tìm học kỳ có cờ `isCurrent` để tự động thiết lập làm giá trị bộ lọc `selectedSemester`.
+     * Tác giả: baodang96
+     */
     const fetchSemesters = async () => {
       try {
+        // Biến lưu phản hồi trả về từ API lấy danh sách học kỳ
         const res = await api.get('/semesters');
+        // Biến lưu mảng các học kỳ trích xuất từ dữ liệu phản hồi (hoặc mảng rỗng nếu không có)
         const list = res.data || [];
         setSemestersList(list);
+        // Biến lưu đối tượng học kỳ đang diễn ra hiện tại (có thuộc tính isCurrent là true)
         const current = list.find((s: any) => s.isCurrent);
         if (current) {
           setSelectedSemester(current.name);
@@ -52,11 +94,22 @@ export default function ChatPage() {
     fetchSemesters();
   }, []);
 
+  /**
+   * Effect theo dõi vai trò `isLecturer` để tự động tải danh sách lớp học phần nếu người dùng là Giảng viên.
+   * Tác giả: baodang96
+   */
   // Fetch Lecturer's Classes if user is LECTURER
   useEffect(() => {
     if (isLecturer) {
+      /**
+       * Hàm bất đồng bộ tải danh sách các nhóm lớp học phần của Giảng viên.
+       * Cách thức hoạt động: Gọi API GET '/class-groups' và cập nhật dữ liệu trả về vào state `lecturerClasses`,
+       * ghi log ra console nếu quá trình gọi API xảy ra lỗi.
+       * Tác giả: baodang96
+       */
       const fetchClasses = async () => {
         try {
+          // Biến lưu phản hồi từ API lấy danh sách các lớp học phần của giảng viên
           const res = await api.get('/class-groups');
           setLecturerClasses(res.data || []);
         } catch (err) {
@@ -67,9 +120,16 @@ export default function ChatPage() {
     }
   }, [isLecturer]);
 
+  /**
+   * Hàm bất đồng bộ tải danh sách tất cả cuộc trò chuyện của người dùng hiện tại.
+   * Cách thức hoạt động: Gọi phương thức `chatService.getConversations()`, cập nhật kết quả vào state `conversations`,
+   * bắt lỗi nếu thất bại và luôn đặt `loadingConversations` về `false` sau khi hoàn tất.
+   * Tác giả: baodang96
+   */
   // Load Conversations
   const fetchConversations = async () => {
     try {
+      // Biến lưu mảng dữ liệu các cuộc trò chuyện trả về từ dịch vụ chatService
       const data = await chatService.getConversations();
       setConversations(data);
     } catch (err) {
@@ -79,9 +139,14 @@ export default function ChatPage() {
     }
   };
 
+  /**
+   * Effect tải danh sách hội thoại và thiết lập chu kỳ polling mỗi 5 giây để đồng bộ hội thoại cùng tin nhắn mới.
+   * Tác giả: baodang96
+   */
   useEffect(() => {
     fetchConversations();
     // Poll for new messages every 5 seconds
+    // Biến lưu bộ định thời lặp lại mỗi 5 giây để làm mới danh sách hội thoại và tin nhắn của hội thoại đang mở
     const interval = setInterval(() => {
       fetchConversations();
       if (activeConversationId !== null) {
@@ -91,10 +156,20 @@ export default function ChatPage() {
     return () => clearInterval(interval);
   }, [activeConversationId]);
 
+  /**
+   * Hàm bất đồng bộ tải toàn bộ tin nhắn của một cuộc trò chuyện cụ thể và đánh dấu đã đọc.
+   * Cách thức hoạt động:
+   * - Nhận đầu vào `convId` là ID của cuộc trò chuyện cần xem.
+   * - Bật trạng thái `loadingMessages`, gọi `chatService.getMessages(convId)` để lưu danh sách tin nhắn vào `messages`.
+   * - Gọi `chatService.markAsRead(convId)` để đánh dấu đã đọc trên server và đặt lại `unreadCount = 0` trong state `conversations`.
+   * - Đảm bảo tắt cờ `loadingMessages` trong khối `finally`.
+   * Tác giả: baodang96
+   */
   // Load Messages for active conversation
   const fetchMessages = async (convId: number) => {
     try {
       setLoadingMessages(true);
+      // Biến lưu danh sách các tin nhắn chi tiết của cuộc trò chuyện được trả về từ API
       const data = await chatService.getMessages(convId);
       setMessages(data);
       await chatService.markAsRead(convId);
@@ -108,6 +183,10 @@ export default function ChatPage() {
     }
   };
 
+  /**
+   * Effect lắng nghe sự thay đổi của `activeConversationId` để tải tin nhắn mới hoặc làm rỗng khung chat khi bỏ chọn.
+   * Tác giả: baodang96
+   */
   useEffect(() => {
     if (activeConversationId !== null) {
       fetchMessages(activeConversationId);
@@ -116,21 +195,41 @@ export default function ChatPage() {
     }
   }, [activeConversationId]);
 
+  /**
+   * Effect tự động cuộn khung chat xuống tin nhắn cuối cùng mỗi khi danh sách `messages` được cập nhật.
+   * Tác giả: baodang96
+   */
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
+  /**
+   * Biến ghi nhớ (useMemo) lưu thông tin đối tượng cuộc trò chuyện đang được người dùng mở.
+   * Cách thức hoạt động: Tìm kiếm phần tử trong `conversations` có `id` trùng khớp với `activeConversationId`, trả về `null` nếu chưa chọn.
+   * Tác giả: baodang96
+   */
   // Determine active conversation and whether it is read-only
   const activeConv = useMemo(() => {
     if (activeConversationId === null) return null;
     return conversations.find((c) => c.id === activeConversationId);
   }, [conversations, activeConversationId]);
 
+  /**
+   * Biến ghi nhớ (useMemo) kiểm tra xem học kỳ của cuộc trò chuyện đang mở còn hiệu lực hoạt động hay không.
+   * Cách thức hoạt động: Trả về `true` nếu chưa chọn hội thoại hoặc `activeConv.isSemesterActive` khác `false`; trả về `false` nếu học kỳ đã kết thúc.
+   * Tác giả: baodang96
+   */
   const isCurrentSemesterActive = useMemo(() => {
     if (!activeConv) return true;
     return activeConv.isSemesterActive !== false;
   }, [activeConv]);
 
+  /**
+   * Biến ghi nhớ (useMemo) lưu danh sách các cuộc trò chuyện sau khi áp dụng đồng thời các điều kiện lọc.
+   * Cách thức hoạt động: Duyệt mảng `conversations` và lọc theo tên học kỳ (`selectedSemester`), lớp học phần đang chọn của giảng viên (`selectedClassId`),
+   * và từ khóa tìm kiếm (`searchQuery`) khớp với tên đối phương, tên/mã môn học hoặc mã số sinh viên.
+   * Tác giả: baodang96
+   */
   // Filter conversations by selected semester & search query
   const filteredConversations = useMemo(() => {
     return conversations.filter((c) => {
@@ -148,9 +247,13 @@ export default function ChatPage() {
       }
       // Search text filter
       if (searchQuery.trim()) {
+        // Biến lưu chuỗi từ khóa tìm kiếm đã chuyển sang chữ thường để so sánh không phân biệt hoa thường
         const q = searchQuery.toLowerCase();
+        // Biến kiểm tra tên người đối thoại có chứa từ khóa tìm kiếm hay không
         const matchPartner = c.partnerName?.toLowerCase().includes(q);
+        // Biến kiểm tra tên học phần hoặc mã học phần có chứa từ khóa tìm kiếm hay không
         const matchCourse = c.courseName?.toLowerCase().includes(q) || c.courseCode?.toLowerCase().includes(q);
+        // Biến kiểm tra mã số sinh viên của đối phương có chứa từ khóa tìm kiếm hay không
         const matchStudentCode = c.partnerStudentCode?.toLowerCase().includes(q);
         if (!matchPartner && !matchCourse && !matchStudentCode) return false;
       }
@@ -158,11 +261,17 @@ export default function ChatPage() {
     });
   }, [conversations, selectedSemester, selectedClassId, searchQuery, isLecturer]);
 
+  /**
+   * Biến ghi nhớ (useMemo) lưu danh sách lớp học phần của Giảng viên đã được lọc theo học kỳ đang chọn.
+   * Cách thức hoạt động: Trả về mảng rỗng nếu không phải Giảng viên; ngược lại lọc `lecturerClasses` theo `selectedSemester`.
+   * Tác giả: baodang96
+   */
   // Lecturer filtered classes by semester
   const filteredLecturerClasses = useMemo(() => {
     if (!isLecturer) return [];
     return lecturerClasses.filter((c) => {
       if (selectedSemester !== 'ALL') {
+        // Biến lưu tên học kỳ của lớp học phần lấy từ trường semester hoặc semesterName
         const sName = c.semester || c.semesterName;
         if (sName && sName !== selectedSemester) return false;
       }
@@ -170,6 +279,10 @@ export default function ChatPage() {
     });
   }, [lecturerClasses, selectedSemester, isLecturer]);
 
+  /**
+   * Effect tự động chọn lớp học phần đầu tiên trong danh sách cho Giảng viên nếu hiện chưa có lớp nào được chọn.
+   * Tác giả: baodang96
+   */
   // Auto select first class for lecturer if none selected
   useEffect(() => {
     if (isLecturer && filteredLecturerClasses.length > 0 && !selectedClassId) {
@@ -177,9 +290,20 @@ export default function ChatPage() {
     }
   }, [isLecturer, filteredLecturerClasses, selectedClassId]);
 
+  /**
+   * Hàm xử lý sự kiện gửi tin nhắn mới trong cuộc trò chuyện đang mở.
+   * Cách thức hoạt động:
+   * - Nhận sự kiện form `e` (nếu có) và ngăn hành vi reload trang mặc định.
+   * - Kiểm tra nội dung hợp lệ, hội thoại đang chọn, trạng thái không đang gửi và học kỳ còn hoạt động (`isCurrentSemesterActive`).
+   * - Xóa tạm ô nhập liệu, bật cờ `sending`, gọi API `chatService.sendMessage` để lưu tin nhắn mới lên server.
+   * - Cập nhật tin nhắn vừa gửi vào danh sách `messages` và cập nhật nội dung/thời gian tin nhắn cuối trong `conversations`.
+   * - Nếu xảy ra lỗi thì thông báo cho người dùng và khôi phục lại nội dung văn bản vào ô nhập liệu.
+   * Tác giả: baodang96
+   */
   // Send message
   const handleSendMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    // Biến lưu nội dung tin nhắn sau khi đã cắt bỏ khoảng trắng thừa ở hai đầu
     const text = inputContent.trim();
     if (!text || activeConversationId === null || sending) return;
 
@@ -192,6 +316,7 @@ export default function ChatPage() {
     setSending(true);
 
     try {
+      // Biến lưu đối tượng tin nhắn mới được trả về từ server sau khi gửi thành công
       const newMsg = await chatService.sendMessage({
         conversationId: activeConversationId,
         content: text,
@@ -206,6 +331,7 @@ export default function ChatPage() {
       );
     } catch (err: any) {
       console.error('Failed to send message:', err);
+      // Biến lưu chuỗi thông báo lỗi trích xuất từ phản hồi API hoặc thông báo mặc định khi gửi thất bại
       const errMsg = err.response?.data?.message || err.message || 'Không thể gửi tin nhắn. Vui lòng thử lại!';
       alert(errMsg);
       setInputContent(text);
@@ -214,6 +340,15 @@ export default function ChatPage() {
     }
   };
 
+  /**
+   * Hàm xử lý mở hộp thoại (modal) tạo cuộc trò chuyện mới và tải dữ liệu danh sách đối tượng nhắn tin tương ứng.
+   * Cách thức hoạt động:
+   * - Bật modal (`showNewChatModal = true`) và cờ tải dữ liệu (`loadingModalData = true`).
+   * - Nếu người dùng là Giảng viên: kiểm tra bắt buộc đã chọn lớp học phần (`selectedClassId`), sau đó gọi API lấy danh sách sinh viên của lớp đó lưu vào `classStudentsList`.
+   * - Nếu người dùng là Sinh viên: gọi API lấy danh sách lớp học phần, lọc các lớp đang hoạt động (`isActive !== false`) và chuẩn hóa thông tin khóa học/giảng viên lưu vào `activeCoursesList`.
+   * - Tắt cờ `loadingModalData` sau khi hoàn thành.
+   * Tác giả: baodang96
+   */
   // Open modal to start new chat
   const handleOpenNewChat = async () => {
     setShowNewChatModal(true);
@@ -227,13 +362,17 @@ export default function ChatPage() {
           setShowNewChatModal(false);
           return;
         }
+        // Biến lưu phản hồi API lấy danh sách sinh viên thuộc lớp học phần đang được chọn
         const res = await api.get(`/class-groups/${selectedClassId}/students`);
         setClassStudentsList(res.data || []);
       } else {
         // Student wants to message Lecturer of an active class
+        // Biến lưu phản hồi API lấy danh sách các lớp học phần mà sinh viên tham gia
         const res = await api.get('/class-groups');
+        // Biến lưu mảng dữ liệu thô danh sách các lớp học phần từ phản hồi API
         const rawList = res.data || [];
         // Chỉ hiển thị các lớp thuộc học kỳ đang hoạt động
+        // Biến lưu danh sách các lớp học phần đang hoạt động đã được chuẩn hóa thông tin để hiển thị trong modal
         const activeList = rawList
           .filter((c: any) => c.isActive !== false)
           .map((c: any) => ({
@@ -252,6 +391,15 @@ export default function ChatPage() {
     }
   };
 
+  /**
+   * Hàm bắt đầu hoặc mở lại cuộc trò chuyện với một đối tác (Giảng viên hoặc Sinh viên) trong phạm vi một lớp học phần.
+   * Cách thức hoạt động:
+   * - Nhận tham số `courseId` (ID lớp học phần) và `targetUserId` (ID người dùng đối phương).
+   * - Kiểm tra nếu không có `targetUserId` thì cảnh báo lỗi và kết thúc.
+   * - Đóng modal tạo chat mới, gọi API `chatService.getOrCreateConversation` để lấy cuộc trò chuyện sẵn có hoặc tạo mới,
+   *   sau đó làm mới danh sách hội thoại và chuyển sang mở cuộc trò chuyện vừa nhận được.
+   * Tác giả: baodang96
+   */
   // Start chat with partner
   const startChat = async (courseId: number, targetUserId?: number) => {
     if (!targetUserId) {
@@ -260,6 +408,7 @@ export default function ChatPage() {
     }
     try {
       setShowNewChatModal(false);
+      // Biến lưu phản hồi từ API khởi tạo hoặc truy xuất cuộc trò chuyện (chứa conversationId)
       const res = await chatService.getOrCreateConversation(courseId, targetUserId);
       await fetchConversations();
       setActiveConversationId(res.conversationId);
@@ -268,6 +417,7 @@ export default function ChatPage() {
     }
   };
 
+  // Biến lưu thông tin chi tiết của lớp học phần đang được Giảng viên chọn để hiển thị tên/mã lớp trên tiêu đề cột hội thoại
   const selectedClassObj = lecturerClasses.find(
     (c) => (c.id || c.classGroupId) === selectedClassId
   );
@@ -294,6 +444,7 @@ export default function ChatPage() {
             <select
               value={selectedSemester}
               onChange={(e) => {
+                // Cập nhật học kỳ được chọn và đặt lại cuộc trò chuyện đang mở (Tác giả: baodang96)
                 setSelectedSemester(e.target.value);
                 setActiveConversationId(null);
               }}
@@ -335,14 +486,18 @@ export default function ChatPage() {
                 </div>
               ) : (
                 filteredLecturerClasses.map((c) => {
+                  // Biến lưu ID định danh của lớp học phần hiện tại trong danh sách
                   const cId = c.id || c.classGroupId;
+                  // Biến cờ kiểm tra xem lớp học phần này có đang được Giảng viên chọn hay không
                   const isSelected = selectedClassId === cId;
+                  // Biến đếm tổng số cuộc trò chuyện thuộc về lớp học phần này
                   const countInClass = conversations.filter((cv) => cv.courseId === cId).length;
 
                   return (
                     <div
                       key={cId}
                       onClick={() => {
+                        // Chọn lớp học phần để lọc hội thoại sinh viên và đóng khung chat đang mở (Tác giả: baodang96)
                         setSelectedClassId(cId);
                         setActiveConversationId(null);
                       }}
@@ -439,7 +594,9 @@ export default function ChatPage() {
               </div>
             ) : (
               filteredConversations.map((item) => {
+                // Biến cờ xác định xem cuộc trò chuyện này có đang được chọn hiển thị hay không
                 const isSelected = item.id === activeConversationId;
+                // Biến cờ xác định xem học kỳ của cuộc trò chuyện này đã kết thúc hay chưa
                 const isEnded = item.isSemesterActive === false;
 
                 return (
@@ -552,7 +709,9 @@ export default function ChatPage() {
                   </div>
                 ) : (
                   messages.map((msg) => {
+                    // Biến cờ xác định tin nhắn này có phải do chính người dùng hiện tại gửi hay không
                     const isMe = msg.senderId === currentUserId;
+                    // Biến lưu chuỗi giờ:phút hiển thị thời điểm gửi tin nhắn theo định dạng tiếng Việt
                     const timeStr = msg.createdAt
                       ? new Date(msg.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
                       : '';

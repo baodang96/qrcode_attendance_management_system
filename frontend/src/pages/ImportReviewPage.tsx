@@ -5,42 +5,77 @@ import { classService, ClassGroupDto } from '../services/classService';
 import { ParsedStudent, SAMPLE_45_STUDENTS } from '../utils/fileUtils';
 import CreateCourseModal from '../components/CreateCourseModal';
 
+/**
+ * Cấu trúc dữ liệu lưu kết quả kiểm tra tính hợp lệ và đối soát trùng lặp của từng sinh viên trước khi thêm vào lớp học phần.
+ * Tác giả: baodang96
+ */
 interface ValidatedStudent {
+  // Đối tượng chứa thông tin chi tiết của sinh viên được trích xuất từ tệp nhập liệu hoặc bảng chỉnh sửa
   student: ParsedStudent;
+  // Cờ đánh dấu sinh viên có hợp lệ (đủ thông tin và không bị trùng lặp trong lớp hoặc trong tệp) hay không
   isValid: boolean;
+  // Chuỗi mô tả chi tiết lý do hợp lệ hoặc nguyên nhân bị từ chối / trùng lặp
   reason?: string;
 }
 
+/**
+ * Trang kiểm tra, rà soát và chỉnh sửa danh sách sinh viên từ tệp nhập liệu (CSV/Excel) trước khi thêm vào lớp học phần.
+ * Cách hoạt động:
+ * - Nhận danh sách sinh viên và tên tệp từ `location.state` (do trang trước truyền sang) hoặc sử dụng dữ liệu mẫu mặc định.
+ * - Tải danh sách các lớp học phần hiện có từ máy chủ khi khởi tạo trang và cho phép Admin tạo nhanh lớp mới nếu cần.
+ * - Hỗ trợ giảng viên / quản trị viên chỉnh sửa trực tiếp từng trường thông tin, thêm dòng mới hoặc xóa dòng sinh viên trên bảng.
+ * - Thực hiện quy trình kiểm tra 2 bước: (1) Kiểm tra tài khoản sinh viên đã tồn tại trong hệ thống chưa (hỗ trợ tạo tài khoản hàng loạt với mật khẩu mặc định `1111` hoặc loại bỏ khỏi danh sách), và (2) Đối soát trùng lặp MSSV/Email với danh sách lớp hiện tại cũng như nội bộ tệp trước khi chèn các sinh viên hợp lệ vào lớp học phần.
+ * @author baodang96
+ */
 export default function ImportReviewPage() {
+  // Thông tin người dùng đang đăng nhập lấy từ AuthContext để kiểm tra quyền hạn (như quyền ADMIN)
   const { user } = useAuth();
+  // Đối tượng location của React Router dùng để truy xuất dữ liệu danh sách sinh viên và tên tệp truyền qua route state
   const location = useLocation();
+  // Hàm điều hướng của React Router dùng để chuyển trang về tổng quan hoặc sang trang danh sách sinh viên của lớp
   const navigate = useNavigate();
 
-  // Passed state from Dashboard or initial state (45 sample students)
+  // Danh sách sinh viên khởi tạo ban đầu lấy từ state truyền sang từ Dashboard hoặc dùng mẫu 45 sinh viên mặc định
   const initialStudents: ParsedStudent[] = location.state?.students || SAMPLE_45_STUDENTS;
 
+  // Tên tệp danh sách sinh viên đã tải lên lấy từ route state hoặc tên tệp mẫu mặc định để hiển thị trên giao diện
   const fileName = location.state?.fileName || 'mau_danh_sach_sinh_vien.csv';
 
+  // State lưu trữ danh sách sinh viên hiện tại trên bảng để phục vụ hiển thị, chỉnh sửa trực tiếp, thêm hoặc xóa dòng
   const [students, setStudents] = useState<ParsedStudent[]>(initialStudents);
+  // State lưu danh sách các lớp học phần tải từ máy chủ để hiển thị trong ô chọn lớp nhận sinh viên
   const [classGroups, setClassGroups] = useState<ClassGroupDto[]>([]);
+  // State lưu mã định danh (ID dạng chuỗi) của lớp học phần đang được người dùng chọn để thêm sinh viên vào
   const [selectedClassId, setSelectedClassId] = useState<string>('');
+  // State cờ đánh dấu trang đang tải dữ liệu danh sách lớp học phần lần đầu tiên
   const [loading, setLoading] = useState(true);
+  // State cờ đánh dấu hệ thống đang gửi yêu cầu lưu danh sách sinh viên hợp lệ vào lớp học phần lên máy chủ
   const [submitting, setSubmitting] = useState(false);
+  // State cờ đánh dấu hệ thống đang thực hiện đối soát tài khoản và kiểm tra trùng lặp danh sách sinh viên
   const [validating, setValidating] = useState(false);
 
-  // Non-existent students state (chưa tồn tại trong hệ thống)
+  // State lưu danh sách các sinh viên trong tệp được phát hiện chưa có tài khoản người dùng trong hệ thống
   const [nonExistentStudents, setNonExistentStudents] = useState<ParsedStudent[]>([]);
+  // State cờ đánh dấu đang gọi API đăng ký hàng loạt tài khoản mới vào hệ thống cho nhóm sinh viên chưa tồn tại
   const [addingToSystem, setAddingToSystem] = useState(false);
 
-  // Modal State for Class Roster Validation Check
+  // State điều khiển việc đóng/mở hộp thoại (modal) hiển thị báo cáo kết quả đối soát trùng lặp với danh sách lớp
   const [showValidationModal, setShowValidationModal] = useState(false);
+  // State lưu mảng kết quả kiểm tra hợp lệ kèm lý do chi tiết của từng sinh viên để hiển thị trong modal đối soát
   const [validationResults, setValidationResults] = useState<ValidatedStudent[]>([]);
 
-  // Modal State for Admin Class Creation (Shared CreateCourseModal)
+  // State điều khiển việc đóng/mở hộp thoại tạo lớp học phần mới (CreateCourseModal) dành riêng cho Quản trị viên
   const [showCreateModal, setShowCreateModal] = useState(false);
 
+  // Biến cờ xác định người dùng hiện tại có vai trò Quản trị viên (ADMIN) hay không để hiển thị nút tạo lớp mới
   const isAdmin = user?.role === 'ADMIN';
 
+  /**
+   * Hook useEffect chạy một lần duy nhất khi component được gắn (mount) vào DOM.
+   * Cách hoạt động: Gọi API `classService.getClassGroups()` để lấy toàn bộ danh sách lớp học phần lưu vào state `classGroups`,
+   * bỏ qua lỗi nếu xảy ra sự cố mạng và luôn tắt trạng thái chờ `loading` trong nhánh `finally`.
+   * Tác giả: baodang96
+   */
   useEffect(() => {
     classService
       .getClassGroups()
@@ -51,15 +86,29 @@ export default function ImportReviewPage() {
       .finally(() => setLoading(false));
   }, []);
 
+  /**
+   * Hàm xử lý cập nhật giá trị một trường thông tin cụ thể của sinh viên khi người dùng chỉnh sửa trực tiếp trên bảng.
+   * Cách hoạt động: Nhận vào vị trí dòng `index`, tên trường `field` thuộc `ParsedStudent` và giá trị mới `value`;
+   * tạo bản sao mảng `students`, cập nhật thuộc tính tương ứng của phần tử tại `index` và lưu lại vào state `students`.
+   * @author baodang96
+   */
   const handleFieldChange = (index: number, field: keyof ParsedStudent, value: string) => {
     setStudents((prev) => {
+      // Bản sao nông của danh sách sinh viên trước đó để đảm bảo tính bất biến (immutability) khi cập nhật state
       const copy = [...prev];
       copy[index] = { ...copy[index], [field]: value };
       return copy;
     });
   };
 
+  /**
+   * Hàm xử lý xóa một dòng sinh viên tại vị trí chỉ định ra khỏi bảng dữ liệu.
+   * Cách hoạt động: Nhận chỉ số dòng `index`, lấy thông tin sinh viên sắp bị xóa để đối chiếu, lọc bỏ phần tử tại `index`
+   * khỏi state `students`, đồng thời nếu sinh viên đó cũng đang nằm trong danh sách cảnh báo `nonExistentStudents` thì xóa đồng bộ khỏi đó.
+   * @author baodang96
+   */
   const handleRemoveRow = (index: number) => {
+    // Đối tượng sinh viên tại vị trí dòng bị xóa dùng để kiểm tra và loại bỏ đồng thời khỏi danh sách chưa tồn tại
     const studentToRemove = students[index];
     setStudents((prev) => prev.filter((_, i) => i !== index));
     // Nếu sinh viên bị xóa cũng nằm trong nonExistentStudents thì đồng thời xóa ra
@@ -74,7 +123,15 @@ export default function ImportReviewPage() {
     }
   };
 
+  /**
+   * Hàm xử lý thêm mới một dòng sinh viên trống vào cuối bảng chỉnh sửa.
+   * Cách hoạt động: Tính số thứ tự tiếp theo dựa trên số lượng sinh viên hiện có, khởi tạo một đối tượng `ParsedStudent`
+   * với mã sinh viên tự động gợi ý (`SV2025xxx`), giới tính mặc định `'Nam'` và tên lớp danh nghĩa lấy theo lớp đang chọn
+   * (hoặc mặc định `'DHKTPM17A'`), sau đó nối vào cuối mảng state `students`.
+   * @author baodang96
+   */
   const handleAddRow = () => {
+    // Số thứ tự tiếp theo dựa trên tổng số dòng hiện tại để tạo mã số sinh viên gợi ý tự động
     const newIdx = students.length + 1;
     setStudents((prev) => [
       ...prev,
@@ -90,19 +147,40 @@ export default function ImportReviewPage() {
     ]);
   };
 
+  // Đối tượng lớp học phần đang được chọn được tìm từ danh sách `classGroups` dựa theo `selectedClassId`
   const selectedClassGroup = classGroups.find((g) => String(g.id) === String(selectedClassId));
 
+  /**
+   * Hàm xử lý sự kiện mở hộp thoại (modal) tạo lớp học phần mới dành cho Quản trị viên.
+   * Cách hoạt động: Cập nhật state `showCreateModal` thành `true` để hiển thị component `CreateCourseModal`.
+   * @author baodang96
+   */
   const openCreateModalHandler = () => {
     setShowCreateModal(true);
   };
 
+  /**
+   * Hàm callback bất đồng bộ được kích hoạt ngay sau khi Quản trị viên tạo thành công một lớp học phần mới từ modal.
+   * Cách hoạt động: Nhận thông tin lớp vừa tạo `createdClassGroup`, gọi lại API `classService.getClassGroups()` để làm mới
+   * danh sách lớp học phần trong `classGroups` và tự động chọn ngay lớp vừa tạo thông qua `setSelectedClassId`.
+   * @author baodang96
+   */
   const handleClassCreated = async (createdClassGroup: ClassGroupDto) => {
+    // Danh sách lớp học phần mới nhất tải lại từ máy chủ sau khi vừa khởi tạo thêm lớp mới
     const groups = await classService.getClassGroups();
     setClassGroups(groups);
     setSelectedClassId(String(createdClassGroup.id));
   };
 
-  // Bước 1: Kiểm tra sinh viên trong file có tồn tại trong hệ thống (users) hay không
+  /**
+   * Hàm thực hiện Bước 1 của quy trình kiểm tra hợp lệ: xác minh các sinh viên trong bảng đã có tài khoản trong hệ thống hay chưa.
+   * Cách hoạt động:
+   * - Kiểm tra điều kiện đầu vào: danh sách `students` không được rỗng và người dùng phải chọn lớp học phần (`selectedClassId`).
+   * - Bật trạng thái `validating` và gọi API `classService.checkStudentsExistence(students)`.
+   * - Nếu phát hiện có sinh viên chưa tồn tại (`existCheck.nonExistent`), lưu danh sách đó vào `nonExistentStudents`, tắt `validating` và cuộn trang lên khu vực cảnh báo để người dùng xử lý.
+   * - Nếu toàn bộ sinh viên đã có tài khoản trong hệ thống, xóa danh sách cảnh báo và chuyển tiếp sang Bước 2 (`proceedClassRosterValidation`) để đối soát trùng lặp trong lớp.
+   * @author baodang96
+   */
   const handleValidateAndOpenModal = async () => {
     if (students.length === 0) {
       alert('Danh sách sinh viên rỗng! Vui lòng thêm ít nhất 1 sinh viên.');
@@ -115,6 +193,7 @@ export default function ImportReviewPage() {
 
     setValidating(true);
     try {
+      // Kết quả kiểm tra từ máy chủ chứa danh sách các sinh viên chưa có tài khoản người dùng trong hệ thống
       const existCheck = await classService.checkStudentsExistence(students);
       if (existCheck.nonExistent && existCheck.nonExistent.length > 0) {
         setNonExistentStudents(existCheck.nonExistent);
@@ -135,17 +214,33 @@ export default function ImportReviewPage() {
     }
   };
 
-  // Bước 2: Kiểm tra trùng lặp với danh sách sinh viên hiện tại của lớp học phần
+  /**
+   * Hàm thực hiện Bước 2 của quy trình kiểm tra: đối soát trùng lặp giữa danh sách nhập liệu với sĩ số hiện tại của lớp học phần và trùng lặp nội bộ tệp.
+   * Cách hoạt động:
+   * - Tải danh sách sinh viên hiện có của lớp `selectedClassId` qua `classService.getClassGroupStudents` và đưa MSSV, Email đã chuẩn hóa vào các `Set` để tra cứu nhanh.
+   * - Khởi tạo thêm hai `Set` (`seenImportIds`, `seenImportEmails`) để phát hiện các dòng bị lặp lại ngay bên trong tệp đang nhập.
+   * - Duyệt qua từng sinh viên trong `students`, kiểm tra lần lượt: thiếu cả MSSV và Email, trùng MSSV/Email với lớp hiện tại, hoặc trùng MSSV/Email trong chính tệp nhập; gán cờ `isValid` và lý do `reason` tương ứng.
+   * - Cập nhật mảng kết quả vào `validationResults` và bật `showValidationModal` để hiển thị bảng tổng hợp đối soát cho người dùng xác nhận.
+   * @author baodang96
+   */
   const proceedClassRosterValidation = async () => {
+    // Danh sách sinh viên hiện đang thuộc lớp học phần được chọn tải từ máy chủ (trả về mảng rỗng nếu gọi API lỗi)
     const existingRoster = await classService.getClassGroupStudents(selectedClassId).catch(() => []);
+    // Tập hợp các mã số sinh viên đã chuẩn hóa chữ thường của lớp hiện tại dùng để kiểm tra trùng MSSV nhanh
     const existingIds = new Set(existingRoster.map((s) => s.studentId?.toLowerCase().trim()));
+    // Tập hợp các địa chỉ email đã chuẩn hóa chữ thường của lớp hiện tại dùng để kiểm tra trùng Email nhanh
     const existingEmails = new Set(existingRoster.map((s) => s.email?.toLowerCase().trim()));
 
+    // Tập hợp ghi nhận các mã số sinh viên đã duyệt qua trong tệp nhập liệu để phát hiện dòng trùng lặp nội bộ tệp
     const seenImportIds = new Set<string>();
+    // Tập hợp ghi nhận các địa chỉ email đã duyệt qua trong tệp nhập liệu để phát hiện email trùng lặp nội bộ tệp
     const seenImportEmails = new Set<string>();
 
+    // Mảng lưu kết quả đánh giá hợp lệ và nguyên nhân chi tiết của từng sinh viên sau khi đối soát
     const results: ValidatedStudent[] = students.map((s) => {
+      // Mã số sinh viên của dòng đang xét đã chuyển về chữ thường và loại bỏ khoảng trắng hai đầu
       const normId = s.studentId?.toLowerCase().trim();
+      // Địa chỉ email của dòng đang xét đã chuyển về chữ thường và loại bỏ khoảng trắng hai đầu
       const normEmail = s.email?.toLowerCase().trim();
 
       if (!normId && !normEmail) {
@@ -173,7 +268,12 @@ export default function ImportReviewPage() {
     setShowValidationModal(true);
   };
 
-  // Thêm tất cả sinh viên chưa tồn tại vào hệ thống với role STUDENT và mật khẩu mặc định 1111
+  /**
+   * Hàm xử lý đăng ký hàng loạt tất cả sinh viên chưa tồn tại vào hệ thống với vai trò `STUDENT` và mật khẩu mặc định `1111`.
+   * Cách hoạt động: Kiểm tra nếu `nonExistentStudents` có phần tử thì bật cờ `addingToSystem`, gọi API `classService.registerStudentsBatch`,
+   * hiển thị thông báo số lượng tài khoản đã thêm thành công và xóa rỗng danh sách cảnh báo `nonExistentStudents`; xử lý thông báo lỗi nếu thất bại và tắt `addingToSystem` ở `finally`.
+   * @author baodang96
+   */
   const handleAddAllNonExistentToSystem = async () => {
     if (nonExistentStudents.length === 0) return;
     setAddingToSystem(true);
@@ -189,8 +289,14 @@ export default function ImportReviewPage() {
     }
   };
 
-  // Loại bỏ các sinh viên chưa tồn tại khỏi danh sách file excel
+  /**
+   * Hàm xử lý loại bỏ toàn bộ các sinh viên chưa có tài khoản trong hệ thống ra khỏi danh sách nhập liệu hiện tại.
+   * Cách hoạt động: Gom tất cả MSSV và Email đã chuẩn hóa của `nonExistentStudents` vào một tập hợp khóa `nonExistentKeys`,
+   * lọc giữ lại trong state `students` những dòng không trùng MSSV và không trùng Email với tập khóa này, thông báo kết quả và làm rỗng `nonExistentStudents`.
+   * @author baodang96
+   */
   const handleRemoveAllNonExistentFromList = () => {
+    // Tập hợp chứa các khóa định danh (MSSV và Email đã chuẩn hóa) của toàn bộ sinh viên chưa tồn tại trong hệ thống
     const nonExistentKeys = new Set(
       nonExistentStudents
         .flatMap((s) => [s.studentId?.toLowerCase().trim(), s.email?.toLowerCase().trim()])
@@ -199,7 +305,9 @@ export default function ImportReviewPage() {
 
     setStudents((prev) =>
       prev.filter((s) => {
+        // Cờ kiểm tra mã số sinh viên của dòng hiện tại có nằm trong tập sinh viên chưa tồn tại cần xóa hay không
         const idMatch = s.studentId && nonExistentKeys.has(s.studentId.toLowerCase().trim());
+        // Cờ kiểm tra địa chỉ email của dòng hiện tại có nằm trong tập sinh viên chưa tồn tại cần xóa hay không
         const emailMatch = s.email && nonExistentKeys.has(s.email.toLowerCase().trim());
         return !idMatch && !emailMatch;
       })
@@ -209,7 +317,12 @@ export default function ImportReviewPage() {
     setNonExistentStudents([]);
   };
 
-  // Xóa một sinh viên cụ thể khỏi danh sách chưa tồn tại và danh sách chính
+  /**
+   * Hàm xử lý xóa một sinh viên cụ thể ra khỏi cả bảng cảnh báo chưa tồn tại lẫn bảng danh sách sinh viên chính.
+   * Cách hoạt động: Nhận đối tượng `targetStudent` cần xóa, cập nhật cả hai state `nonExistentStudents` và `students`
+   * bằng cách lọc bỏ phần tử có cùng cặp `studentId` và `email` với `targetStudent`.
+   * @author baodang96
+   */
   const handleRemoveSingleNonExistent = (targetStudent: ParsedStudent) => {
     setNonExistentStudents((prev) =>
       prev.filter(
@@ -227,7 +340,16 @@ export default function ImportReviewPage() {
     );
   };
 
+  /**
+   * Hàm thực thi bước cuối cùng: gửi API thêm duy nhất các sinh viên đã được xác nhận hợp lệ vào lớp học phần đã chọn.
+   * Cách hoạt động:
+   * - Trích xuất danh sách sinh viên có `isValid === true` từ `validationResults`; nếu rỗng thì thông báo và dừng xử lý.
+   * - Bật trạng thái `submitting`, gọi API `classService.addStudentsToClassGroup(selectedClassId, validStudents)` để lưu vào cơ sở dữ liệu.
+   * - Khi thành công, thông báo kết quả, đóng modal đối soát và điều hướng người dùng tới trang danh sách sinh viên của lớp `/classes/:id/students` kèm dữ liệu thông báo trong state.
+   * @author baodang96
+   */
   const handleExecuteImportValidOnly = async () => {
+    // Mảng lọc ra chỉ những đối tượng sinh viên hợp lệ (không trùng lặp và đủ thông tin) để thêm vào lớp học phần
     const validStudents = validationResults.filter((r) => r.isValid).map((r) => r.student);
     if (validStudents.length === 0) {
       alert('Không có sinh viên hợp lệ nào để thêm vào lớp!');
@@ -235,6 +357,7 @@ export default function ImportReviewPage() {
     }
 
     setSubmitting(true);
+    // Đối tượng thông tin lớp học phần đích được tìm theo `selectedClassId` để lấy tên lớp hiển thị trong thông báo
     const selectedGroup = classGroups.find((g) => String(g.id) === String(selectedClassId));
 
     try {

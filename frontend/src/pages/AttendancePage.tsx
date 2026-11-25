@@ -4,28 +4,62 @@ import { classService, ClassGroupDto, SemesterDto } from '../services/classServi
 import { sessionService, SessionResponse } from '../services/sessionService';
 import { attendanceService, AttendanceResponse } from '../services/attendanceService';
 
+/**
+ * Cấu trúc dữ liệu tổng hợp thông tin lớp học phần, danh sách buổi học và các chỉ số chuyên cần của sinh viên.
+ * Tác giả: baodang96
+ */
 interface StudentClassAttendanceView {
+  // Thông tin chi tiết của lớp học phần mà sinh viên tham gia
   classGroup: ClassGroupDto;
+  // Danh sách các buổi học đã diễn ra của lớp học phần
   sessions: SessionResponse[];
+  // Danh sách các bản ghi điểm danh của cá nhân sinh viên trong lớp học phần này
   records: AttendanceResponse[];
+  // Tổng số buổi học thực tế đã diễn ra của lớp học phần
   totalSessions: number;
+  // Số buổi học sinh viên có mặt hợp lệ (đúng giờ hoặc đi muộn đã được xác thực)
   verifiedCount: number;
+  // Số buổi học sinh viên vắng mặt có phép
   excusedCount: number;
+  // Số buổi học sinh viên vắng mặt không phép
   unexcusedCount: number;
+  // Tỷ lệ chuyên cần thực tế của sinh viên tính theo phần trăm (%)
   attendanceRate: number;
+  // Chỉ số an toàn chuyên cần (%) dựa trên tổng số buổi định mức và số buổi vắng không phép
   safetyBuffer: number;
 }
 
+/**
+ * Component trang Lịch Sử Điểm Danh Cá Nhân dành cho sinh viên.
+ * Cách hoạt động: Lấy thông tin người dùng đăng nhập từ AuthContext, tải danh sách lớp học phần,
+ * học kỳ và lịch sử điểm danh cá nhân từ máy chủ, tính toán thống kê chuyên cần và ngưỡng cấm thi
+ * cho từng lớp, đồng thời hỗ trợ lọc theo học kỳ, tìm kiếm môn học và xem nhật ký từng buổi học.
+ * @author baodang96
+ */
 export default function AttendancePage() {
+  // Thông tin người dùng hiện đang đăng nhập lấy từ ngữ cảnh xác thực AuthContext
   const { user } = useAuth();
+  // State lưu danh sách dữ liệu điểm danh tổng hợp của tất cả các lớp học phần mà sinh viên đăng ký
   const [classViews, setClassViews] = useState<StudentClassAttendanceView[]>([]);
+  // State lưu mã định danh (ID) của lớp học phần đang được chọn để xem báo cáo chi tiết
   const [selectedClassId, setSelectedClassId] = useState<string | null>(null);
+  // State lưu từ khóa tìm kiếm lớp học phần theo tên lớp, mã học phần hoặc tên môn học
   const [searchQuery, setSearchQuery] = useState('');
+  // State kiểm soát trạng thái đang tải dữ liệu điểm danh từ API
   const [loading, setLoading] = useState(true);
+  // State lưu danh sách tên các học kỳ mà sinh viên thực tế có lớp học phần tham gia
   const [semesters, setSemesters] = useState<string[]>([]);
+  // State lưu danh sách đối tượng thông tin chi tiết của các học kỳ hợp lệ trên hệ thống
   const [semestersList, setSemestersList] = useState<SemesterDto[]>([]);
+  // State lưu tên học kỳ đang được người dùng chọn trên bộ lọc
   const [selectedSemester, setSelectedSemester] = useState<string>('');
 
+  /**
+   * Hook theo dõi sự thay đổi của thông tin người dùng `user`.
+   * Cách hoạt động: Nếu người dùng có vai trò là sinh viên (`STUDENT`) thì gọi hàm `loadData()`
+   * để tải dữ liệu điểm danh; ngược lại tắt trạng thái `loading`.
+   * @author baodang96
+   */
   useEffect(() => {
     if (user?.role === 'STUDENT') {
       loadData();
@@ -34,28 +68,44 @@ export default function AttendancePage() {
     }
   }, [user]);
 
+  /**
+   * Hàm bất đồng bộ tải và tổng hợp toàn bộ dữ liệu điểm danh cá nhân của sinh viên.
+   * Cách hoạt động:
+   * 1. Bật trạng thái `loading` và gọi song song 3 API lấy danh sách lớp học phần, bản ghi điểm danh cá nhân và danh sách học kỳ.
+   * 2. Lọc các học kỳ hợp lệ (đã bắt đầu tính đến ngày hiện tại), trích xuất các học kỳ mà sinh viên có lớp và sắp xếp theo thứ tự thời gian.
+   * 3. Xác định học kỳ mặc định (ưu tiên học kỳ hiện tại) và lặp qua từng lớp học phần để lấy danh sách buổi học.
+   * 4. Đối chiếu bản ghi điểm danh với từng buổi học để tính tổng số buổi, số buổi có mặt, vắng có phép, vắng không phép, tỷ lệ chuyên cần và chỉ số an toàn.
+   * 5. Cập nhật danh sách `classViews`, chọn lớp hiển thị mặc định và tắt trạng thái `loading`.
+   * @author baodang96
+   */
   const loadData = async () => {
     setLoading(true);
     try {
+      // Gọi đồng thời các API để lấy danh sách lớp đã đăng ký, toàn bộ lịch sử điểm danh của sinh viên và danh sách học kỳ
       const [enrolledClasses, allMyRecords, semsData] = await Promise.all([
         classService.getClassGroups(),
         attendanceService.getMyAttendance().catch(() => []),
         classService.getSemesters().catch(() => []),
       ]);
 
+      // Chuỗi ngày hiện tại theo định dạng YYYY-MM-DD dùng để đối chiếu ngày bắt đầu học kỳ
       const today = new Date().toISOString().split('T')[0];
+      // Danh sách các học kỳ hợp lệ đã bắt đầu tính đến thời điểm hiện tại
       const validSemsData = semsData.filter((s) => !s.startDate || s.startDate <= today);
       setSemestersList(validSemsData);
 
-      // Sinh viên: chỉ load học kì mà bản thân có dữ liệu học phần
+      // Mảng tên học kỳ trích xuất từ các lớp học phần mà sinh viên có dữ liệu tham gia
       const groupSemesters = enrolledClasses
         .map((cg) => cg.semester)
         .filter((s): s is string => !!s);
+      // Danh sách các tên học kỳ duy nhất (đã loại bỏ giá trị trùng lặp)
       const extractedSemesters = Array.from(new Set(groupSemesters));
 
-      // Sort semesters chronologically by start date
+      // Sắp xếp danh sách học kỳ theo thứ tự thời gian bắt đầu tăng dần
       extractedSemesters.sort((a, b) => {
+        // Thông tin chi tiết của học kỳ a dùng để lấy ngày bắt đầu so sánh
         const semA = validSemsData.find((s) => s.name === a);
+        // Thông tin chi tiết của học kỳ b dùng để lấy ngày bắt đầu so sánh
         const semB = validSemsData.find((s) => s.name === b);
         if (semA?.startDate && semB?.startDate) {
           return semA.startDate.localeCompare(semB.startDate);
@@ -65,15 +115,20 @@ export default function AttendancePage() {
 
       setSemesters(extractedSemesters);
 
+      // Đối tượng học kỳ đang được đánh dấu là học kỳ hiện tại trên hệ thống
       const currentSem = validSemsData.find((s) => s.isCurrent);
+      // Tên học kỳ mặc định được chọn (ưu tiên học kỳ hiện tại nếu sinh viên có học phần, nếu không lấy học kỳ mới nhất)
       const defaultSemester = (currentSem && extractedSemesters.includes(currentSem.name))
         ? currentSem.name
         : (extractedSemesters[extractedSemesters.length - 1] || extractedSemesters[0] || '');
       setSelectedSemester((prev) => (prev && extractedSemesters.includes(prev)) ? prev : defaultSemester);
 
+      // Mảng tạm dùng để lưu trữ danh sách dữ liệu thống kê điểm danh của từng lớp học phần
       const views: StudentClassAttendanceView[] = [];
 
+      // Duyệt qua từng lớp học phần (cg) mà sinh viên đã đăng ký để tải buổi học và tính chỉ số chuyên cần
       for (const cg of enrolledClasses) {
+        // Mảng lưu danh sách các buổi học đã diễn ra của lớp học phần hiện tại
         let sessions: SessionResponse[] = [];
         try {
           sessions = await sessionService.getSessionsByClassGroup(cg.id);
@@ -81,15 +136,23 @@ export default function AttendancePage() {
           console.error(e);
         }
 
+        // Tập hợp chứa ID dạng chuỗi của các buổi học trong lớp dùng để lọc nhanh bản ghi điểm danh
         const sessionIds = new Set(sessions.map((s) => String(s.id)));
+        // Danh sách các bản ghi điểm danh của sinh viên thuộc về các buổi học của lớp học phần này
         const classRecords = allMyRecords.filter((r) => sessionIds.has(String(r.sessionId)));
 
+        // Tổng số buổi học đã diễn ra của lớp học phần
         const totalSessions = sessions.length;
+        // Tổng số buổi sinh viên được xác nhận có mặt (bao gồm đúng giờ VERIFIED và đi muộn LATE)
         const verifiedCount = classRecords.filter((r) => r.verificationStatus === 'VERIFIED' || r.verificationStatus === 'LATE').length;
+        // Tổng số buổi sinh viên vắng mặt có phép hợp lệ (EXCUSED)
         const excusedCount = classRecords.filter((r) => r.verificationStatus === 'EXCUSED').length;
+        // Tổng số buổi sinh viên vắng mặt không phép (hiệu giữa tổng số buổi với tổng buổi có mặt và có phép, không âm)
         const unexcusedCount = Math.max(0, totalSessions - (verifiedCount + excusedCount));
 
+        // Tỷ lệ chuyên cần (%) làm tròn đến 1 chữ số thập phân (mặc định là 100% nếu lớp chưa có buổi học nào)
         const attendanceRate = totalSessions > 0 ? Math.round((verifiedCount / totalSessions) * 1000) / 10 : 100;
+        // Chỉ số an toàn chuyên cần (%) tính theo tỷ lệ số buổi không vi phạm trên tổng số buổi định mức của lớp học phần
         const safetyBuffer = Math.round(((Number(cg.totalSessions ?? 0) - Number(unexcusedCount)) / Number(cg.totalSessions ?? 0)) * 100);
 
         views.push({
@@ -109,7 +172,9 @@ export default function AttendancePage() {
       if (views.length > 0) {
         setSelectedClassId((prev) => {
           if (prev && views.some((v) => v.classGroup.id === prev)) return prev;
+          // Học kỳ mục tiêu dùng để tìm lớp học phần hiển thị mặc định
           const targetSem = selectedSemester || defaultSemester;
+          // Lớp học phần đầu tiên thuộc học kỳ mục tiêu
           const matchSemClass = views.find((v) => (v.classGroup.semester || '') === targetSem);
           return matchSemClass ? matchSemClass.classGroup.id : views[0].classGroup.id;
         });
@@ -121,8 +186,16 @@ export default function AttendancePage() {
     }
   };
 
+  /**
+   * Hàm xử lý sự kiện khi sinh viên thay đổi học kỳ trên thanh chọn học kỳ.
+   * Cách hoạt động: Nhận tên học kỳ mới `newSem`, cập nhật state `selectedSemester`,
+   * lọc danh sách các lớp học phần thuộc học kỳ đó và tự động chọn lớp đầu tiên trong danh sách
+   * (hoặc đặt `selectedClassId` thành `null` nếu không có lớp nào khớp).
+   * @author baodang96
+   */
   const handleSemesterChange = (newSem: string) => {
     setSelectedSemester(newSem);
+    // Danh sách các lớp học phần thuộc học kỳ mới được chọn (hoặc toàn bộ lớp nếu chọn 'Tất cả')
     const classesInNewSem = classViews.filter(
       (v) => !newSem || newSem === 'Tất cả' || (v.classGroup.semester || '') === newSem
     );
@@ -133,11 +206,14 @@ export default function AttendancePage() {
     }
   };
 
+  // Danh sách các lớp học phần sau khi áp dụng đồng thời bộ lọc học kỳ và từ khóa tìm kiếm
   const filteredViews = classViews.filter((v) => {
+    // Biến kiểm tra lớp học phần có thuộc học kỳ đang được chọn hay không
     const matchSemester =
       !selectedSemester ||
       selectedSemester === 'Tất cả' ||
       (v.classGroup.semester || '') === selectedSemester;
+    // Biến kiểm tra tên lớp, mã học phần hoặc tên môn học có khớp với từ khóa tìm kiếm hay không
     const matchSearch =
       v.classGroup.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       v.classGroup.courseCode.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -145,6 +221,7 @@ export default function AttendancePage() {
     return matchSemester && matchSearch;
   });
 
+  // Đối tượng thông tin điểm danh của lớp học phần đang được chọn để hiển thị chi tiết ở khung bên phải
   const selectedView =
     filteredViews.find((v) => v.classGroup.id === selectedClassId) ||
     filteredViews[0] ||
@@ -233,7 +310,9 @@ export default function AttendancePage() {
                 >
                   <option value="Tất cả">📅 Tất cả học kỳ</option>
                   {semesters.map((sem) => {
+                    // Đối tượng thông tin chi tiết của học kỳ đang duyệt dùng để kiểm tra cờ học kỳ hiện tại
                     const semInfo = semestersList.find((s) => s.name === sem);
+                    // Biến cờ xác định học kỳ này có phải là học kỳ hiện hành hay không
                     const isCurrent = semInfo?.isCurrent;
                     return (
                       <option key={sem} value={sem}>
@@ -280,6 +359,7 @@ export default function AttendancePage() {
                 <div className="p-4 text-center text-xs text-slate-400">Không tìm thấy lớp nào trong học kỳ này.</div>
               ) : (
                 filteredViews.map((v) => {
+                  // Biến cờ kiểm tra xem lớp học phần này có đang được người dùng chọn hay không
                   const isSelected = v.classGroup.id === selectedClassId;
 
                   return (
@@ -439,11 +519,17 @@ export default function AttendancePage() {
                         </thead>
                         <tbody className="divide-y divide-iuh-100 font-medium">
                           {selectedView.sessions.map((session, idx) => {
+                            // Bản ghi điểm danh của sinh viên tương ứng với buổi học hiện tại (nếu đã từng điểm danh)
                             const record = selectedView.records.find((r) => String(r.sessionId) === String(session.id));
+                            // Cờ kiểm tra sinh viên có mặt đúng giờ và đã được xác thực hợp lệ (VERIFIED)
                             const isAttended = record && record.verificationStatus === 'VERIFIED';
+                            // Cờ kiểm tra sinh viên điểm danh muộn giờ (LATE)
                             const isLate = record && record.verificationStatus === 'LATE';
+                            // Cờ kiểm tra sinh viên được ghi nhận vắng mặt có phép (EXCUSED)
                             const isExcused = record && record.verificationStatus === 'EXCUSED';
+                            // Cờ kiểm tra bản ghi bị đánh dấu nghi vấn quét trùng (DUPLICATE)
                             const isDuplicate = record && record.verificationStatus === 'DUPLICATE';
+                            // Cờ kiểm tra sinh viên vắng mặt không phép (chưa có bản ghi, trạng thái ABSENT hoặc bị từ chối REJECTED)
                             const isAbsent = !record || record.verificationStatus === 'ABSENT' || record.verificationStatus === 'REJECTED';
 
                             return (

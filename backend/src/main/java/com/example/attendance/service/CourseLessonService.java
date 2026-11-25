@@ -26,24 +26,59 @@ import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
 
+/**
+ * Service quản lý nghiệp vụ lịch các buổi học (CourseLesson) và danh mục tiết học (StudyPeriod)
+ * của lớp học phần, bao gồm kiểm tra khung giờ ca học, khởi tạo/cập nhật lịch học,
+ * tra cứu thời khóa biểu theo vai trò người dùng và xác định trạng thái buổi học hiện tại.
+ *
+ * @author baodang96
+ */
 @Service
 public class CourseLessonService {
 
+    // Hằng số định nghĩa múi giờ chuẩn Việt Nam (Asia/Ho_Chi_Minh) dùng để tính toán thời gian buổi học
     public static final ZoneId VN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+
+    // Bộ định dạng thời gian giờ:phút (HH:mm) để hiển thị khung giờ bắt đầu và kết thúc tiết học
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
+
+    // Bộ định dạng ngày/tháng/năm (dd/MM/yyyy) để hiển thị ngày diễn ra buổi học trong thông báo
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
+    // Bản đồ bất biến lưu danh sách 16 tiết học mặc định (Sáng, Chiều, Tối) dùng làm dữ liệu dự phòng khi DB chưa có
     private static final Map<Integer, StudyPeriod> DEFAULT_PERIODS = buildDefaultPeriods();
 
+    // Repository thao tác truy vấn và lưu trữ thực thể buổi học (CourseLesson) trong cơ sở dữ liệu
     private final CourseLessonRepository lessonRepository;
+
+    // Repository thao tác truy vấn danh mục các tiết học (StudyPeriod) trong cơ sở dữ liệu
     private final StudyPeriodRepository studyPeriodRepository;
+
+    // Repository thao tác truy vấn thông tin lớp học phần (Course) trong cơ sở dữ liệu
     private final CourseRepository courseRepository;
+
+    // Repository thao tác truy vấn thông tin các phiên điểm danh QR (ClassSession) gắn với buổi học
     private final ClassSessionRepository sessionRepository;
+
+    // Repository thao tác truy vấn bản ghi điểm danh của sinh viên (AttendanceRecord)
     private final AttendanceRecordRepository attendanceRecordRepository;
+
+    // Repository thao tác truy vấn danh sách đăng ký học phần của sinh viên (StudentEnrollment)
     private final StudentEnrollmentRepository enrollmentRepository;
+
+    // Đối tượng đồng hồ hệ thống dùng để lấy thời gian hiện tại (hỗ trợ thay thế bằng Clock giả lập khi kiểm thử)
     private Clock clock;
+
+    // Bộ nhớ đệm (cache) lưu bản đồ các tiết học đã tải từ cơ sở dữ liệu để tối ưu hiệu năng truy xuất đa luồng
     private volatile Map<Integer, StudyPeriod> cachedPeriods;
 
+    /**
+     * Hàm khởi tạo chính được Spring tiêm phụ thuộc (Dependency Injection) tự động.
+     * Nhận vào các repository quản lý buổi học, tiết học, lớp học phần, phiên điểm danh,
+     * bản ghi điểm danh, đăng ký học phần và tự động cấu hình đồng hồ hệ thống theo múi giờ Việt Nam.
+     *
+     * @author baodang96
+     */
     @Autowired
     public CourseLessonService(CourseLessonRepository lessonRepository,
                                StudyPeriodRepository studyPeriodRepository,
@@ -55,6 +90,12 @@ public class CourseLessonService {
                 attendanceRecordRepository, enrollmentRepository, Clock.system(VN_ZONE));
     }
 
+    /**
+     * Hàm khởi tạo đầy đủ tham số bao gồm cả đối tượng Clock tùy chỉnh (hữu ích cho Unit Test).
+     * Gán toàn bộ các repository và đối tượng đồng hồ đầu vào cho các thuộc tính thành viên của service.
+     *
+     * @author baodang96
+     */
     public CourseLessonService(CourseLessonRepository lessonRepository,
                                StudyPeriodRepository studyPeriodRepository,
                                CourseRepository courseRepository,
@@ -71,15 +112,35 @@ public class CourseLessonService {
         this.clock = clock;
     }
 
+    /**
+     * Thiết lập lại đối tượng Clock dùng để xác định thời gian hiện tại trong service.
+     * Nếu tham số clock truyền vào khác null thì sử dụng clock đó, ngược lại đặt về đồng hồ hệ thống theo múi giờ Việt Nam.
+     *
+     * @author baodang96
+     */
     public void setClock(Clock clock) {
         this.clock = clock != null ? clock : Clock.system(VN_ZONE);
     }
 
+    /**
+     * Lấy mốc thời gian hiện tại (Instant) dựa trên đối tượng Clock đang được cấu hình trong service.
+     * Trả về đối tượng Instant phản ánh thời điểm hiện tại.
+     *
+     * @author baodang96
+     */
     public Instant nowInstant() {
         return Instant.now(clock);
     }
 
+    /**
+     * Khởi tạo bản đồ mặc định gồm 16 tiết học tiêu chuẩn chia theo 3 ca (Sáng: tiết 1-6, Chiều: tiết 7-12, Tối: tiết 13-16)
+     * kèm khung giờ bắt đầu và kết thúc cụ thể của từng tiết.
+     * Trả về một Map bất biến ánh xạ từ số thứ tự tiết học sang đối tượng StudyPeriod tương ứng.
+     *
+     * @author baodang96
+     */
     private static Map<Integer, StudyPeriod> buildDefaultPeriods() {
+        // Bản đồ tạm giữ thứ tự chèn để đăng ký lần lượt cấu hình của 16 tiết học trong ngày
         Map<Integer, StudyPeriod> map = new LinkedHashMap<>();
         // Sáng
         map.put(1, new StudyPeriod(1, "SANG", LocalTime.of(6, 30), LocalTime.of(7, 20)));
@@ -103,14 +164,25 @@ public class CourseLessonService {
         return Collections.unmodifiableMap(map);
     }
 
+    /**
+     * Lấy bản đồ tra cứu tiết học theo số thứ tự tiết.
+     * Kiểm tra bộ nhớ đệm cachedPeriods trước; nếu chưa có hoặc chưa đủ 16 tiết thì truy vấn từ DB,
+     * lưu vào cache nếu đủ 16 tiết, hoặc trả về bản đồ tiết học mặc định DEFAULT_PERIODS nếu DB chưa khởi tạo đủ.
+     *
+     * @author baodang96
+     */
     private Map<Integer, StudyPeriod> getPeriodMap() {
+        // Biến cục bộ đọc tham chiếu bộ nhớ đệm các tiết học hiện tại để tránh đọc biến volatile nhiều lần
         Map<Integer, StudyPeriod> local = this.cachedPeriods;
         if (local != null && local.size() >= 16) {
             return local;
         }
+        // Danh sách các tiết học truy vấn trực tiếp từ cơ sở dữ liệu theo thứ tự số tiết tăng dần
         List<StudyPeriod> fromDb = studyPeriodRepository.findAllByOrderByPeriodNumberAsc();
         if (fromDb != null && fromDb.size() >= 16) {
+            // Bản đồ tạm dùng để ánh xạ số thứ tự tiết sang đối tượng StudyPeriod đọc được từ DB
             Map<Integer, StudyPeriod> map = new LinkedHashMap<>();
+            // Duyệt qua từng đối tượng tiết học p từ DB để đưa vào bản đồ tra cứu
             for (StudyPeriod p : fromDb) {
                 map.put(p.getPeriodNumber(), p);
             }
@@ -120,19 +192,35 @@ public class CourseLessonService {
         return DEFAULT_PERIODS;
     }
 
+    /**
+     * Lấy danh sách toàn bộ các tiết học hiện có theo thứ tự từ tiết 1 đến tiết 16.
+     * Trích xuất các giá trị từ bản đồ tiết học getPeriodMap() và trả về dưới dạng danh sách mới.
+     *
+     * @author baodang96
+     */
     public List<StudyPeriod> getAllStudyPeriods() {
         return new ArrayList<>(getPeriodMap().values());
     }
 
+    /**
+     * Tra cứu thông tin chi tiết của một tiết học dựa trên số thứ tự tiết (periodNumber).
+     * Nhận vào số thứ tự tiết cần tìm và trả về đối tượng StudyPeriod tương ứng (hoặc null nếu ngoài phạm vi).
+     *
+     * @author baodang96
+     */
     public StudyPeriod getStudyPeriod(int periodNumber) {
         return getPeriodMap().get(periodNumber);
     }
 
     /**
-     * Kiểm tra ràng buộc 1 buổi học chỉ tồn tại trong 1 ca duy nhất:
+     * Kiểm tra tính hợp lệ của tiết bắt đầu và số tiết học, đảm bảo 1 buổi học chỉ nằm trọn trong 1 ca duy nhất:
      * - Ca Sáng (SANG): Tiết 1..6 (tối đa 6 tiết)
      * - Ca Chiều (CHIEU): Tiết 7..12 (tối đa 6 tiết)
      * - Ca Tối (TOI): Tiết 13..16 (tối đa 4 tiết)
+     * Nhận vào tiết bắt đầu (startPeriod), số lượng tiết (numPeriods) và nhãn ngữ cảnh báo lỗi (contextLabel).
+     * Ném IllegalArgumentException nếu dữ liệu vi phạm giới hạn tiết hoặc vắt qua nhiều ca học; trả về tiết kết thúc hợp lệ.
+     *
+     * @author baodang96
      */
     public int validateSingleShiftAndGetEndPeriod(Integer startPeriod, Integer numPeriods, String contextLabel) {
         if (startPeriod == null || startPeriod < 1 || startPeriod > 16) {
@@ -141,13 +229,16 @@ public class CourseLessonService {
         if (numPeriods == null || numPeriods < 1) {
             throw new IllegalArgumentException(contextLabel + ": Số tiết học phải lớn hơn hoặc bằng 1!");
         }
+        // Số thứ tự tiết kết thúc của buổi học được tính từ tiết bắt đầu cộng với số lượng tiết trừ đi 1
         int endPeriod = startPeriod + numPeriods - 1;
         if (endPeriod > 16) {
             throw new IllegalArgumentException(String.format(
                     "%s: Tiết bắt đầu %d + %d tiết vượt quá Tiết 16 (tiết kết thúc = %d)!",
                     contextLabel, startPeriod, numPeriods, endPeriod));
         }
+        // Thông tin cấu hình của tiết bắt đầu dùng để đối chiếu ca học
         StudyPeriod sp = getStudyPeriod(startPeriod);
+        // Thông tin cấu hình của tiết kết thúc dùng để kiểm tra xem có cùng ca học với tiết bắt đầu hay không
         StudyPeriod ep = getStudyPeriod(endPeriod);
         if (sp == null || ep == null || !Objects.equals(sp.getShift(), ep.getShift())) {
             throw new IllegalArgumentException(String.format(
@@ -157,61 +248,130 @@ public class CourseLessonService {
         return endPeriod;
     }
 
+    /**
+     * Tính toán mốc thời gian bắt đầu chính xác (Instant) của một buổi học theo múi giờ Việt Nam.
+     * Nhận vào đối tượng buổi học (lesson), tra cứu giờ bắt đầu của tiết đầu tiên (mặc định 06:30 nếu không tìm thấy),
+     * kết hợp với ngày học của buổi đó và chuyển đổi sang kiểu Instant.
+     *
+     * @author baodang96
+     */
     public Instant getLessonStartInstant(CourseLesson lesson) {
+        // Đối tượng tiết học tương ứng với tiết bắt đầu của buổi học
         StudyPeriod start = getStudyPeriod(lesson.getStartPeriod());
+        // Giờ bắt đầu thực tế trong ngày của buổi học (dự phòng 06:30 nếu không tìm thấy cấu hình tiết)
         LocalTime startTime = start != null ? start.getStartTime() : LocalTime.of(6, 30);
         return ZonedDateTime.of(lesson.getLessonDate(), startTime, VN_ZONE).toInstant();
     }
 
+    /**
+     * Tính toán mốc thời gian kết thúc chính xác (Instant) của một buổi học theo múi giờ Việt Nam.
+     * Nhận vào đối tượng buổi học (lesson), tra cứu giờ kết thúc của tiết cuối cùng (mặc định 21:30 nếu không tìm thấy),
+     * kết hợp với ngày học của buổi đó và chuyển đổi sang kiểu Instant.
+     *
+     * @author baodang96
+     */
     public Instant getLessonEndInstant(CourseLesson lesson) {
+        // Đối tượng tiết học tương ứng với tiết kết thúc của buổi học
         StudyPeriod end = getStudyPeriod(lesson.getEndPeriod());
+        // Giờ kết thúc thực tế trong ngày của buổi học (dự phòng 21:30 nếu không tìm thấy cấu hình tiết)
         LocalTime endTime = end != null ? end.getEndTime() : LocalTime.of(21, 30);
         return ZonedDateTime.of(lesson.getLessonDate(), endTime, VN_ZONE).toInstant();
     }
 
+    /**
+     * Kiểm tra xem một buổi học đã bắt đầu hoặc đã trôi qua tính đến mốc thời gian now hay chưa.
+     * Nhận vào buổi học (lesson) và mốc thời gian đối chiếu (now), trả về true nếu now lớn hơn hoặc bằng giờ bắt đầu buổi học.
+     *
+     * @author baodang96
+     */
     public boolean isLessonStartedOrPassed(CourseLesson lesson, Instant now) {
         return !now.isBefore(getLessonStartInstant(lesson));
     }
 
+    /**
+     * Kiểm tra xem một buổi học có đang diễn ra ngay tại mốc thời gian now hay không.
+     * Nhận vào buổi học (lesson) và thời điểm kiểm tra (now), tính mốc bắt đầu và kết thúc của buổi học,
+     * trả về true nếu now nằm trong đoạn từ thời điểm bắt đầu đến thời điểm kết thúc (bao gồm cả 2 đầu mút).
+     *
+     * @author baodang96
+     */
     public boolean isLessonInProgress(CourseLesson lesson, Instant now) {
+        // Mốc thời gian bắt đầu của buổi học cần kiểm tra
         Instant start = getLessonStartInstant(lesson);
+        // Mốc thời gian kết thúc của buổi học cần kiểm tra
         Instant end = getLessonEndInstant(lesson);
         return !now.isBefore(start) && !now.isAfter(end);
     }
 
+    /**
+     * Kiểm tra xem một phiên điểm danh QR đã hết hạn có đủ điều kiện mở lại (reopen) trong phạm vi buổi học hay không.
+     * Nhận vào phiên điểm danh (session) và thời điểm hiện tại (now). Phiên chỉ được mở lại khi đang ở trạng thái EXPIRED,
+     * chưa từng mở lại trước đó, chưa quá 1 giờ kể từ lúc bắt đầu/hết hạn gốc, và chưa vượt quá giờ kết thúc của buổi học gắn kèm.
+     *
+     * @author baodang96
+     */
     public boolean canSessionReopenWithinLesson(ClassSession session, Instant now) {
         if (session == null || session.getStatus() != SessionStatus.EXPIRED || session.getReopenedAt() != null) {
             return false;
         }
+        // Mốc thời gian tham chiếu lúc khởi tạo phiên (ưu tiên startedAt, nếu trống thì lấy originalExpiredAt) để giới hạn 1 giờ mở lại
         Instant createdRef = session.getStartedAt() != null ? session.getStartedAt() : session.getOriginalExpiredAt();
         if (createdRef == null || !now.isBefore(createdRef.plus(1, ChronoUnit.HOURS))) {
             return false;
         }
         if (session.getLesson() != null) {
+            // Mốc thời gian kết thúc của buổi học gắn với phiên điểm danh để đảm bảo không mở lại sau khi buổi học đã kết thúc
             Instant lessonEnd = getLessonEndInstant(session.getLesson());
             return !now.isAfter(lessonEnd);
         }
         return true;
     }
 
+    /**
+     * Tìm kiếm buổi học đang diễn ra ngay tại thời điểm hiện tại (now) của một lớp học phần.
+     * Nhận vào mã lớp học phần (courseId) và thời điểm kiểm tra (now), lọc danh sách các buổi học diễn ra trong ngày hôm nay
+     * theo múi giờ Việt Nam và trả về Optional chứa buổi học đầu tiên đang trong khung giờ học.
+     *
+     * @author baodang96
+     */
     public Optional<CourseLesson> findActiveLessonForCourse(Long courseId, Instant now) {
+        // Ngày hiện tại theo múi giờ Việt Nam dùng để truy vấn các buổi học diễn ra trong ngày
         LocalDate today = now.atZone(VN_ZONE).toLocalDate();
+        // Danh sách các buổi học của lớp học phần diễn ra trong ngày hôm nay, sắp xếp theo tiết bắt đầu tăng dần
         List<CourseLesson> todayLessons = lessonRepository.findByCourseIdAndLessonDateOrderByStartPeriodAsc(courseId, today);
         return todayLessons.stream()
                 .filter(l -> isLessonInProgress(l, now))
                 .findFirst();
     }
 
+    /**
+     * Tìm kiếm buổi học sắp tới gần nhất trong tương lai (sau thời điểm now) của một lớp học phần.
+     * Nhận vào mã lớp học phần (courseId) và thời điểm hiện tại (now), duyệt qua toàn bộ danh sách buổi học đã sắp xếp tăng dần
+     * theo ngày học và tiết bắt đầu, trả về Optional chứa buổi học đầu tiên có giờ bắt đầu sau thời điểm now.
+     *
+     * @author baodang96
+     */
     public Optional<CourseLesson> findNextUpcomingLesson(Long courseId, Instant now) {
+        // Danh sách toàn bộ các buổi học của lớp học phần được sắp xếp theo ngày học và tiết bắt đầu tăng dần
         List<CourseLesson> all = lessonRepository.findByCourseIdOrderByLessonDateAscStartPeriodAsc(courseId);
         return all.stream()
                 .filter(l -> getLessonStartInstant(l).isAfter(now))
                 .findFirst();
     }
 
+    /**
+     * Định dạng thông tin khung thời gian của một buổi học thành chuỗi văn bản dễ đọc phục vụ hiển thị thông báo.
+     * Nhận vào đối tượng buổi học (lesson), ghép thứ tự buổi, ngày học, khoảng tiết và khung giờ bắt đầu - kết thúc,
+     * trả về chuỗi định dạng dạng "Buổi X - Ngày dd/MM/yyyy, Tiết A-B (HH:mm - HH:mm)".
+     *
+     * @author baodang96
+     */
     public String formatLessonWindow(CourseLesson lesson) {
+        // Thông tin tiết bắt đầu dùng để lấy giờ bắt đầu hiển thị
         StudyPeriod sp = getStudyPeriod(lesson.getStartPeriod());
+        // Thông tin tiết kết thúc dùng để lấy giờ kết thúc hiển thị
         StudyPeriod ep = getStudyPeriod(lesson.getEndPeriod());
+        // Chuỗi ghép khung giờ bắt đầu - kết thúc theo định dạng HH:mm (hoặc chuỗi rỗng nếu thiếu thông tin tiết)
         String timeStr = (sp != null && ep != null)
                 ? sp.getStartTime().format(TIME_FMT) + " - " + ep.getEndTime().format(TIME_FMT)
                 : "";
@@ -224,8 +384,13 @@ public class CourseLessonService {
     }
 
     /**
-     * Validate và lưu danh sách buổi học cho lớp học phần mới tạo.
-     * Tự động sắp xếp theo (lessonDate ASC, startPeriod ASC) và đánh số Buổi 1..N.
+     * Kiểm tra tính hợp lệ (validate) và lưu danh sách các buổi học cho lớp học phần mới được khởi tạo.
+     * Nhận vào thực thể lớp học phần (course) và danh sách DTO buổi học (lessonDtos):
+     * kiểm tra khớp tổng số buổi và tổng số tiết của lớp, kiểm tra từng buổi chỉ thuộc 1 ca học,
+     * sắp xếp tăng dần theo ngày học và tiết bắt đầu, kiểm tra trùng lặp tiết trong cùng ngày,
+     * đánh số thứ tự từ Buổi 1..N và lưu toàn bộ vào DB. Trả về danh sách thực thể CourseLesson đã lưu.
+     *
+     * @author baodang96
      */
     @Transactional
     public List<CourseLesson> createLessonsForCourse(Course course, List<CourseLessonDto> lessonDtos) {
@@ -233,7 +398,9 @@ public class CourseLessonService {
             throw new IllegalArgumentException("Danh sách lịch các buổi học không được để trống!");
         }
 
+        // Tổng số buổi học dự kiến được cấu hình trên lớp học phần dùng để đối chiếu với số dòng lịch học
         int expectedSessions = course.getTotalSessions();
+        // Tổng số tiết học dự kiến được cấu hình trên lớp học phần dùng để đối chiếu với tổng số tiết của các buổi
         int expectedPeriods = course.getTotalPeriods();
 
         if (lessonDtos.size() != expectedSessions) {
@@ -242,14 +409,20 @@ public class CourseLessonService {
                     lessonDtos.size(), expectedSessions));
         }
 
+        // Biến cộng dồn tổng số tiết học của tất cả các buổi trong danh sách đầu vào
         int sumPeriods = 0;
+        // Bản sao danh sách DTO buổi học dùng để chuẩn hóa dữ liệu và sắp xếp theo trình tự thời gian
         List<CourseLessonDto> sorted = new ArrayList<>(lessonDtos);
+        // Duyệt qua từng phần tử theo chỉ số i để kiểm tra tính hợp lệ của ngày học, ca học và cộng dồn tổng số tiết
         for (int i = 0; i < sorted.size(); i++) {
+            // Đối tượng DTO của buổi học tại vị trí thứ i đang được kiểm tra
             CourseLessonDto dto = sorted.get(i);
+            // Số thứ tự dòng (bắt đầu từ 1) dùng để hiển thị thông báo lỗi thân thiện cho người dùng
             int rowNum = i + 1;
             if (dto.getLessonDate() == null) {
                 throw new IllegalArgumentException("Dòng " + rowNum + ": Ngày học không được để trống!");
             }
+            // Tiết kết thúc hợp lệ của buổi học sau khi kiểm tra ràng buộc nằm trong cùng 1 ca học
             int endPeriod = validateSingleShiftAndGetEndPeriod(
                     dto.getStartPeriod(),
                     dto.getNumPeriods(),
@@ -269,9 +442,11 @@ public class CourseLessonService {
         sorted.sort(Comparator.comparing(CourseLessonDto::getLessonDate)
                 .thenComparing(CourseLessonDto::getStartPeriod));
 
-        // Kiểm tra trùng tiết trong cùng ngày
+        // Kiểm tra trùng tiết trong cùng ngày giữa hai buổi học liền kề sau khi sắp xếp
         for (int i = 1; i < sorted.size(); i++) {
+            // Buổi học đứng liền trước trong danh sách đã sắp xếp theo thời gian
             CourseLessonDto prev = sorted.get(i - 1);
+            // Buổi học hiện tại đang xét để so sánh xem có giao khung tiết với buổi liền trước hay không
             CourseLessonDto curr = sorted.get(i);
             if (prev.getLessonDate().equals(curr.getLessonDate()) && curr.getStartPeriod() <= prev.getEndPeriod()) {
                 throw new IllegalArgumentException(String.format(
@@ -282,9 +457,13 @@ public class CourseLessonService {
             }
         }
 
+        // Danh sách các thực thể CourseLesson hoàn chỉnh chuẩn bị lưu xuống cơ sở dữ liệu
         List<CourseLesson> entities = new ArrayList<>();
+        // Duyệt qua danh sách DTO đã sắp xếp theo chỉ số i để khởi tạo thực thể kèm số thứ tự Buổi 1..N
         for (int i = 0; i < sorted.size(); i++) {
+            // Đối tượng DTO buổi học đã được kiểm tra và sắp xếp tại vị trí i
             CourseLessonDto dto = sorted.get(i);
+            // Thực thể buổi học mới khởi tạo với số thứ tự buổi bằng i + 1
             CourseLesson entity = new CourseLesson(course, i + 1, dto.getLessonDate(), dto.getNumPeriods(), dto.getStartPeriod());
             entities.add(entity);
         }
@@ -293,16 +472,22 @@ public class CourseLessonService {
     }
 
     /**
-     * Quản trị viên chỉnh sửa Ngày học và Tiết bắt đầu của một buổi học.
-     * - Khóa không cho chỉnh sửa mọi buổi học đã diễn ra (now >= lessonStart) hoặc đã có phiên QR.
-     * - Tự động tính lại tiết kết thúc = startPeriod + numPeriods - 1 (<= 16).
-     * - Tự động sắp xếp lại toàn bộ buổi học theo thời gian tăng dần và cập nhật lại số thứ tự Buổi 1..N.
+     * Cho phép quản trị viên chỉnh sửa Ngày học (newDate) và Tiết bắt đầu (newStartPeriod) của một buổi học cụ thể.
+     * Nhận vào mã lớp học phần (courseId), mã buổi học (lessonId), ngày học mới và tiết bắt đầu mới:
+     * - Khóa không cho chỉnh sửa mọi buổi học đã diễn ra hoặc đã có phiên điểm danh QR, hoặc khi lớp đã kết thúc.
+     * - Kiểm tra ràng buộc 1 ca học duy nhất, thời gian mới phải nằm ở tương lai và không trùng giờ với buổi khác của lớp.
+     * - Tự động sắp xếp lại toàn bộ buổi học theo thời gian tăng dần và cập nhật lại số thứ tự Buổi 1..N (dùng số âm tạm để tránh xung đột unique constraint).
+     * Trả về danh sách toàn bộ DTO buổi học của lớp sau khi cập nhật.
+     *
+     * @author baodang96
      */
     @Transactional
     public List<CourseLessonDto> updateLessonSchedule(Long courseId, Long lessonId, LocalDate newDate, Integer newStartPeriod) {
+        // Thực thể lớp học phần truy vấn theo courseId (ném ngoại lệ nếu không tồn tại)
         Course course = courseRepository.findById(courseId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học phần: " + courseId));
 
+        // Thực thể buổi học mục tiêu cần chỉnh sửa lịch được truy vấn theo lessonId
         CourseLesson target = lessonRepository.findById(lessonId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy buổi học: " + lessonId));
 
@@ -314,6 +499,7 @@ public class CourseLessonService {
             throw new IllegalStateException("Lớp học phần đã kết thúc, không thể chỉnh sửa lịch buổi học!");
         }
 
+        // Mốc thời gian hiện tại dùng để kiểm tra buổi học cũ đã diễn ra chưa và giờ học mới có nằm ở tương lai không
         Instant now = nowInstant();
         if (isLessonStartedOrPassed(target, now) || sessionRepository.existsByLessonId(target.getId())) {
             throw new IllegalStateException("Buổi học này đã diễn ra nên bị khóa, không thể chỉnh sửa thời gian!");
@@ -322,22 +508,28 @@ public class CourseLessonService {
         if (newDate == null) {
             throw new IllegalArgumentException("Ngày học mới không được để trống!");
         }
+        // Tiết kết thúc mới của buổi học sau khi kiểm tra tính hợp lệ cùng ca học với tiết bắt đầu mới
         int newEndPeriod = validateSingleShiftAndGetEndPeriod(
                 newStartPeriod,
                 target.getNumPeriods(),
                 "Buổi " + target.getLessonOrder()
         );
 
+        // Cấu hình tiết bắt đầu mới dùng để lấy giờ bắt đầu thực tế trong ngày
         StudyPeriod newSp = getStudyPeriod(newStartPeriod);
+        // Mốc thời gian bắt đầu mới (Instant) của buổi học dùng để kiểm tra điều kiện phải nằm sau thời điểm hiện tại
         Instant newStartInstant = ZonedDateTime.of(newDate, newSp.getStartTime(), VN_ZONE).toInstant();
         if (!newStartInstant.isAfter(now)) {
             throw new IllegalArgumentException("Thời gian mới của buổi học phải nằm ở tương lai (sau thời điểm hiện tại)!");
         }
 
+        // Danh sách toàn bộ các buổi học của lớp học phần dùng để kiểm tra trùng khung giờ và đánh lại số thứ tự buổi
         List<CourseLesson> allLessons = lessonRepository.findByCourseIdOrderByLessonOrderAsc(courseId);
+        // Duyệt qua từng buổi học khác trong cùng lớp để phát hiện xung đột tiết học nếu cùng ngày newDate
         for (CourseLesson other : allLessons) {
             if (other.getId().equals(target.getId())) continue;
             if (other.getLessonDate().equals(newDate)) {
+                // Cờ đánh dấu khoảng tiết mới có bị giao cắt với khoảng tiết của buổi học other trong cùng ngày hay không
                 boolean overlaps = newStartPeriod <= other.getEndPeriod() && other.getStartPeriod() <= newEndPeriod;
                 if (overlaps) {
                     throw new IllegalArgumentException(String.format(
@@ -357,9 +549,13 @@ public class CourseLessonService {
                 .thenComparing(CourseLesson::getStartPeriod));
 
         // Chỉ cập nhật những buổi thực sự thay đổi thứ tự hoặc chính buổi vừa sửa (tránh đổi updatedAt của buổi cũ đã khóa)
+        // Danh sách các buổi học bị thay đổi số thứ tự lessonOrder sau khi sắp xếp lại thời gian
         List<CourseLesson> changedOrder = new ArrayList<>();
+        // Duyệt qua danh sách tất cả buổi học sau khi sắp xếp để lọc ra những buổi có thứ tự hiện tại khác thứ tự mới
         for (int i = 0; i < allLessons.size(); i++) {
+            // Thực thể buổi học tại vị trí i sau khi sắp xếp lại theo thời gian
             CourseLesson l = allLessons.get(i);
+            // Số thứ tự buổi mong muốn mới (bắt đầu từ 1) tương ứng với vị trí sau sắp xếp
             int desiredOrder = i + 1;
             if (!Objects.equals(l.getLessonOrder(), desiredOrder)) {
                 changedOrder.add(l);
@@ -367,14 +563,18 @@ public class CourseLessonService {
         }
 
         if (!changedOrder.isEmpty()) {
+            // Tạm gán số thứ tự âm cho các buổi bị đổi chỗ để tránh vi phạm ràng buộc duy nhất (unique constraint) khi flush DB
             for (int i = 0; i < changedOrder.size(); i++) {
                 changedOrder.get(i).setLessonOrder(-(i + 1));
             }
             lessonRepository.saveAll(changedOrder);
             lessonRepository.flush();
 
+            // Duyệt lại toàn bộ danh sách để gán chính thức số thứ tự dương chuẩn (1..N) cho các buổi đã thay đổi
             for (int i = 0; i < allLessons.size(); i++) {
+                // Thực thể buổi học tại vị trí i trong danh sách đã sắp xếp
                 CourseLesson l = allLessons.get(i);
+                // Số thứ tự buổi chuẩn mới tương ứng với vị trí i + 1
                 int desiredOrder = i + 1;
                 if (!Objects.equals(l.getLessonOrder(), desiredOrder)) {
                     l.setLessonOrder(desiredOrder);
@@ -388,15 +588,27 @@ public class CourseLessonService {
         return getLessonsForCourse(courseId);
     }
 
+    /**
+     * Lấy danh sách toàn bộ các buổi học của một lớp học phần dưới dạng DTO kèm thông tin phiên điểm danh và sĩ số.
+     * Nhận vào mã lớp học phần (courseId), truy vấn danh sách buổi học, danh sách phiên QR của lớp, tổng số sinh viên đăng ký,
+     * sau đó ánh xạ từng buổi học sang CourseLessonDto theo thời điểm hiện tại.
+     *
+     * @author baodang96
+     */
     @Transactional(readOnly = true)
     public List<CourseLessonDto> getLessonsForCourse(Long courseId) {
+        // Danh sách các buổi học của lớp được sắp xếp tăng dần theo thứ tự buổi
         List<CourseLesson> lessons = lessonRepository.findByCourseIdOrderByLessonOrderAsc(courseId);
+        // Danh sách tất cả các phiên điểm danh QR đã được tạo thuộc lớp học phần này
         List<ClassSession> sessions = sessionRepository.findByCourseId(courseId);
+        // Bản đồ ánh xạ từ ID buổi học sang phiên điểm danh ClassSession tương ứng để tra cứu nhanh
         Map<Long, ClassSession> lessonSessionMap = sessions.stream()
                 .filter(s -> s.getLesson() != null && s.getLesson().getId() != null)
                 .collect(Collectors.toMap(s -> s.getLesson().getId(), s -> s, (a, b) -> a));
 
+        // Tổng số sinh viên đã đăng ký vào lớp học phần này
         long enrolledCount = enrollmentRepository.countByCourseId(courseId);
+        // Mốc thời gian hiện tại dùng để tính toán trạng thái từng buổi học
         Instant now = nowInstant();
 
         return lessons.stream()
@@ -404,16 +616,31 @@ public class CourseLessonService {
                 .collect(Collectors.toList());
     }
 
+    /**
+     * Truy vấn lịch học (thời khóa biểu) dành cho người dùng dựa theo vai trò (ADMIN, LECTURER, STUDENT),
+     * khoảng ngày lọc (fromDate, toDate) và bộ lọc mã lớp học phần tùy chọn (courseIdFilter).
+     * Kiểm tra phân quyền truy cập lớp học phần, tải danh sách buổi học, phiên điểm danh, sĩ số từng lớp,
+     * và nếu người dùng là sinh viên thì đính kèm thêm trạng thái điểm danh cá nhân trên từng buổi học.
+     * Trả về danh sách CourseLessonDto đã sắp xếp theo ngày học và tiết bắt đầu.
+     *
+     * @author baodang96
+     */
     @Transactional(readOnly = true)
     public List<CourseLessonDto> getScheduleForUser(Long userId, String role, LocalDate fromDate, LocalDate toDate, Long courseIdFilter) {
+        // Chuỗi vai trò đã được chuẩn hóa sang chữ in hoa để kiểm tra phân quyền an toàn
         String normalizedRole = role != null ? role.toUpperCase() : "";
+        // Cờ xác định người dùng hiện tại có vai trò Quản trị viên (ADMIN) hay không
         boolean isAdmin = normalizedRole.contains("ADMIN");
+        // Cờ xác định người dùng hiện tại có vai trò Giảng viên (LECTURER) hay không
         boolean isLecturer = normalizedRole.contains("LECTURER");
+        // Cờ xác định người dùng hiện tại có vai trò Sinh viên (STUDENT) hay không
         boolean isStudent = normalizedRole.contains("STUDENT");
 
+        // Danh sách các lớp học phần mục tiêu mà người dùng được phép xem lịch học
         List<Course> targetCourses;
         if (isAdmin) {
             if (courseIdFilter != null) {
+                // Lớp học phần cụ thể được lọc theo yêu cầu của quản trị viên
                 Course c = courseRepository.findById(courseIdFilter)
                         .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học phần: " + courseIdFilter));
                 targetCourses = List.of(c);
@@ -435,6 +662,7 @@ public class CourseLessonService {
         }
 
         if (!isAdmin && courseIdFilter != null) {
+            // Cờ kiểm tra giảng viên hoặc sinh viên có thực sự phụ trách/đăng ký lớp học phần đang lọc hay không
             boolean hasAccess = targetCourses.stream().anyMatch(c -> Objects.equals(c.getId(), courseIdFilter));
             if (!hasAccess) {
                 throw new AccessDeniedException("Bạn không có quyền xem lịch của lớp học phần này!");
@@ -448,6 +676,7 @@ public class CourseLessonService {
             return Collections.emptyList();
         }
 
+        // Danh sách các mã ID của các lớp học phần hợp lệ dùng để truy vấn hàng loạt buổi học và phiên điểm danh
         List<Long> courseIds = targetCourses.stream()
                 .map(Course::getId)
                 .filter(Objects::nonNull)
@@ -457,6 +686,7 @@ public class CourseLessonService {
             return Collections.emptyList();
         }
 
+        // Danh sách các buổi học thuộc các lớp mục tiêu (có lọc theo khoảng ngày fromDate - toDate nếu được truyền vào)
         List<CourseLesson> lessons = (fromDate != null && toDate != null)
                 ? lessonRepository.findByCourseIdInAndLessonDateBetweenOrderByLessonDateAscStartPeriodAsc(courseIds, fromDate, toDate)
                 : lessonRepository.findByCourseIdInOrderByLessonDateAscStartPeriodAsc(courseIds);
@@ -465,16 +695,21 @@ public class CourseLessonService {
             return Collections.emptyList();
         }
 
+        // Danh sách tất cả các phiên điểm danh thuộc tập các lớp học phần đang truy vấn
         List<ClassSession> sessions = sessionRepository.findByCourseIdIn(courseIds);
+        // Bản đồ ánh xạ từ ID buổi học sang phiên điểm danh tương ứng để ghép thông tin nhanh
         Map<Long, ClassSession> lessonSessionMap = sessions.stream()
                 .filter(s -> s.getLesson() != null && s.getLesson().getId() != null)
                 .collect(Collectors.toMap(s -> s.getLesson().getId(), s -> s, (a, b) -> a));
 
+        // Bộ nhớ đệm tạm lưu sĩ số sinh viên đăng ký theo từng mã lớp học phần để tránh truy vấn lặp lại nhiều lần
         Map<Long, Long> enrolledCountCache = new HashMap<>();
+        // Duyệt qua từng mã lớp học phần cid để đếm và lưu sĩ số vào bộ nhớ đệm
         for (Long cid : courseIds) {
             enrolledCountCache.put(cid, enrollmentRepository.countByCourseId(cid));
         }
 
+        // Bản đồ ánh xạ từ ID phiên điểm danh sang bản ghi điểm danh của riêng sinh viên đang đăng nhập
         Map<Long, AttendanceRecord> myRecordBySessionId = Collections.emptyMap();
         if (isStudent) {
             myRecordBySessionId = attendanceRecordRepository.findByStudentId(userId).stream()
@@ -482,22 +717,30 @@ public class CourseLessonService {
                     .collect(Collectors.toMap(r -> r.getSession().getId(), r -> r, (a, b) -> a));
         }
 
+        // Mốc thời gian hiện tại dùng đồng nhất khi chuyển đổi DTO và xét hạn phiên QR
         Instant now = nowInstant();
+        // Biến tham chiếu bất biến tới bản đồ điểm danh cá nhân để sử dụng bên trong biểu thức lambda
         Map<Long, AttendanceRecord> finalMyRecordMap = myRecordBySessionId;
 
         return lessons.stream().map(lesson -> {
+            // Mã ID của lớp học phần chứa buổi học đang xét
             Long cid = lesson.getCourse() != null ? lesson.getCourse().getId() : null;
+            // Sĩ số sinh viên đăng ký của lớp học phần lấy từ cache
             long enrolledCount = cid != null ? enrolledCountCache.getOrDefault(cid, 0L) : 0L;
+            // Phiên điểm danh QR gắn với buổi học hiện tại (nếu giảng viên đã tạo)
             ClassSession session = lessonSessionMap.get(lesson.getId());
+            // Đối tượng DTO buổi học sau khi chuyển đổi các thông tin chung
             CourseLessonDto dto = toDto(lesson, session, enrolledCount, now);
 
             if (isStudent) {
                 if (session != null) {
+                    // Bản ghi điểm danh của sinh viên hiện tại trong phiên điểm danh này (nếu đã quét QR)
                     AttendanceRecord rec = finalMyRecordMap.get(session.getId());
                     if (rec != null && rec.getVerificationStatus() != null) {
                         dto.setMyAttendanceStatus(rec.getVerificationStatus().name());
                         dto.setMyScannedAt(rec.getScannedAt() != null ? rec.getScannedAt().toString() : null);
                     } else {
+                        // Cờ kiểm tra phiên điểm danh hiện vẫn đang mở và mã QR chưa hết hạn quét hay không
                         boolean stillOpen = (session.getStatus() == SessionStatus.ACTIVE || session.getStatus() == SessionStatus.REOPENED)
                                 && (session.getQrExpiresAt() == null || session.getQrExpiresAt().isAfter(now));
                         dto.setMyAttendanceStatus(stillOpen ? "NONE" : "ABSENT");
@@ -510,27 +753,45 @@ public class CourseLessonService {
         }).collect(Collectors.toList());
     }
 
+    /**
+     * Lấy thông tin trạng thái buổi học hiện tại của một lớp học phần để phục vụ màn hình tạo/quản lý mã QR điểm danh.
+     * Nhận vào mã lớp học phần (courseId), kiểm tra xem thời điểm hiện tại có đang nằm trong khung giờ của buổi học nào không:
+     * - Nếu đang trong giờ học: kiểm tra buổi đó đã tạo phiên QR chưa, có thể tạo mới hoặc mở lại (reopen) phiên QR không.
+     * - Nếu ngoài giờ học: tìm buổi học kế tiếp sắp diễn ra (hoặc thông báo đã hoàn tất toàn bộ lịch học) để hướng dẫn người dùng.
+     * Trả về một Map chứa đầy đủ cờ trạng thái, thông tin buổi học hiện tại/tiếp theo và thông điệp mô tả.
+     *
+     * @author baodang96
+     */
     @Transactional(readOnly = true)
     public Map<String, Object> getCurrentLessonStatus(Long courseId) {
+        // Thực thể lớp học phần cần kiểm tra trạng thái buổi học hiện tại
         Course course = courseRepository.findById(courseId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học phần: " + courseId));
 
+        // Mốc thời gian hiện tại của máy chủ dùng làm chuẩn kiểm tra khung giờ học
         Instant now = nowInstant();
+        // Tổng số sinh viên đăng ký trong lớp học phần
         long enrolledCount = enrollmentRepository.countByCourseId(courseId);
+        // Bản đồ kết quả chứa dữ liệu trạng thái buổi học và khả năng tạo/mở lại QR trả về cho client
         Map<String, Object> result = new HashMap<>();
         result.put("courseId", course.getId());
         result.put("courseName", course.getName());
         result.put("serverTime", now.atZone(VN_ZONE).format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")));
 
+        // Kết quả tìm kiếm buổi học đang diễn ra ngay tại thời điểm hiện tại (nếu có)
         Optional<CourseLesson> activeOpt = findActiveLessonForCourse(courseId, now);
         if (activeOpt.isPresent()) {
+            // Thực thể buổi học đang diễn ra tại thời điểm hiện tại
             CourseLesson active = activeOpt.get();
+            // Kết quả kiểm tra xem buổi học đang diễn ra này đã từng được tạo phiên điểm danh QR nào chưa
             Optional<ClassSession> existingSessionOpt = sessionRepository.findByLessonId(active.getId());
+            // Đối tượng DTO biểu diễn thông tin chi tiết của buổi học đang diễn ra
             CourseLessonDto activeDto = toDto(active, existingSessionOpt.orElse(null), enrolledCount, now);
             result.put("inLessonTime", true);
             result.put("currentLesson", activeDto);
 
             if (existingSessionOpt.isPresent()) {
+                // Phiên điểm danh QR đã tồn tại của buổi học hiện tại
                 ClassSession existing = existingSessionOpt.get();
                 result.put("canCreateQr", false);
                 result.put("hasSession", true);
@@ -551,12 +812,15 @@ public class CourseLessonService {
             result.put("canCreateQr", false);
             result.put("hasSession", false);
             result.put("currentLesson", null);
+            // Kết quả tìm kiếm buổi học tiếp theo gần nhất trong tương lai khi hiện tại không có buổi nào đang học
             Optional<CourseLesson> nextOpt = findNextUpcomingLesson(courseId, now);
             if (nextOpt.isPresent()) {
+                // Thực thể buổi học sắp diễn ra tiếp theo của lớp học phần
                 CourseLesson next = nextOpt.get();
                 result.put("nextLesson", toDto(next, null, enrolledCount, now));
                 result.put("message", "Hiện không nằm trong thời gian học của lớp này. Buổi học tiếp theo: " + formatLessonWindow(next));
             } else {
+                // Tổng số buổi học đã cấu hình cho lớp dùng để phân biệt lớp chưa có lịch hay đã học xong hết các buổi
                 long totalLessons = lessonRepository.countByCourseId(courseId);
                 result.put("nextLesson", null);
                 result.put("message", totalLessons == 0
@@ -567,8 +831,19 @@ public class CourseLessonService {
         return result;
     }
 
+    /**
+     * Chuyển đổi thực thể buổi học (CourseLesson) cùng phiên điểm danh (ClassSession) sang đối tượng DTO (CourseLessonDto).
+     * Nhận vào thực thể buổi học, phiên điểm danh đi kèm (có thể null), sĩ số lớp và thời điểm hiện tại (now):
+     * gán thông tin môn học/lớp học phần/giảng viên/học kỳ, tra cứu giờ bắt đầu - kết thúc theo tiết học,
+     * tính toán số lượng sinh viên đã điểm danh hợp lệ, xác định trạng thái buổi học (UPCOMING, IN_PROGRESS, COMPLETED, MISSED)
+     * và xác định quyền cho phép chỉnh sửa lịch của buổi học đó. Trả về đối tượng CourseLessonDto hoàn chỉnh.
+     *
+     * @author baodang96
+     */
     public CourseLessonDto toDto(CourseLesson lesson, ClassSession session, long enrolledCount, Instant now) {
+        // Đối tượng DTO đích chứa toàn bộ dữ liệu buổi học trả về cho tầng giao diện/API
         CourseLessonDto dto = new CourseLessonDto();
+        // Thực thể lớp học phần quản lý buổi học hiện tại
         Course course = lesson.getCourse();
         dto.setId(lesson.getId());
         dto.setCourseId(course != null ? course.getId() : null);
@@ -592,7 +867,9 @@ public class CourseLessonService {
         dto.setStartPeriod(lesson.getStartPeriod());
         dto.setEndPeriod(lesson.getEndPeriod());
 
+        // Thông tin cấu hình tiết bắt đầu để trích xuất giờ bắt đầu và ca học (Sáng/Chiều/Tối)
         StudyPeriod sp = getStudyPeriod(lesson.getStartPeriod());
+        // Thông tin cấu hình tiết kết thúc để trích xuất giờ kết thúc của buổi học
         StudyPeriod ep = getStudyPeriod(lesson.getEndPeriod());
         if (sp != null) {
             dto.setStartTime(sp.getStartTime().format(TIME_FMT));
@@ -602,7 +879,9 @@ public class CourseLessonService {
             dto.setEndTime(ep.getEndTime().format(TIME_FMT));
         }
 
+        // Mốc thời gian bắt đầu buổi học dùng để xét trạng thái diễn ra và khóa quyền chỉnh sửa
         Instant startInstant = getLessonStartInstant(lesson);
+        // Mốc thời gian kết thúc buổi học dùng để phân biệt đang diễn ra hay đã bỏ trống (MISSED)
         Instant endInstant = getLessonEndInstant(lesson);
 
         if (session != null) {
@@ -616,7 +895,9 @@ public class CourseLessonService {
             dto.setStatus(isLessonInProgress(lesson, now) && (session.getStatus() == SessionStatus.ACTIVE || session.getStatus() == SessionStatus.REOPENED)
                     ? "IN_PROGRESS" : "COMPLETED");
         } else {
+            // Cờ đánh dấu buổi học hiện đang nằm trong khung giờ diễn ra hay không
             boolean inProgress = isLessonInProgress(lesson, now);
+            // Cờ đánh dấu lớp học phần vẫn đang còn hiệu lực hoạt động để cho phép tạo mã QR
             boolean activeCourse = course == null || course.calculateIsActive();
             dto.setCanCreateQr(inProgress && activeCourse);
             dto.setEnrolledCount(enrolledCount);

@@ -1,13 +1,28 @@
+/**
+ * Bộ tiện ích xử lý tệp CSV phục vụ tải tệp mẫu danh sách sinh viên, phân tích dữ liệu sinh viên nhập vào,
+ * xuất báo cáo thống kê chuyên cần, xuất kết quả điểm danh theo phiên và sinh dữ liệu sinh viên giả lập.
+ * Tác giả: baodang96
+ */
+
+// Cấu trúc dữ liệu một sinh viên sau khi được bóc tách từ tệp CSV/Excel nhập danh sách
 export interface ParsedStudent {
+  // Mã số sinh viên định danh duy nhất
   studentId: string;
+  // Họ và tên đầy đủ của sinh viên
   name: string;
+  // Địa chỉ email sinh viên dùng để đăng nhập và nhận thông báo
   email: string;
+  // Giới tính của sinh viên ('Nam' hoặc 'Nữ')
   gender?: string;
+  // Số điện thoại liên hệ của sinh viên
   phone?: string;
+  // Ngày tháng năm sinh định dạng YYYY-MM-DD
   dob?: string;
+  // Tên lớp danh nghĩa (ví dụ: DHKTPM17A)
   classGroupName: string;
 }
 
+// Danh sách hằng số gồm 45 sinh viên mẫu chuẩn hóa thuộc 4 lớp DHKTPM17A–D dùng để tạo file CSV mẫu tải về
 export const SAMPLE_45_STUDENTS: ParsedStudent[] = [
   { studentId: 'SV2025001', name: 'Nguyễn Văn An', email: 'an.nguyen2025@student.iuh.edu.vn', gender: 'Nam', phone: '0903123001', dob: '2004-01-15', classGroupName: 'DHKTPM17A' },
   { studentId: 'SV2025002', name: 'Trần Thị Bình', email: 'binh.tran2025@student.iuh.edu.vn', gender: 'Nữ', phone: '0903123002', dob: '2004-02-20', classGroupName: 'DHKTPM17A' },
@@ -57,10 +72,16 @@ export const SAMPLE_45_STUDENTS: ParsedStudent[] = [
 ];
 
 /**
- * Downloads the official student import CSV template file with 45 new students.
+ * Tạo và tải xuống tệp CSV mẫu nhập danh sách sinh viên có sẵn 45 sinh viên minh họa.
+ * Cách hoạt động: Khởi tạo dòng tiêu đề cột tiếng Việt và chuyển đổi mảng `SAMPLE_45_STUDENTS` thành các dòng CSV,
+ * gắn ký tự BOM UTF-8 (`\uFEFF`) ở đầu để Excel hiển thị đúng dấu tiếng Việt, đóng gói vào `Blob` và kích hoạt
+ * thẻ `<a>` ẩn để trình duyệt tự động tải tệp `mau_danh_sach_sinh_vien.csv`, sau đó thu hồi URL tạm.
+ * @author baodang96
  */
 export function downloadStudentTemplate() {
+  // Mảng tên các cột tiêu đề chuẩn của tệp CSV mẫu nhập sinh viên
   const headers = ['STT', 'Mã Sinh Viên', 'Họ và Tên', 'Email', 'Giới Tính', 'Số Điện Thoại', 'Ngày Sinh', 'Lớp Danh Nghĩa'];
+  // Mảng hai chiều chứa dữ liệu từng dòng sinh viên được ánh xạ từ danh sách mẫu SAMPLE_45_STUDENTS
   const sampleRows = SAMPLE_45_STUDENTS.map((s, idx) => [
     String(idx + 1),
     s.studentId,
@@ -72,9 +93,13 @@ export function downloadStudentTemplate() {
     s.classGroupName,
   ]);
 
+  // Chuỗi nội dung CSV hoàn chỉnh có tiền tố BOM UTF-8 giúp phần mềm bảng tính đọc đúng tiếng Việt
   const csvContent = '\uFEFF' + [headers, ...sampleRows].map((row) => row.join(',')).join('\n');
+  // Đối tượng nhị phân Blob chứa dữ liệu văn bản CSV theo bảng mã UTF-8
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  // Đường dẫn URL tạm thời trỏ tới đối tượng Blob trong bộ nhớ trình duyệt
   const url = URL.createObjectURL(blob);
+  // Phần tử thẻ liên kết HTML tạm thời dùng để kích hoạt hành động tải tệp xuống máy
   const link = document.createElement('a');
   link.href = url;
   link.setAttribute('download', 'mau_danh_sach_sinh_vien.csv');
@@ -85,24 +110,39 @@ export function downloadStudentTemplate() {
 }
 
 /**
- * Parses a student CSV/Excel text file into structured objects matching the users table schema.
+ * Phân tích nội dung văn bản CSV danh sách sinh viên thành mảng đối tượng `ParsedStudent` chuẩn hóa.
+ * Cách hoạt động: Nhận chuỗi `csvText`, tách thành từng dòng không rỗng, đọc dòng tiêu đề đầu tiên để tự động
+ * dò vị trí cột (Mã SV, Họ tên, Email, Giới tính, SĐT, Ngày sinh, Lớp) kèm chỉ số dự phòng nếu tên cột khác biệt;
+ * sau đó duyệt từng dòng dữ liệu, làm sạch dấu nháy, tự sinh email học vụ nếu thiếu, chuẩn hóa giới tính về
+ * `'Nam'`/`'Nữ'` và trả về mảng kết quả `ParsedStudent[]`.
+ * @author baodang96
  */
 export function parseStudentCSV(csvText: string): ParsedStudent[] {
+  // Mảng các dòng văn bản đã loại bỏ dòng trống từ nội dung tệp CSV đầu vào
   const lines = csvText.split(/\r?\n/).filter((line) => line.trim() !== '');
   if (lines.length <= 1) return [];
 
+  // Chuỗi dòng tiêu đề đầu tiên sau khi đã xóa ký tự đánh dấu BOM UTF-8 và khoảng trắng thừa
   const headerLine = lines[0].replace(/^\uFEFF/, '').trim();
+  // Mảng các tên cột tiêu đề đã chuyển về chữ thường để dò tìm vị trí linh hoạt
   const headers = headerLine.split(',').map((h) => h.trim().toLowerCase());
 
+  // Vị trí chỉ số cột chứa Mã sinh viên trong dòng tiêu đề
   let studentIdIdx = headers.findIndex((h) => h.includes('mã sinh viên') || h.includes('mssv') || h.includes('student id') || h.includes('mã sv'));
+  // Vị trí chỉ số cột chứa Họ và tên sinh viên
   let nameIdx = headers.findIndex((h) => h.includes('họ và tên') || h.includes('họ tên') || h.includes('name'));
+  // Vị trí chỉ số cột chứa địa chỉ Email
   let emailIdx = headers.findIndex((h) => h.includes('email'));
+  // Vị trí chỉ số cột chứa Giới tính
   let genderIdx = headers.findIndex((h) => h.includes('giới tính') || h.includes('gender'));
+  // Vị trí chỉ số cột chứa Số điện thoại
   let phoneIdx = headers.findIndex((h) => h.includes('số điện thoại') || h.includes('sđt') || h.includes('phone') || h.includes('điện thoại'));
+  // Vị trí chỉ số cột chứa Ngày sinh
   let dobIdx = headers.findIndex((h) => h.includes('ngày sinh') || h.includes('dob') || h.includes('birth'));
+  // Vị trí chỉ số cột chứa Tên lớp danh nghĩa hoặc lớp học phần
   let classIdx = headers.findIndex((h) => h.includes('lớp danh nghĩa') || h.includes('lớp học phần') || h.includes('lớp') || h.includes('class'));
 
-  // Fallback indices if header names differ slightly
+  // Fallback indices if header names differ slightly - Gán vị trí cột mặc định nếu không nhận diện được tên cột
   if (studentIdIdx === -1) studentIdIdx = 1;
   if (nameIdx === -1) nameIdx = 2;
   if (emailIdx === -1) emailIdx = 3;
@@ -111,21 +151,32 @@ export function parseStudentCSV(csvText: string): ParsedStudent[] {
   if (dobIdx === -1) dobIdx = 6;
   if (classIdx === -1) classIdx = 7;
 
+  // Mảng tích lũy danh sách các đối tượng sinh viên hợp lệ sau khi bóc tách
   const results: ParsedStudent[] = [];
 
+  // Duyệt qua từng dòng dữ liệu sinh viên bắt đầu từ sau dòng tiêu đề (biến đếm i lưu chỉ số dòng hiện tại)
   for (let i = 1; i < lines.length; i++) {
+    // Mảng giá trị các ô trên dòng thứ i sau khi cắt khoảng trắng và xóa dấu nháy bao quanh
     const cols = lines[i].split(',').map((c) => c.trim().replace(/^["']|["']$/g, ''));
     if (cols.length < 3) continue;
 
+    // Mã sinh viên đọc từ cột tương ứng (tự sinh mã tạm theo số thứ tự dòng nếu bị trống)
     const studentId = cols[studentIdIdx] || `SV${i}`;
+    // Họ và tên sinh viên đọc từ cột tương ứng (gán tên mặc định nếu bị trống)
     const name = cols[nameIdx] || `Sinh Viên ${i}`;
+    // Địa chỉ email của sinh viên (nếu trống sẽ tự ghép theo mã sinh viên với tên miền @student.iuh.edu.vn)
     const email = cols[emailIdx] || (cols[studentIdIdx] ? `${cols[studentIdIdx].toLowerCase()}@student.iuh.edu.vn` : '');
     if (!email) continue;
 
+    // Giá trị chuỗi giới tính thô đọc trực tiếp từ cột giới tính
     const rawGender = cols[genderIdx] || 'Nam';
+    // Giá trị giới tính đã được chuẩn hóa về 'Nữ' hoặc 'Nam'
     const gender = (rawGender.toLowerCase().includes('nữ') || rawGender.toLowerCase() === 'female' || rawGender.toLowerCase() === 'nu') ? 'Nữ' : 'Nam';
+    // Số điện thoại liên lạc của sinh viên
     const phone = cols[phoneIdx] || '';
+    // Chuỗi ngày sinh của sinh viên
     const dob = cols[dobIdx] || '';
+    // Tên lớp danh nghĩa của sinh viên
     const classGroupName = cols[classIdx] || '';
 
     results.push({
@@ -143,7 +194,11 @@ export function parseStudentCSV(csvText: string): ParsedStudent[] {
 }
 
 /**
- * Downloads a detailed attendance report CSV file to the user's computer.
+ * Xuất báo cáo thống kê chuyên cần tổng hợp của một lớp học phần ra tệp CSV tải về máy người dùng.
+ * Cách hoạt động: Nhận đối tượng thống kê `report`, tạo phần thông tin chung của lớp học phần ở đầu tệp,
+ * sắp xếp danh sách các buổi điểm danh `report.sessions` tăng dần theo thời gian bắt đầu, tính nhãn trạng thái
+ * từng buổi (đạt >= 80% hay có vắng mặt), nối thành chuỗi CSV UTF-8 có BOM và kích hoạt tải xuống trình duyệt.
+ * @author baodang96
  */
 export function exportReportToCSV(report: {
   classGroupName: string;
@@ -159,6 +214,7 @@ export function exportReportToCSV(report: {
     attendancePercent: number;
   }>;
 }) {
+  // Mảng các dòng văn bản cấu thành nội dung tệp báo cáo CSV, khởi tạo sẵn phần thông tin tổng quan của lớp
   const content: string[] = [
     '\uFEFFTHỐNG KÊ BÁO CÁO ĐIỂM DANH LỚP HỌC PHẦN IUH',
     `Tên Lớp:,${report.classGroupName}`,
@@ -172,21 +228,29 @@ export function exportReportToCSV(report: {
     'Buổi #,Thời Gian Bắt Đầu,Số SV Có Mặt,Sĩ Số,Tỷ Lệ (%),Trạng Thái',
   ];
 
+  // Bản sao danh sách các phiên điểm danh đã được sắp xếp theo thứ tự thời gian diễn ra từ cũ đến mới
   const sortedSessions = [...(report.sessions || [])].sort(
     (a, b) => new Date(a.startedAt).getTime() - new Date(b.startedAt).getTime()
   );
 
   sortedSessions.forEach((s, idx) => {
+    // Chuỗi ngày diễn ra buổi học định dạng theo chuẩn Việt Nam (dd/mm/yyyy)
     const dateStr = s.startedAt ? new Date(s.startedAt).toLocaleDateString('vi-VN') : '—';
+    // Nhãn đánh giá tình hình chuyên cần của buổi học dựa trên ngưỡng tỷ lệ có mặt 80%
     const status = s.attendancePercent >= 80 ? 'ĐẠT ĐẦY ĐỦ' : 'CÓ VẮNG MẶT';
     content.push(`Buổi ${idx + 1},${dateStr},${s.attendedCount},${s.enrolledCount},${s.attendancePercent}%,${status}`);
   });
 
+  // Chuỗi nội dung CSV hoàn chỉnh được ghép từ các dòng dữ liệu
   const csvContent = content.join('\n');
+  // Đối tượng Blob đóng gói nội dung CSV với định dạng UTF-8
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  // Đường dẫn URL tạm thời đại diện cho tệp báo cáo trong bộ nhớ trình duyệt
   const url = URL.createObjectURL(blob);
+  // Thẻ liên kết HTML ẩn dùng để kích hoạt tải tệp báo cáo về máy
   const link = document.createElement('a');
   link.href = url;
+  // Tên tệp CSV tải về được đặt động theo mã môn học và tên lớp học phần
   const fileName = `Bao_Cao_Chuyen_Can_${report.courseCode || 'IUH'}_${report.classGroupName || 'Lop'}.csv`;
   link.setAttribute('download', fileName);
   document.body.appendChild(link);
@@ -196,7 +260,11 @@ export function exportReportToCSV(report: {
 }
 
 /**
- * Downloads attendance list for a specific session as CSV file.
+ * Xuất danh sách kết quả điểm danh chi tiết của một phiên học cụ thể thành tệp CSV tải xuống máy.
+ * Cách hoạt động: Nhận tên phiên `sessionName` và mảng kết quả điểm danh `attendanceList`, tạo phần tiêu đề
+ * kèm thời điểm xuất tệp, duyệt từng sinh viên để định dạng giờ quét QR, ánh xạ trạng thái xác thực sang tiếng Việt
+ * (`CÓ MẶT`, `VẮNG MẶT`, `NGHI VẤN`), loại bỏ dấu phẩy trong ghi chú để tránh lệch cột CSV rồi tải tệp về.
+ * @author baodang96
  */
 export function exportSessionAttendanceToCSV(
   sessionName: string,
@@ -209,6 +277,7 @@ export function exportSessionAttendanceToCSV(
     note?: string | null;
   }>
 ) {
+  // Mảng lưu các dòng dữ liệu của tệp CSV chi tiết phiên điểm danh, bắt đầu bằng thông tin chung và tiêu đề cột
   const content: string[] = [
     '\uFEFFCHI TIẾT ĐIỂM DANH PHIÊN HỌC - IUH',
     `Thông Tin Lớp / Phiên:,${sessionName}`,
@@ -218,20 +287,27 @@ export function exportSessionAttendanceToCSV(
   ];
 
   attendanceList.forEach((item, idx) => {
+    // Chuỗi thời gian sinh viên quét mã QR theo định dạng giờ Việt Nam (hoặc 'Chưa quét' nếu vắng)
     const timeStr = item.scannedAt ? new Date(item.scannedAt).toLocaleTimeString('vi-VN') : 'Chưa quét';
+    // Nhãn trạng thái điểm danh bằng tiếng Việt tương ứng với mã verificationStatus từ hệ thống
     const statusStr =
       item.verificationStatus === 'VERIFIED'
         ? 'CÓ MẶT'
         : item.verificationStatus === 'REJECTED'
         ? 'VẮNG MẶT'
         : 'NGHI VẤN';
+    // Chuỗi ghi chú đã thay thế dấu phẩy bằng khoảng trắng để không làm hỏng cấu trúc cột CSV
     const noteStr = (item.note || '').replace(/,/g, ' ');
     content.push(`${idx + 1},${item.studentId},${item.studentName},${item.studentEmail},${timeStr},${statusStr},${noteStr}`);
   });
 
+  // Chuỗi văn bản CSV hoàn chỉnh sau khi nối tất cả các dòng
   const csvContent = content.join('\n');
+  // Đối tượng Blob chứa nội dung tệp CSV điểm danh phiên học
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  // Đường dẫn URL đối tượng tạm thời để trình duyệt tải xuống
   const url = URL.createObjectURL(blob);
+  // Phần tử thẻ <a> tạm dùng để tự động kích hoạt hộp thoại tải tệp
   const link = document.createElement('a');
   link.href = url;
   link.setAttribute('download', `Diem_Danh_${sessionName.replace(/\s+/g, '_')}.csv`);
@@ -242,21 +318,37 @@ export function exportSessionAttendanceToCSV(
 }
 
 /**
- * Generates a full roster of 48 realistic students.
+ * Sinh tự động danh sách giả lập gồm 48 sinh viên với họ tên tiếng Việt và dữ liệu chuyên cần thực tế.
+ * Cách hoạt động: Kết hợp xoay vòng các mảng họ, tên đệm và tên chính để tạo 48 bản ghi sinh viên có mã số,
+ * email, giới tính, trạng thái cấm thi mẫu (ở một số vị trí cố định) và số buổi có mặt trên tổng 5 buổi học,
+ * phục vụ hiển thị dự phòng hoặc kiểm thử giao diện khi chưa có dữ liệu thật.
+ * @author baodang96
  */
 export function generateMock48Students() {
+  // Mảng các họ phổ biến của người Việt dùng để ghép tên sinh viên giả lập
   const ho = ['Nguyễn', 'Trần', 'Lê', 'Phạm', 'Hoàng', 'Vũ', 'Đặng', 'Bùi', 'Đỗ', 'Hồ', 'Ngô', 'Dương'];
+  // Mảng các tên đệm phổ biến dùng để ghép tên sinh viên giả lập
   const dem = ['Văn', 'Thị', 'Hoàng', 'Minh', 'Thanh', 'Gia', 'Bích', 'Quốc', 'Phương', 'Anh', 'Đức', 'Tấn'];
+  // Mảng các tên chính dùng để ghép tên sinh viên giả lập
   const ten = ['An', 'Bình', 'Cường', 'Đức', 'Em', 'Phúc', 'Giang', 'Hùng', 'Yến', 'Khoa', 'Lâm', 'Nam', 'Oanh', 'Phong', 'Quân', 'Sơn', 'Tú', 'Uyên', 'Vinh', 'Xuân'];
 
+  // Mảng lưu danh sách 48 đối tượng sinh viên giả lập được tạo ra
   const students = [];
+  // Tổng số buổi học mặc định dùng để tính tỷ lệ chuyên cần mẫu
   const totalSessions = 5;
+  // Vòng lặp khởi tạo tuần tự 48 sinh viên (biến đếm i chạy từ 1 đến 48)
   for (let i = 1; i <= 48; i++) {
+    // Họ và tên đầy đủ được ghép từ họ, đệm và tên theo phép chia lấy dư
     const name = `${ho[i % ho.length]} ${dem[i % dem.length]} ${ten[i % ten.length]}`;
+    // Mã số sinh viên định dạng năm 2025 kèm 4 chữ số thứ tự có đệm số 0
     const studentId = `2025${i.toString().padStart(4, '0')}`;
+    // Địa chỉ email giả lập theo số thứ tự của sinh viên
     const email = `student${i}@attendance.com`;
+    // Cờ đánh dấu sinh viên thuộc diện bị cấm thi mẫu (áp dụng cho sinh viên thứ 3, 15 và 28)
     const examBanned = i === 3 || i === 15 || i === 28;
+    // Giới tính xen kẽ Nam/Nữ dựa theo tính chẵn lẻ của số thứ tự
     const gender = i % 2 === 0 ? 'Nữ' : 'Nam';
+    // Số buổi đã tham gia học (sinh viên bị cấm thi có số buổi đi học thấp hơn)
     const attendedCount = examBanned ? (i % 3 + 1) : (4 + (i % 2));
     students.push({
       id: `st-${i}`,
@@ -272,5 +364,6 @@ export function generateMock48Students() {
   }
   return students;
 }
+
 
 

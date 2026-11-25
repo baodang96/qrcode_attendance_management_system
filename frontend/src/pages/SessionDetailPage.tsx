@@ -4,19 +4,45 @@ import { attendanceService, AttendanceResponse } from '../services/attendanceSer
 import { sessionService, SessionResponse } from '../services/sessionService';
 import { exportSessionAttendanceToCSV } from '../utils/fileUtils';
 
+/**
+ * Component trang Quản lý chi tiết điểm danh của một phiên học cụ thể.
+ * Cách thức hoạt động:
+ * - Lấy mã phiên điểm danh (`sessionId`) từ tham số URL và gọi đồng thời API lấy thông tin phiên cùng danh sách điểm danh sinh viên.
+ * - Tự động kiểm tra định kỳ mỗi 30 giây để phát hiện và cập nhật trạng thái phiên sang hết hạn ('EXPIRED') nếu quá thời hạn hiệu lực mã QR.
+ * - Tính toán các chỉ số thống kê chuyên cần (sĩ số, có mặt, đi muộn, vắng có phép, vắng không phép, nghi vấn, tỷ lệ chuyên cần) và hỗ trợ lọc/tìm kiếm sinh viên.
+ * - Cho phép giảng viên thay đổi trạng thái điểm danh hoặc nhập ghi chú trực tiếp cho từng sinh viên, đồng thời hỗ trợ xuất file CSV và in danh sách.
+ * @author baodang96
+ */
 export default function SessionDetailPage() {
+  // Biến lấy mã định danh phiên điểm danh (sessionId) từ tham số đường dẫn URL
   const { sessionId } = useParams<{ sessionId: string }>();
+  // Biến hàm điều hướng trang của React Router dùng để chuyển hướng quay về trang báo cáo
   const navigate = useNavigate();
 
+  // State lưu trữ thông tin chi tiết của phiên điểm danh hiện tại
   const [session, setSession] = useState<SessionResponse | null>(null);
+  // State lưu trữ danh sách kết quả điểm danh của toàn bộ sinh viên trong lớp học phần
   const [attendanceList, setAttendanceList] = useState<AttendanceResponse[]>([]);
+  // State quản lý trạng thái đang tải dữ liệu chi tiết phiên điểm danh từ máy chủ
   const [loading, setLoading] = useState(true);
+  // State lưu chuỗi từ khóa tìm kiếm sinh viên theo MSSV, họ tên hoặc email
   const [studentSearch, setStudentSearch] = useState('');
+  // State lưu giá trị bộ lọc theo trạng thái điểm danh (mặc định là 'ALL' - hiển thị tất cả)
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  // State lưu bản nháp ghi chú của giảng viên cho từng sinh viên (ánh xạ theo mã sinh viên) trước khi lưu
   const [draftNotes, setDraftNotes] = useState<Record<string, string>>({});
+  // State lưu mã sinh viên đang được gửi yêu cầu cập nhật lên máy chủ để khóa nút thao tác và hiển thị vòng xoay tải
   const [savingStudentId, setSavingStudentId] = useState<string | null>(null);
+  // State lưu nội dung thông báo nhanh (toast) hiển thị ở góc trên bên phải sau khi cập nhật thành công
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+  /**
+   * Hook useEffect tải dữ liệu thông tin phiên học và danh sách điểm danh sinh viên khi `sessionId` thay đổi.
+   * Cách thức hoạt động: Kiểm tra nếu có `sessionId` thì bật trạng thái `loading`, gọi song song `sessionService.getSession`
+   * và `attendanceService.getSessionAttendance` bằng `Promise.all`, chuẩn hóa trạng thái phiên học, lưu danh sách điểm danh,
+   * khởi tạo bảng ghi chú nháp `draftNotes` cho từng sinh viên và tắt `loading` khi hoàn tất.
+   * Tác giả: baodang96
+   */
   useEffect(() => {
     if (!sessionId) return;
 
@@ -27,11 +53,13 @@ export default function SessionDetailPage() {
     ])
       .then(([sessionData, attendanceData]) => {
         if (sessionData) {
+          // Biến lưu đối tượng phiên điểm danh sau khi đã kiểm tra và đồng bộ lại trạng thái hết hạn
           const checkedSession = sessionService.checkAndUpdateStatus(sessionData);
           setSession(checkedSession);
         }
         setAttendanceList(attendanceData);
 
+        // Biến đối tượng ánh xạ từ mã sinh viên sang nội dung ghi chú hiện có để khởi tạo state draftNotes
         const notesMap: Record<string, string> = {};
         attendanceData.forEach((item) => {
           notesMap[item.studentId] = item.note || '';
@@ -44,12 +72,25 @@ export default function SessionDetailPage() {
       .finally(() => setLoading(false));
   }, [sessionId]);
 
-  // 30-second periodic check for active session expiration
+  /**
+   * Hook useEffect thiết lập bộ kiểm tra định kỳ mỗi 30 giây đối với phiên điểm danh đang hoạt động ('ACTIVE').
+   * Cách thức hoạt động: Nếu phiên hiện tại đang ở trạng thái 'ACTIVE', chạy hàm kiểm tra hết hạn ngay lập tức và lặp lại
+   * mỗi 30 giây; khi phát hiện quá thời gian hiệu lực QR thì cập nhật trạng thái phiên sang 'EXPIRED' và đồng bộ lại với máy chủ,
+   * đồng thời dọn dẹp bộ định thời (`clearInterval`) khi component unmount hoặc thông tin phiên thay đổi.
+   * Tác giả: baodang96
+   */
   useEffect(() => {
     if (!session || session.status !== 'ACTIVE') return;
 
+    /**
+     * Hàm kiểm tra thời hạn hiệu lực của phiên điểm danh hiện tại và cập nhật trạng thái nếu đã hết hạn.
+     * Cách thức hoạt động: Gọi `sessionService.isExpired(session)` để kiểm tra; nếu phiên đã quá hạn thì cập nhật state `session`
+     * sang trạng thái 'EXPIRED' kèm thời gian kết thúc, sau đó gọi lại API `getSession` để đồng bộ dữ liệu mới nhất từ máy chủ.
+     * Tác giả: baodang96
+     */
     const checkExpiry30s = () => {
       if (sessionService.isExpired(session)) {
+        // Biến tạo bản sao đối tượng phiên điểm danh với trạng thái cập nhật thành 'EXPIRED' và thời điểm kết thúc bằng hạn QR
         const expiredSession = { ...session, status: 'EXPIRED' as const, endedAt: session.qrExpiresAt };
         setSession(expiredSession);
         if (sessionId) {
@@ -61,16 +102,28 @@ export default function SessionDetailPage() {
     };
 
     checkExpiry30s();
+    // Biến lưu ID bộ định thời thực thi hàm kiểm tra hết hạn phiên điểm danh định kỳ mỗi 30 giây (30000ms)
     const interval30s = setInterval(checkExpiry30s, 30000);
     return () => clearInterval(interval30s);
   }, [session?.id, session?.status, session?.qrExpiresAt]);
 
+  /**
+   * Hàm xử lý cập nhật trạng thái điểm danh và ghi chú của giảng viên cho một sinh viên cụ thể.
+   * Cách thức hoạt động:
+   * - Nhận vào mã sinh viên (`studentId`), trạng thái điểm danh mới (`newStatus`) và ghi chú hiện tại tùy chọn (`currentNote`).
+   * - Đánh dấu `savingStudentId`, lấy nội dung ghi chú cần lưu rồi gọi API `attendanceService.updateStudentAttendance`.
+   * - Khi API thành công, cập nhật lại phần tử tương ứng trong `attendanceList`, tải lại thông tin thống kê phiên học và hiển thị thông báo toast.
+   * - Nếu xảy ra lỗi thì ghi log và hiển thị hộp thoại cảnh báo, cuối cùng đặt lại `savingStudentId` về `null`.
+   * Tác giả: baodang96
+   */
   const handleUpdateStudent = async (studentId: string, newStatus: string, currentNote?: string) => {
     if (!sessionId) return;
     setSavingStudentId(studentId);
+    // Biến xác định nội dung ghi chú sẽ lưu (ưu tiên tham số truyền trực tiếp, nếu không có thì lấy từ bản nháp draftNotes)
     const noteToSave = currentNote !== undefined ? currentNote : (draftNotes[studentId] || '');
 
     try {
+      // Biến lưu dữ liệu bản ghi điểm danh của sinh viên trả về từ máy chủ sau khi cập nhật thành công
       const updated = await attendanceService.updateStudentAttendance(sessionId, studentId, newStatus, noteToSave);
       setAttendanceList((prev) =>
         prev.map((item) =>
@@ -92,26 +145,42 @@ export default function SessionDetailPage() {
     }
   };
 
+  /**
+   * Hàm hiển thị thông báo nhanh (toast notification) trên giao diện trong khoảng thời gian ngắn.
+   * Cách thức hoạt động: Nhận chuỗi thông báo `msg`, gán vào state `toastMessage` để hiển thị lên màn hình
+   * và đặt hẹn giờ `setTimeout` tự động xóa thông báo sau 3500ms (3.5 giây).
+   * Tác giả: baodang96
+   */
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
   };
 
+  // Biến lưu danh sách điểm danh sinh viên sau khi đã lọc theo từ khóa tìm kiếm và trạng thái điểm danh
   const filteredAttendance = attendanceList.filter((item) => {
+    // Biến kiểm tra họ tên, mã số sinh viên hoặc email có chứa từ khóa tìm kiếm (không phân biệt hoa thường) hay không
     const matchesSearch =
       item.studentName.toLowerCase().includes(studentSearch.toLowerCase()) ||
       item.studentId.toLowerCase().includes(studentSearch.toLowerCase()) ||
       item.studentEmail.toLowerCase().includes(studentSearch.toLowerCase());
+    // Biến kiểm tra trạng thái xác thực điểm danh của sinh viên có khớp với bộ lọc trạng thái đang chọn hay không
     const matchesStatus = statusFilter === 'ALL' || item.verificationStatus === statusFilter;
     return matchesSearch && matchesStatus;
   });
 
+  // Biến đếm số lượng sinh viên đã điểm danh có mặt hợp lệ (trạng thái 'VERIFIED')
   const verifiedCount = attendanceList.filter((s) => s.verificationStatus === 'VERIFIED').length;
+  // Biến đếm số lượng sinh viên đi học muộn (trạng thái 'LATE')
   const lateCount = attendanceList.filter((s) => s.verificationStatus === 'LATE').length;
+  // Biến đếm số lượng sinh viên vắng mặt không phép (trạng thái 'REJECTED')
   const rejectedCount = attendanceList.filter((s) => s.verificationStatus === 'REJECTED').length;
+  // Biến đếm số lượng sinh viên bị đánh dấu nghi vấn gian lận/trùng lặp (trạng thái 'DUPLICATE')
   const duplicateCount = attendanceList.filter((s) => s.verificationStatus === 'DUPLICATE').length;
+  // Biến đếm số lượng sinh viên vắng mặt có phép (trạng thái 'EXCUSED')
   const excusedCount = attendanceList.filter((s) => s.verificationStatus === 'EXCUSED').length;
+  // Biến lưu tổng sĩ số sinh viên đăng ký trong danh sách điểm danh của phiên học
   const totalStudents = attendanceList.length;
+  // Biến tính tỷ lệ phần trăm sinh viên tham dự buổi học (gồm có mặt và đi muộn trên tổng sĩ số lớp)
   const attendanceRate = totalStudents > 0 ? Math.round(((verifiedCount + lateCount) / totalStudents) * 100) : 0;
 
   if (loading) {
@@ -304,6 +373,7 @@ export default function SessionDetailPage() {
               </thead>
               <tbody className="divide-y divide-iuh-100 text-xs font-medium">
                 {filteredAttendance.map((item, idx) => {
+                  // Biến cờ kiểm tra xem sinh viên ở dòng hiện tại có đang trong quá trình lưu cập nhật lên máy chủ hay không
                   const isSaving = savingStudentId === item.studentId;
                   return (
                     <tr key={item.studentId} className="hover:bg-[#f8fafc] transition-colors">

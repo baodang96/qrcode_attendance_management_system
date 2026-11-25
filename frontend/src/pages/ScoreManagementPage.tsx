@@ -3,59 +3,105 @@ import { useParams, Link } from 'react-router-dom';
 import { scoreService, ScoreConfig, StudentScoreSummary, ClassScoreStatistics } from '../services/scoreService';
 import { classService, ClassGroupDto } from '../services/classService';
 
+/**
+ * Component trang quản lý điểm chuyên cần dành cho giảng viên theo từng lớp học phần.
+ * Cách hoạt động: Lấy mã lớp học phần `classGroupId` từ tham số URL, gọi API tải thông tin lớp,
+ * cấu hình quy tắc tính điểm, bảng điểm tổng hợp của sinh viên và số liệu thống kê theo buổi học.
+ * Cho phép giảng viên chuyển đổi giữa 3 tab (Bảng điểm, Thống kê, Cấu hình), tìm kiếm sinh viên,
+ * tính toán lại điểm tự động cho toàn lớp hoặc mở hộp thoại điều chỉnh điểm thủ công từng buổi.
+ * Tác giả: baodang96
+ * @author baodang96
+ */
 export default function ScoreManagementPage() {
+  // Tham số mã định danh lớp học phần lấy từ đường dẫn URL hiện tại
   const { classGroupId } = useParams<{ classGroupId: string }>();
 
+  // State lưu trữ thông tin chi tiết của lớp học phần đang xem (tên lớp, mã môn, tên môn)
   const [classInfo, setClassInfo] = useState<ClassGroupDto | null>(null);
+  // State lưu trữ cấu hình quy tắc tính điểm chuyên cần của lớp (trạng thái bật/tắt, điểm mặc định, điểm trừ vắng/trễ)
   const [config, setConfig] = useState<ScoreConfig | null>(null);
+  // State lưu trữ danh sách bảng điểm chuyên cần tổng hợp của tất cả sinh viên trong lớp
   const [scores, setScores] = useState<StudentScoreSummary[]>([]);
+  // State lưu trữ dữ liệu thống kê điểm chuyên cần của cả lớp và điểm trung bình theo từng buổi học
   const [stats, setStats] = useState<ClassScoreStatistics | null>(null);
 
+  // State quản lý tab giao diện đang được chọn hiển thị ('SCORES': Bảng điểm, 'STATS': Thống kê, 'CONFIG': Cấu hình)
   const [activeTab, setActiveTab] = useState<'CONFIG' | 'SCORES' | 'STATS'>('SCORES');
+  // State theo dõi trạng thái đang tải dữ liệu ban đầu của trang để hiển thị màn hình chờ
   const [loading, setLoading] = useState(true);
+  // State theo dõi trạng thái đang gửi yêu cầu lưu cấu hình quy tắc điểm lên máy chủ
   const [savingConfig, setSavingConfig] = useState(false);
+  // State theo dõi trạng thái đang thực hiện tính toán lại điểm chuyên cần tự động cho toàn lớp
   const [calculating, setCalculating] = useState(false);
+  // State lưu từ khóa tìm kiếm sinh viên theo họ tên hoặc địa chỉ email trên bảng điểm
   const [searchTerm, setSearchTerm] = useState('');
+  // State lưu thông báo phản hồi (thành công hoặc lỗi) hiển thị trên đầu trang sau các thao tác
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Edit Score Modal State
+  // State lưu thông tin điểm buổi học của sinh viên đang được mở trong hộp thoại chỉnh sửa thủ công (null khi đóng modal)
   const [editingScore, setEditingScore] = useState<{
+    // Mã định danh buổi học cần điều chỉnh điểm
     sessionId: string;
+    // Mã định danh của sinh viên được điều chỉnh điểm
     studentId: string;
+    // Họ và tên của sinh viên hiển thị trên hộp thoại chỉnh sửa
     studentName: string;
+    // Giá trị điểm cộng/trừ hiện tại của buổi học đang được chỉnh sửa
     currentScore: number;
+    // Lý do giảng viên điều chỉnh điểm thủ công (bắt buộc nhập)
     reason: string;
+    // Số thứ tự của buổi học dùng để hiển thị tiêu đề hộp thoại
     sessionNumber?: number;
+    // Thời gian bắt đầu buổi học dùng để hiển thị ngày học trên hộp thoại
     sessionStartedAt?: string;
   } | null>(null);
+  // State theo dõi trạng thái đang lưu điểm điều chỉnh thủ công của sinh viên lên máy chủ
   const [savingScore, setSavingScore] = useState(false);
 
+  /**
+   * Hook useEffect theo dõi sự thay đổi của `classGroupId` để tự động tải dữ liệu điểm chuyên cần khi vào trang hoặc đổi lớp.
+   * Tác giả: baodang96
+   */
   useEffect(() => {
     if (classGroupId) {
       loadData();
     }
   }, [classGroupId]);
 
+  /**
+   * Hàm bất đồng bộ tải toàn bộ dữ liệu cần thiết cho trang quản lý điểm chuyên cần của lớp học phần.
+   * Cách hoạt động: Kiểm tra `classGroupId`, bật trạng thái `loading`, truy vấn danh sách lớp để tìm thông tin lớp hiện tại,
+   * lấy cấu hình điểm chuyên cần; nếu tính năng tính điểm đang bật thì gọi song song API lấy danh sách điểm sinh viên
+   * và thống kê lớp, sắp xếp danh sách buổi học tăng dần theo số thứ tự buổi hoặc thời gian bắt đầu rồi cập nhật vào state.
+   * Nếu xảy ra lỗi sẽ ghi log và hiển thị thông báo lỗi cho người dùng, cuối cùng tắt `loading`.
+   * Tác giả: baodang96
+   */
   const loadData = async () => {
     if (!classGroupId) return;
     setLoading(true);
     try {
       // Get class info
+      // Danh sách tất cả các nhóm lớp học phần lấy từ API để tra cứu thông tin lớp hiện tại
       const groups = await classService.getClassGroups();
+      // Thông tin nhóm lớp học phần khớp với mã `classGroupId` trên URL
       const group = groups.find((g) => g.id === classGroupId);
       if (group) setClassInfo(group);
 
       // Get config
+      // Cấu hình quy tắc tính điểm chuyên cần hiện tại của lớp học phần lấy từ máy chủ
       const cfg = await scoreService.getScoreConfig(classGroupId);
       setConfig(cfg);
 
       // If enabled, load scores and stats
       if (cfg.enabled) {
+        // Kết quả gọi song song hai API: dữ liệu bảng điểm sinh viên (`scoreData`) và dữ liệu thống kê lớp (`statData`)
         const [scoreData, statData] = await Promise.all([
           scoreService.getClassScores(classGroupId),
           scoreService.getClassStatistics(classGroupId),
         ]);
 
+        // Danh sách điểm tổng hợp của từng sinh viên sau khi đã sắp xếp mảng điểm các buổi theo thứ tự buổi hoặc thời gian tăng dần
         const sortedScores = (scoreData || []).map((s) => ({
           ...s,
           sessionScores: [...(s.sessionScores || [])].sort((a, b) => {
@@ -69,6 +115,7 @@ export default function ScoreManagementPage() {
           }),
         }));
 
+        // Dữ liệu thống kê điểm của lớp sau khi đã sắp xếp danh sách thống kê từng buổi theo số thứ tự buổi hoặc thời gian bắt đầu
         const sortedStats = statData
           ? {
               ...statData,
@@ -95,6 +142,13 @@ export default function ScoreManagementPage() {
     }
   };
 
+  /**
+   * Hàm xử lý sự kiện submit biểu mẫu lưu cấu hình quy tắc tính điểm chuyên cần của lớp.
+   * Cách hoạt động: Ngăn hành vi tải lại trang mặc định của form (`e.preventDefault()`), kiểm tra `classGroupId` và `config`,
+   * gửi dữ liệu cấu hình mới lên API `scoreService.saveScoreConfig`, cập nhật lại state `config`, hiển thị thông báo thành công
+   * và gọi lại `loadData()` nếu chức năng tính điểm đang được bật; bắt lỗi nếu API thất bại và tắt trạng thái `savingConfig`.
+   * Tác giả: baodang96
+   */
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!classGroupId || !config) return;
@@ -102,6 +156,7 @@ export default function ScoreManagementPage() {
     setSavingConfig(true);
     setMessage(null);
     try {
+      // Đối tượng cấu hình điểm chuyên cần mới nhất được máy chủ trả về sau khi lưu thành công
       const updated = await scoreService.saveScoreConfig(classGroupId, config);
       setConfig(updated);
       setMessage({ type: 'success', text: 'Đã lưu cấu hình điểm chuyên cần thành công!' });
@@ -117,6 +172,12 @@ export default function ScoreManagementPage() {
     }
   };
 
+  /**
+   * Hàm xử lý sự kiện khi giảng viên nhấn nút tính toán lại toàn bộ điểm chuyên cần tự động cho lớp học phần.
+   * Cách hoạt động: Kiểm tra `classGroupId`, bật trạng thái `calculating`, gọi API `scoreService.calculateClassScores`
+   * để máy chủ tính lại điểm dựa trên dữ liệu điểm danh và quy tắc hiện hành, sau đó thông báo kết quả và gọi `loadData()` để làm mới bảng điểm.
+   * Tác giả: baodang96
+   */
   const handleCalculateScores = async () => {
     if (!classGroupId) return;
     setCalculating(true);
@@ -132,6 +193,13 @@ export default function ScoreManagementPage() {
     }
   };
 
+  /**
+   * Hàm xử lý lưu điểm chuyên cần được giảng viên điều chỉnh thủ công cho một sinh viên trong một buổi học cụ thể.
+   * Cách hoạt động: Kiểm tra dữ liệu `editingScore` đang chỉnh sửa, bật cờ `savingScore`, gọi API `scoreService.adjustStudentScore`
+   * truyền vào mã buổi học, mã sinh viên, mức điểm cộng/trừ mới và lý do điều chỉnh; khi thành công sẽ đóng modal,
+   * hiển thị thông báo cập nhật và tải lại dữ liệu bảng điểm mới nhất qua `loadData()`.
+   * Tác giả: baodang96
+   */
   const handleSaveAdjustedScore = async () => {
     if (!editingScore) return;
     setSavingScore(true);
@@ -152,6 +220,7 @@ export default function ScoreManagementPage() {
     }
   };
 
+  // Danh sách điểm sinh viên đã được lọc theo từ khóa tìm kiếm (khớp không phân biệt hoa thường với tên hoặc email sinh viên)
   const filteredScores = scores.filter(
     (s) =>
       s.studentName.toLowerCase().includes(searchTerm.toLowerCase()) ||

@@ -15,49 +15,91 @@ import {
   validateScheduleLessons,
 } from '../utils/scheduleUtils';
 
+/**
+ * Định nghĩa các thuộc tính đầu vào (props) cho component CreateCourseModal.
+ * @author baodang96
+ */
 interface CreateCourseModalProps {
+  // Cờ điều khiển việc hiển thị hoặc ẩn cửa sổ modal tạo lớp học phần
   isOpen: boolean;
+  // Hàm callback được gọi khi người dùng đóng modal hoặc hủy thao tác
   onClose: () => void;
+  // Hàm callback được gọi sau khi khởi tạo lớp học phần thành công, truyền về dữ liệu lớp vừa tạo
   onCreated: (created: ClassGroupDto) => void;
+  // Nhãn văn bản tùy chỉnh cho nút xác nhận gửi form khởi tạo lớp (tùy chọn)
   submitLabel?: string;
 }
 
+/**
+ * Component Modal dành cho Quản trị viên để khởi tạo mới một Lớp Học Phần hoàn chỉnh.
+ * Cách hoạt động:
+ * - Khi mở modal (`isOpen = true`), tự động tải đồng thời danh sách Khoa, Môn học, Học kỳ và Giảng viên từ API.
+ * - Cho phép chọn Khoa, Môn học, Học kỳ có sẵn hoặc khởi tạo nhanh Khoa/Môn học/Học kỳ mới ngay trong cùng một luồng thao tác.
+ * - Hỗ trợ tìm kiếm và phân công Giảng viên phụ trách, cấu hình tổng số buổi/tổng số tiết và nhập/duyệt lịch buổi học qua `ScheduleReviewEditor`.
+ * - Khi xác nhận, kiểm tra hợp lệ toàn bộ thông tin và lịch học trước khi gọi API tạo lớp học phần mới và thông báo kết quả qua `onCreated`.
+ * @author baodang96
+ */
 export default function CreateCourseModal({
   isOpen,
   onClose,
   onCreated,
   submitLabel = 'Khởi Tạo Lớp Học Mới',
 }: CreateCourseModalProps) {
+  // Danh sách các Khoa/Viện hiện có được tải từ máy chủ
   const [departmentsList, setDepartmentsList] = useState<DepartmentDto[]>([]);
+  // Danh sách các Môn học hiện có được tải từ máy chủ
   const [subjectsList, setSubjectsList] = useState<SubjectDto[]>([]);
+  // Danh sách các Học kỳ hiện có được tải từ máy chủ
   const [semestersList, setSemestersList] = useState<SemesterDto[]>([]);
+  // Danh sách các Giảng viên dùng để chọn người phụ trách lớp học phần
   const [lecturersList, setLecturersList] = useState<Array<{ id: string; name: string; email: string }>>([]);
 
+  // Lưu mã ID của Khoa đang được chọn (hoặc '__NEW__' nếu người dùng chọn tạo Khoa mới)
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<string>('');
+  // Lưu mã Khoa mới do người dùng nhập khi chọn tùy chọn tạo Khoa mới
   const [newDepartmentCode, setNewDepartmentCode] = useState<string>('');
+  // Lưu tên Khoa mới do người dùng nhập khi chọn tùy chọn tạo Khoa mới
   const [newDepartmentName, setNewDepartmentName] = useState<string>('');
 
+  // Lưu mã ID của Môn học đang được chọn (hoặc '__NEW__' nếu người dùng chọn tạo Môn học mới)
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>('');
+  // Lưu mã Môn học mới do người dùng nhập khi chọn tạo Môn học mới
   const [newSubjectCode, setNewSubjectCode] = useState<string>('');
+  // Lưu tên Môn học mới do người dùng nhập khi chọn tạo Môn học mới
   const [newSubjectName, setNewSubjectName] = useState<string>('');
+  // Lưu số tín chỉ của Môn học mới khi chọn tạo Môn học mới (mặc định là 3 tín chỉ)
   const [newSubjectCredits, setNewSubjectCredits] = useState<number>(3);
 
+  // Lưu tùy chọn Học kỳ đang được chọn (chuỗi ID của học kỳ hoặc '__NEW__' để tạo mới)
   const [selectedSemesterOption, setSelectedSemesterOption] = useState<string>('');
+  // Lưu tên Học kỳ mới do người dùng nhập khi chọn tạo Học kỳ mới
   const [newSemesterName, setNewSemesterName] = useState<string>('');
+  // Lưu ngày bắt đầu của Học kỳ mới khi chọn tạo Học kỳ mới
   const [newSemesterStartDate, setNewSemesterStartDate] = useState<string>('');
+  // Lưu ngày kết thúc của Học kỳ mới khi chọn tạo Học kỳ mới
   const [newSemesterEndDate, setNewSemesterEndDate] = useState<string>('');
 
+  // Lưu tên Lớp Học Phần mới do người dùng nhập
   const [newClassGroupName, setNewClassGroupName] = useState<string>('');
+  // Lưu tổng số buổi học dự kiến của lớp học phần (mặc định 15 buổi)
   const [newTotalSessions, setNewTotalSessions] = useState<number>(15);
+  // Lưu tổng số tiết học dự kiến của lớp học phần (mặc định 45 tiết)
   const [newTotalPeriods, setNewTotalPeriods] = useState<number>(45);
+  // Lưu danh sách các dòng lịch buổi học chi tiết đã được tải từ file Excel hoặc thêm thủ công
   const [scheduleLessons, setScheduleLessons] = useState<ParsedLessonRow[]>([]);
 
+  // Lưu mã ID của Giảng viên được phân công phụ trách lớp học phần
   const [selectedLecturerId, setSelectedLecturerId] = useState<string>('');
+  // Lưu chuỗi từ khóa tìm kiếm giảng viên theo họ tên hoặc địa chỉ email
   const [lecturerSearchQuery, setLecturerSearchQuery] = useState<string>('');
+  // Trạng thái đóng/mở danh sách thả xuống (dropdown) chọn giảng viên
   const [isLecturerDropdownOpen, setIsLecturerDropdownOpen] = useState(false);
+  // Trạng thái đánh dấu đang xử lý tiến trình gọi API khởi tạo lớp học phần mới
   const [creatingClass, setCreatingClass] = useState(false);
 
+  // Danh sách giảng viên đã được lọc theo từ khóa tìm kiếm tên hoặc email (tối ưu hiệu năng bằng useMemo)
   const filteredLecturers = useMemo(() => {
+    // Chuỗi từ khóa tìm kiếm đã chuẩn hóa chữ thường và loại bỏ khoảng trắng hai đầu
     const q = lecturerSearchQuery.toLowerCase().trim();
     if (!q) return lecturersList;
     return lecturersList.filter(
@@ -65,8 +107,10 @@ export default function CreateCourseModal({
     );
   }, [lecturersList, lecturerSearchQuery]);
 
+  // Tải dữ liệu danh mục Khoa, Môn học, Học kỳ và Giảng viên mỗi khi modal được mở lên
   useEffect(() => {
     if (!isOpen) return;
+    // Cờ kiểm soát hủy cập nhật state nếu modal bị đóng hoặc unmount trước khi các API hoàn tất
     let cancelled = false;
     Promise.all([
       classService.getDepartments().catch(() => []),
@@ -83,6 +127,7 @@ export default function CreateCourseModal({
 
         if (depts.length > 0) {
           setSelectedDepartmentId(depts[0].id);
+          // Danh sách các môn học trực thuộc khoa đầu tiên để gán giá trị mặc định ban đầu
           const filteredSubs = sbjs.filter((s) => s.departmentId === depts[0].id);
           setSelectedSubjectId(filteredSubs.length > 0 ? filteredSubs[0].id : '__NEW__');
         } else {
@@ -90,8 +135,11 @@ export default function CreateCourseModal({
           setSelectedSubjectId('__NEW__');
         }
 
+        // Chuỗi ngày hiện tại theo chuẩn YYYY-MM-DD dùng để xác định các học kỳ trong tương lai
         const todayStr = getLocalTodayISO();
+        // Danh sách các học kỳ có ngày bắt đầu sau ngày hôm nay
         const futureSems = sems.filter((s) => s.startDate && s.startDate > todayStr);
+        // Học kỳ đang được đánh dấu là học kỳ hiện hành của hệ thống
         const currentSem = sems.find((s) => s.isCurrent);
         if (currentSem) {
           setSelectedSemesterOption(String(currentSem.id));
@@ -115,16 +163,30 @@ export default function CreateCourseModal({
     };
   }, [isOpen]);
 
+  /**
+   * Hàm xử lý kiểm tra dữ liệu đầu vào và thực thi tuần tự các API để khởi tạo Lớp Học Phần mới.
+   * Cách hoạt động:
+   * - Kiểm tra tên lớp học phần không được để trống.
+   * - Lấy khoảng thời gian bắt đầu/kết thúc học kỳ và gọi `validateScheduleLessons` để kiểm tra toàn bộ danh sách buổi học.
+   * - Nếu người dùng chọn tạo mới Khoa (`__NEW__`), Môn học (`__NEW__`) hoặc Học kỳ (`__NEW__`), lần lượt gọi các API tạo mới tương ứng để lấy ID đích.
+   * - Sắp xếp danh sách các buổi học theo trình tự thời gian tăng dần bằng `sortLessonsChronologically`.
+   * - Gọi `classService.createCourseSection` để tạo lớp học phần kèm toàn bộ lịch buổi học, sau đó đặt lại form, gọi `onCreated` và đóng modal.
+   * @author baodang96
+   */
   const handleSubmit = async () => {
     if (!newClassGroupName.trim()) {
       alert('Vui lòng nhập Tên Lớp Học Phần!');
       return;
     }
 
+    // Đối tượng học kỳ hiện đang được chọn trong danh sách học kỳ có sẵn
     const selectedSemObj = semestersList.find((s) => String(s.id) === String(selectedSemesterOption));
+    // Ngày bắt đầu của học kỳ áp dụng để kiểm tra giới hạn ngày học của các buổi học
     const semStart = selectedSemesterOption === '__NEW__' ? newSemesterStartDate : selectedSemObj?.startDate;
+    // Ngày kết thúc của học kỳ áp dụng để kiểm tra giới hạn ngày học của các buổi học
     const semEnd = selectedSemesterOption === '__NEW__' ? newSemesterEndDate : selectedSemObj?.endDate;
 
+    // Kết quả kiểm tra tính hợp lệ của lịch các buổi học (số buổi, tổng số tiết, trùng lịch, phạm vi học kỳ)
     const scheduleValidation = validateScheduleLessons(
       scheduleLessons,
       newTotalSessions || 15,
@@ -139,6 +201,7 @@ export default function CreateCourseModal({
 
     setCreatingClass(true);
     try {
+      // Mã ID Khoa cuối cùng sẽ dùng để liên kết cho môn học (Khoa có sẵn hoặc Khoa vừa tạo mới)
       let targetDeptId = selectedDepartmentId;
       if (selectedDepartmentId === '__NEW__') {
         if (!newDepartmentCode.trim() || !newDepartmentName.trim()) {
@@ -146,10 +209,12 @@ export default function CreateCourseModal({
           setCreatingClass(false);
           return;
         }
+        // Dữ liệu Khoa mới vừa được khởi tạo thành công từ API
         const createdDept = await classService.createDepartment(newDepartmentCode.trim(), newDepartmentName.trim());
         targetDeptId = createdDept.id;
       }
 
+      // Mã ID Môn học cuối cùng sẽ dùng để tạo lớp học phần (Môn có sẵn hoặc Môn vừa tạo mới)
       let targetSubjectId = selectedSubjectId;
       if (selectedSubjectId === '__NEW__') {
         if (!newSubjectCode.trim() || !newSubjectName.trim()) {
@@ -157,6 +222,7 @@ export default function CreateCourseModal({
           setCreatingClass(false);
           return;
         }
+        // Dữ liệu Môn học mới vừa được khởi tạo thành công từ API
         const createdSub = await classService.createSubject(
           newSubjectCode.trim(),
           newSubjectName.trim(),
@@ -166,6 +232,7 @@ export default function CreateCourseModal({
         targetSubjectId = createdSub.id;
       }
 
+      // Mã ID Học kỳ cuối cùng sẽ gắn với lớp học phần (Học kỳ có sẵn hoặc Học kỳ vừa tạo mới)
       let targetSemesterId: number | undefined;
       if (selectedSemesterOption === '__NEW__') {
         if (!newSemesterName.trim()) {
@@ -173,6 +240,7 @@ export default function CreateCourseModal({
           setCreatingClass(false);
           return;
         }
+        // Dữ liệu Học kỳ mới vừa được khởi tạo thành công từ API
         const createdSem = await classService.createSemester(
           newSemesterName.trim(),
           newSemesterStartDate || undefined,
@@ -183,8 +251,10 @@ export default function CreateCourseModal({
         targetSemesterId = Number(selectedSemesterOption);
       }
 
+      // Danh sách các buổi học đã được sắp xếp lại theo thứ tự ngày và tiết học tăng dần
       const sortedLessons = sortLessonsChronologically(scheduleLessons);
 
+      // Dữ liệu Lớp Học Phần mới vừa được tạo thành công trên hệ thống
       const createdClassGroup = await classService.createCourseSection({
         name: newClassGroupName.trim(),
         subjectId: targetSubjectId,
@@ -218,11 +288,14 @@ export default function CreateCourseModal({
 
   if (!isOpen) return null;
 
+  // Chuỗi ngày hôm nay định dạng YYYY-MM-DD dùng để hiển thị nhãn học kỳ chưa diễn ra trên dropdown
   const todayStr = getLocalTodayISO();
+  // Ngày bắt đầu của học kỳ đang chọn hoặc đang nhập mới dùng để truyền xuống bộ kiểm tra lịch buổi học
   const activeSemesterStart =
     selectedSemesterOption === '__NEW__'
       ? newSemesterStartDate
       : semestersList.find((s) => String(s.id) === String(selectedSemesterOption))?.startDate;
+  // Ngày kết thúc của học kỳ đang chọn hoặc đang nhập mới dùng để truyền xuống bộ kiểm tra lịch buổi học
   const activeSemesterEnd =
     selectedSemesterOption === '__NEW__'
       ? newSemesterEndDate
@@ -264,10 +337,13 @@ export default function CreateCourseModal({
             <select
               value={selectedDepartmentId}
               onChange={(e) => {
+                // Hàm xử lý khi thay đổi Khoa/Viện: cập nhật Khoa đang chọn và tự động đồng bộ lại danh sách Môn học tương ứng (@author baodang96)
+                // Mã ID của Khoa vừa được người dùng chọn trên dropdown
                 const deptId = e.target.value;
                 setSelectedDepartmentId(deptId);
                 if (deptId === '__NEW__') {
                   if (subjectsList.length > 0) {
+                    // Cờ kiểm tra xem môn học đang chọn hiện tại có nằm trong danh sách môn học hay không
                     const exists = subjectsList.some((s) => s.id === selectedSubjectId);
                     if (!exists && selectedSubjectId !== '__NEW__') {
                       setSelectedSubjectId(subjectsList[0].id);
@@ -276,6 +352,7 @@ export default function CreateCourseModal({
                     setSelectedSubjectId('__NEW__');
                   }
                 } else {
+                  // Danh sách các môn học thuộc Khoa vừa được chọn
                   const subs = subjectsList.filter((s) => s.departmentId === deptId);
                   setSelectedSubjectId(subs.length > 0 ? subs[0].id : '__NEW__');
                 }
@@ -395,6 +472,7 @@ export default function CreateCourseModal({
             >
               <optgroup label="-- Danh sách Học Kỳ --">
                 {semestersList.map((sem) => {
+                  // Cờ xác định học kỳ có ngày bắt đầu sau ngày hiện tại (chưa diễn ra)
                   const isFuture = sem.startDate && sem.startDate > todayStr;
                   return (
                     <option key={sem.id} value={sem.id}>
@@ -473,6 +551,8 @@ export default function CreateCourseModal({
                 max={100}
                 value={newTotalSessions}
                 onChange={(e) => {
+                  // Hàm cập nhật tổng số buổi học và tự động gợi ý tổng số tiết theo bội số 3 tiết/buổi (@author baodang96)
+                  // Giá trị số buổi học hợp lệ (đảm bảo tối thiểu là 1 buổi)
                   const val = Math.max(1, Number(e.target.value) || 1);
                   setNewTotalSessions(val);
                   setNewTotalPeriods(val * 3);
@@ -505,6 +585,8 @@ export default function CreateCourseModal({
               className="input-field font-bold bg-[#f0f4fc] cursor-pointer flex items-center justify-between py-2.5 px-3 border border-[#adc8f5] hover:border-[#0055c9] transition-all rounded-xl shadow-sm"
             >
               {(() => {
+                // Hàm tự gọi tìm và hiển thị thông tin giảng viên đang được chọn trên ô chọn (@author baodang96)
+                // Đối tượng thông tin giảng viên khớp với selectedLecturerId hiện tại
                 const selectedLec = lecturersList.find((l) => l.id === selectedLecturerId);
                 return selectedLec ? (
                   <div className="flex items-center gap-2 overflow-hidden text-[#022448]">
@@ -545,12 +627,14 @@ export default function CreateCourseModal({
                     </div>
                   ) : (
                     filteredLecturers.map((lec) => {
+                      // Cờ đánh dấu giảng viên ở dòng hiện tại đang là người được chọn
                       const isSelected = lec.id === selectedLecturerId;
                       return (
                         <button
                           key={lec.id}
                           type="button"
                           onClick={() => {
+                            // Hàm chọn giảng viên phụ trách và đóng menu thả xuống (@author baodang96)
                             setSelectedLecturerId(lec.id);
                             setIsLecturerDropdownOpen(false);
                           }}

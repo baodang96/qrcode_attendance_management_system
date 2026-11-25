@@ -14,24 +14,52 @@ import java.time.Instant;
 import java.util.List;
 import java.util.stream.Collectors;
 
+/**
+ * Dịch vụ quản lý mã thông báo thiết bị Firebase Cloud Messaging (FCM Device Token) của người dùng
+ * nhằm phục vụ việc đăng ký nhận thông báo đẩy, hủy kích hoạt khi đăng xuất và truy xuất danh sách token đang hoạt động.
+ *
+ * Tác giả: baodang96
+ * @author baodang96
+ */
 @Service
 public class DeviceTokenService {
 
+    // Bộ ghi log theo dõi các sự kiện đăng ký và vô hiệu hóa FCM token của thiết bị
     private static final Logger log = LoggerFactory.getLogger(DeviceTokenService.class);
 
+    // Repository thao tác lưu trữ và truy vấn thực thể DeviceToken trong cơ sở dữ liệu
     private final DeviceTokenRepository deviceTokenRepository;
+    // Repository truy vấn thông tin tài khoản người dùng sở hữu thiết bị
     private final UserRepository userRepository;
 
+    /**
+     * Khởi tạo DeviceTokenService với DeviceTokenRepository và UserRepository thông qua Dependency Injection.
+     *
+     * Tác giả: baodang96
+     * @author baodang96
+     */
     public DeviceTokenService(DeviceTokenRepository deviceTokenRepository, UserRepository userRepository) {
         this.deviceTokenRepository = deviceTokenRepository;
         this.userRepository = userRepository;
     }
 
+    /**
+     * Đăng ký mới hoặc cập nhật lại FCM token cho thiết bị của một người dùng cụ thể.
+     * Cách hoạt động:
+     * 1. Tìm kiếm người dùng theo userId (ném lỗi nếu không tìm thấy).
+     * 2. Kiểm tra xem chuỗi fcmToken đã tồn tại trong DB chưa; nếu có thì tái sử dụng bản ghi cũ, nếu chưa thì tạo đối tượng DeviceToken mới.
+     * 3. Gán lại người dùng sở hữu, chuỗi fcmToken, thông tin thiết bị (nếu có), bật cờ hoạt động (isActive = true), cập nhật thời gian và lưu vào DB.
+     *
+     * Tác giả: baodang96
+     * @author baodang96
+     */
     @Transactional
     public void registerToken(Long userId, DeviceTokenRequest request) {
+        // Thực thể người dùng đang đăng nhập cần liên kết với FCM token của thiết bị
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy người dùng"));
 
+        // Thực thể DeviceToken hiện có ứng với mã FCM hoặc đối tượng mới nếu thiết bị lần đầu đăng ký
         DeviceToken token = deviceTokenRepository.findByFcmToken(request.getFcmToken())
                 .orElse(new DeviceToken());
 
@@ -47,6 +75,13 @@ public class DeviceTokenService {
         log.info("Registered FCM token for user {}: {}", userId, request.getFcmToken().substring(0, Math.min(15, request.getFcmToken().length())) + "...");
     }
 
+    /**
+     * Vô hiệu hóa một FCM token khi người dùng đăng xuất hoặc thu hồi quyền nhận thông báo đẩy trên thiết bị.
+     * Cách hoạt động: Tìm kiếm bản ghi DeviceToken theo chuỗi fcmToken; nếu tồn tại thì đặt cờ isActive thành false, cập nhật mốc thời gian updatedAt và lưu lại vào DB.
+     *
+     * Tác giả: baodang96
+     * @author baodang96
+     */
     @Transactional
     public void unregisterToken(String fcmToken) {
         deviceTokenRepository.findByFcmToken(fcmToken).ifPresent(token -> {
@@ -57,6 +92,13 @@ public class DeviceTokenService {
         });
     }
 
+    /**
+     * Lấy danh sách tất cả các chuỗi FCM token đang hoạt động (isActive = true) của một người dùng.
+     * Cách hoạt động: Truy vấn các bản ghi DeviceToken đang kích hoạt theo userId, trích xuất chuỗi fcmToken và loại bỏ các giá trị trùng lặp.
+     *
+     * Tác giả: baodang96
+     * @author baodang96
+     */
     @Transactional(readOnly = true)
     public List<String> getActiveTokensForUser(Long userId) {
         return deviceTokenRepository.findByUserIdAndIsActiveTrue(userId)
@@ -66,6 +108,13 @@ public class DeviceTokenService {
                 .collect(Collectors.toList());
     }
 
+    /**
+     * Lấy danh sách tất cả các chuỗi FCM token đang hoạt động của một tập hợp nhiều người dùng cùng lúc.
+     * Cách hoạt động: Truy vấn hàng loạt các bản ghi DeviceToken có isActive = true thuộc danh sách userIds, ánh xạ sang chuỗi fcmToken và lọc bỏ trùng lặp để gửi thông báo hàng loạt.
+     *
+     * Tác giả: baodang96
+     * @author baodang96
+     */
     @Transactional(readOnly = true)
     public List<String> getActiveTokensForUsers(List<Long> userIds) {
         return deviceTokenRepository.findByUserIdInAndIsActiveTrue(userIds)

@@ -7,48 +7,103 @@ import { classService, SemesterDto, CurrentLessonStatusDto } from '../services/c
 import { QRCodeSVG } from 'qrcode.react';
 import { NotificationModal } from '../components/NotificationModal';
 
+/**
+ * Component trang Quản lý Phiên Điểm Danh dành cho Giảng viên và Quản trị viên.
+ * Cách hoạt động:
+ * - Tải danh sách phiên điểm danh, danh sách lớp học phần và danh sách học kỳ khi khởi tạo trang.
+ * - Hỗ trợ lọc danh sách phiên theo học kỳ và lớp học phần, tự động kiểm tra trạng thái hết hạn định kỳ.
+ * - Cung cấp chức năng tạo phiên điểm danh mới kèm kiểm tra khung giờ buổi học và cấu hình Geofencing GPS.
+ * - Cho phép trình chiếu trực tiếp mã QR động xoay vòng mỗi 15 giây (hỗ trợ toàn màn hình, mã PIN dự phòng và cập nhật tiến độ điểm danh theo thời gian thực).
+ * - Cho phép đóng phiên điểm danh sớm hoặc mở lại (gia hạn 1 lần) mã QR cho sinh viên đi học muộn.
+ * @author baodang96
+ */
 export default function SessionsPage() {
+  // Thông tin tài khoản người dùng đang đăng nhập lấy từ AuthContext
   const { user } = useAuth();
+  // Đối tượng location của React Router dùng để đọc state điều hướng (tự động mở/gia hạn phiên từ trang khác)
   const location = useLocation();
+  // Cờ kiểm tra người dùng hiện tại có phải là Quản trị viên (ADMIN) hay không
   const isAdmin = user?.role === 'ADMIN';
+  // State lưu danh sách toàn bộ các phiên điểm danh đã tải từ hệ thống
   const [sessions, setSessions] = useState<SessionResponse[]>([]);
+  // State lưu danh sách các lớp học phần của giảng viên hoặc toàn hệ thống (nếu là Admin)
   const [classGroups, setClassGroups] = useState<ClassGroup[]>([]);
+  // State lưu danh sách tên các học kỳ dùng để hiển thị trong các ô chọn học kỳ
   const [semesters, setSemesters] = useState<string[]>([]);
+  // State lưu danh sách đối tượng chi tiết các học kỳ lấy từ API (gồm ngày bắt đầu, cờ học kỳ hiện tại)
   const [semestersList, setSemestersList] = useState<SemesterDto[]>([]);
+  // State lưu tên học kỳ đang được chọn bên trong modal tạo phiên điểm danh mới
   const [selectedSemester, setSelectedSemester] = useState<string>('Tất cả');
+  // State lưu giá trị học kỳ đang dùng để lọc danh sách phiên ở thanh công cụ bên ngoài
   const [filterSemester, setFilterSemester] = useState<string>('ALL');
+  // State lưu ID lớp học phần đang dùng để lọc danh sách phiên ở thanh công cụ bên ngoài
   const [filterClassGroupId, setFilterClassGroupId] = useState<string>('ALL');
+  // State cờ đánh dấu trang đang trong quá trình tải dữ liệu ban đầu
   const [loading, setLoading] = useState(true);
+  // State điều khiển việc hiển thị hoặc ẩn modal tạo phiên điểm danh mới
   const [showCreate, setShowCreate] = useState(false);
+  // State lưu ID của lớp học phần được chọn trong modal tạo phiên điểm danh mới
   const [selectedGroupId, setSelectedGroupId] = useState('');
+  // State lưu thời gian hiệu lực của mã QR (tính bằng phút) khi tạo phiên điểm danh mới
   const [duration, setDuration] = useState(10);
+  // State cờ đánh dấu đang gửi yêu cầu API tạo phiên điểm danh mới để khóa nút bấm tránh gửi trùng
   const [creating, setCreating] = useState(false);
+  // State lưu kết quả kiểm tra khung giờ buổi học hiện tại của lớp được chọn trong modal tạo QR
   const [lessonStatus, setLessonStatus] = useState<CurrentLessonStatusDto | null>(null);
+  // State cờ đánh dấu đang gọi API kiểm tra trạng thái khung giờ buổi học hiện tại
   const [loadingLessonStatus, setLoadingLessonStatus] = useState(false);
+  // State lưu dữ liệu phiên điểm danh đang được mở trên modal trình chiếu mã QR trực tiếp
   const [qrModal, setQrModal] = useState<SessionResponse | null>(null);
+  // State đếm ngược số giây còn lại (chu kỳ 15 giây) trước khi mã QR động xoay vòng trên màn hình chiếu
   const [secondsRemaining, setSecondsRemaining] = useState(15);
+  // State cờ đánh dấu modal chiếu QR hiện có đang ở chế độ toàn màn hình (Fullscreen) hay không
   const [isFullscreen, setIsFullscreen] = useState(false);
+  // State điều khiển việc ẩn hoặc hiện mã PIN dự phòng 6 chữ số trên màn hình chiếu QR
   const [showPinCode, setShowPinCode] = useState(false);
+  // Tham chiếu DOM tới khung chứa modal chiếu QR để gọi API phóng toàn màn hình của trình duyệt
   const modalRef = useRef<HTMLDivElement>(null);
 
   // Geofencing GPS States
+  // State bật/tắt tính năng giới hạn khoảng cách định vị GPS chống gian lận khi tạo phiên mới
   const [enableGeofencing, setEnableGeofencing] = useState(true);
+  // State lưu tọa độ GPS (vĩ độ và kinh độ) của phòng học dùng cho phiên điểm danh mới
   const [gpsCoords, setGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
+  // State đánh dấu tọa độ đang sử dụng có phải là tọa độ mặc định của cơ sở IUH Gò Vấp hay không
   const [isDefaultIuhCoords, setIsDefaultIuhCoords] = useState(false);
+  // State lưu bán kính tối đa cho phép sinh viên quét mã điểm danh (tính bằng mét) khi tạo phiên mới
   const [maxRadius, setMaxRadius] = useState(100);
+  // State cờ đánh dấu trình duyệt đang thực hiện truy vấn tọa độ GPS thực tế cho modal tạo phiên
   const [gettingLocation, setGettingLocation] = useState(false);
+  // State lưu thông báo phản hồi về kết quả lấy tọa độ định vị GPS trong modal tạo phiên
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
 
   // Reopen Session Modal States
+  // State lưu đối tượng phiên điểm danh đang được chọn để gia hạn/mở lại trong modal mở lại QR
   const [reopenModalSession, setReopenModalSession] = useState<SessionResponse | null>(null);
+  // State lưu thời gian hiệu lực gia hạn thêm (tính bằng phút) khi mở lại mã QR cho sinh viên đi trễ
   const [reopenDuration, setReopenDuration] = useState<number>(15);
+  // State bật/tắt kiểm tra định vị Geofencing GPS trong lần mở lại phiên điểm danh
   const [reopenEnableGeofencing, setReopenEnableGeofencing] = useState(true);
+  // State lưu bán kính tối đa cho phép quét mã điểm danh (mét) khi mở lại phiên
   const [reopenMaxRadius, setReopenMaxRadius] = useState<number>(100);
+  // State lưu tọa độ GPS phòng học áp dụng cho phiên điểm danh khi mở lại
   const [reopenGpsCoords, setReopenGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
+  // State cờ đánh dấu đang lấy lại vị trí định vị GPS thực tế trong modal mở lại phiên
   const [reopenGettingLocation, setReopenGettingLocation] = useState(false);
+  // State lưu thông báo trạng thái tọa độ GPS hiển thị bên trong modal mở lại phiên
   const [reopenLocationNotice, setReopenLocationNotice] = useState<string | null>(null);
+  // State cờ đánh dấu đang gửi yêu cầu API xác nhận mở lại phiên điểm danh
   const [reopening, setReopening] = useState(false);
 
+  /**
+   * Hàm lấy tọa độ định vị GPS hiện tại của thiết bị giảng viên cho modal tạo phiên điểm danh mới.
+   * Cách hoạt động:
+   * - Kiểm tra trình duyệt có hỗ trợ API `navigator.geolocation` hay không; nếu không thì gán tọa độ mặc định IUH Gò Vấp.
+   * - Nếu có hỗ trợ, bật trạng thái `gettingLocation` và gọi `getCurrentPosition` với độ chính xác cao (timeout 8 giây).
+   * - Khi lấy thành công: làm tròn vĩ độ/kinh độ 6 chữ số thập phân, lưu vào `gpsCoords` và tắt cờ tọa độ mặc định.
+   * - Khi thất bại/hết thời gian chờ: hiển thị lý do lỗi và tự động chuyển sang tọa độ mặc định của IUH Gò Vấp.
+   * @author baodang96
+   */
   const handleGetLocation = () => {
     if (!navigator.geolocation) {
       setLocationNotice('Trình duyệt không hỗ trợ Geolocation. Tạm dùng tọa độ IUH Gò Vấp.');
@@ -78,19 +133,20 @@ export default function SessionsPage() {
     );
   };
 
-  // Tự động định vị khi mở modal tạo phiên
+  // Tự động định vị khi mở modal tạo phiên (Tác giả: baodang96)
   useEffect(() => {
     if (showCreate && enableGeofencing && !gpsCoords) {
       handleGetLocation();
     }
   }, [showCreate, enableGeofencing]);
 
-  // Kiểm tra trạng thái buổi học hiện tại của lớp được chọn trong Modal Tạo QR
+  // Kiểm tra trạng thái buổi học hiện tại của lớp được chọn trong Modal Tạo QR (Tác giả: baodang96)
   useEffect(() => {
     if (!showCreate || !selectedGroupId) {
       setLessonStatus(null);
       return;
     }
+    // Cờ đánh dấu hủy cập nhật state nếu effect bị dọn dẹp trước khi API hoàn tất
     let cancelled = false;
     setLoadingLessonStatus(true);
     classService
@@ -110,6 +166,7 @@ export default function SessionsPage() {
   }, [showCreate, selectedGroupId]);
 
   // Notification Modal Popup State
+  // State lưu cấu hình hiển thị (trạng thái mở, loại thông báo, tiêu đề, nội dung) của modal thông báo dùng chung
   const [modalNotification, setModalNotification] = useState<{
     isOpen: boolean;
     type: 'success' | 'warning' | 'error' | 'info';
@@ -123,21 +180,27 @@ export default function SessionsPage() {
     message: '',
   });
 
+  // Effect tải đồng thời danh sách phiên điểm danh, lớp học phần và học kỳ khi mở trang lần đầu (Tác giả: baodang96)
   useEffect(() => {
     Promise.all([
       sessionService.getSessions(),
       sessionService.getClassGroups(),
       classService.getSemesters().catch(() => []),
     ]).then(([s, g, semList]) => {
+      // Danh sách phiên điểm danh sau khi đã kiểm tra và đồng bộ trạng thái hết hạn cục bộ
       const checked = s.map(session => sessionService.checkAndUpdateStatus(session));
+      // Danh sách phiên điểm danh đã được sắp xếp giảm dần theo thời gian bắt đầu (mới nhất lên đầu)
       const sorted = [...checked].sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime());
       setSessions(sorted);
       setClassGroups(g);
 
       setSemestersList(semList);
+      // Danh sách tên các học kỳ rút trích từ những lớp học phần hiện có (loại bỏ giá trị rỗng/null)
       const semNamesFromGroups = g.map(item => item.semester).filter((sem): sem is string => !!sem);
+      // Mảng lưu danh sách tên các học kỳ duy nhất sau khi gộp theo phân quyền người dùng
       let combinedSemesters: string[];
       if (isAdmin) {
+        // Mảng tên tất cả học kỳ lấy trực tiếp từ danh mục học kỳ của hệ thống dành cho Quản trị viên
         const semNamesFromApi = semList.map((item: SemesterDto) => item.name);
         combinedSemesters = Array.from(new Set([...semNamesFromApi, ...semNamesFromGroups]));
       } else {
@@ -147,7 +210,9 @@ export default function SessionsPage() {
 
       // Sort semesters chronologically by start date
       combinedSemesters.sort((a, b) => {
+        // Thông tin chi tiết của học kỳ a dùng để đối chiếu ngày bắt đầu
         const semA = semList.find(s => s.name === a);
+        // Thông tin chi tiết của học kỳ b dùng để đối chiếu ngày bắt đầu
         const semB = semList.find(s => s.name === b);
         if (semA?.startDate && semB?.startDate) {
           return semA.startDate.localeCompare(semB.startDate);
@@ -157,11 +222,13 @@ export default function SessionsPage() {
 
       setSemesters(combinedSemesters);
 
+      // Đối tượng học kỳ đang được đánh dấu là học kỳ hiện hành trong hệ thống
       const currentSem = semList.find((item: SemesterDto) => item.isCurrent);
       if (currentSem && combinedSemesters.includes(currentSem.name)) {
         setSelectedSemester(currentSem.name);
         setFilterSemester(currentSem.name);
       } else if (combinedSemesters.length > 0) {
+        // Tên học kỳ gần nhất nằm ở cuối danh sách đã sắp xếp theo thời gian
         const latest = combinedSemesters[combinedSemesters.length - 1];
         setSelectedSemester(latest);
         setFilterSemester(latest);
@@ -169,8 +236,10 @@ export default function SessionsPage() {
 
       if (g.length > 0) setSelectedGroupId(g[0].id);
 
+      // Dữ liệu state truyền kèm qua điều hướng Router để tự động mở màn chiếu QR hoặc modal mở lại phiên
       const navState = location.state as { autoOpenSessionId?: string; autoReopenSessionId?: string } | null;
       if (navState?.autoOpenSessionId) {
+        // Phiên điểm danh cần tự động bật màn hình trình chiếu QR tương ứng với ID truyền vào
         const target = sorted.find(item => String(item.id) === String(navState.autoOpenSessionId));
         if (target) {
           setQrModal(target);
@@ -179,6 +248,7 @@ export default function SessionsPage() {
         }
         window.history.replaceState({}, document.title);
       } else if (navState?.autoReopenSessionId) {
+        // Phiên điểm danh cần tự động bật hộp thoại gia hạn/mở lại QR tương ứng với ID truyền vào
         const target = sorted.find(item => String(item.id) === String(navState.autoReopenSessionId));
         if (target) {
           openReopenModal(target);
@@ -188,17 +258,21 @@ export default function SessionsPage() {
     }).finally(() => setLoading(false));
   }, []);
 
+  // Danh sách lớp học phần hiển thị trong modal tạo phiên mới sau khi lọc theo học kỳ đã chọn (ghi nhớ qua useMemo)
   const filteredClassGroupsForModal = useMemo(() => {
     if (selectedSemester === 'Tất cả') return classGroups;
     return classGroups.filter(g => !g.semester || g.semester === selectedSemester);
   }, [classGroups, selectedSemester]);
 
+  // Danh sách lớp học phần hiển thị ở bộ lọc thanh công cụ tương ứng với học kỳ đang lọc (ghi nhớ qua useMemo)
   const filterableClassGroups = useMemo(() => {
     if (filterSemester === 'ALL') return classGroups;
     return classGroups.filter(g => g.semester === filterSemester);
   }, [classGroups, filterSemester]);
 
+  // Danh sách các phiên điểm danh thỏa mãn điều kiện lọc theo học kỳ và lớp học phần (ghi nhớ qua useMemo)
   const filteredSessions = useMemo(() => {
+    // Bản đồ tra cứu nhanh từ ID lớp học phần sang tên học kỳ của lớp đó
     const classSemesterMap = new Map<string, string>();
     classGroups.forEach((g) => {
       classSemesterMap.set(String(g.id), g.semester || '');
@@ -206,6 +280,7 @@ export default function SessionsPage() {
 
     return sessions.filter((s) => {
       if (filterSemester !== 'ALL') {
+        // Tên học kỳ tương ứng của lớp học phần thuộc phiên điểm danh đang kiểm tra
         const sem = classSemesterMap.get(String(s.classGroupId)) || '';
         if (sem !== filterSemester) return false;
       }
@@ -216,8 +291,10 @@ export default function SessionsPage() {
     });
   }, [sessions, classGroups, filterSemester, filterClassGroupId]);
 
+  // Tự động cập nhật lại lớp học phần được chọn trong modal tạo mới khi danh sách lớp theo học kỳ thay đổi (Tác giả: baodang96)
   useEffect(() => {
     if (filteredClassGroupsForModal.length > 0) {
+      // Cờ kiểm tra lớp học phần đang chọn có còn tồn tại trong danh sách lớp đã lọc theo học kỳ mới hay không
       const exists = filteredClassGroupsForModal.some(g => g.id === selectedGroupId);
       if (!exists) {
         setSelectedGroupId(filteredClassGroupsForModal[0].id);
@@ -229,12 +306,22 @@ export default function SessionsPage() {
 
   // 30-second periodic check for active sessions expiration
   useEffect(() => {
+    /**
+     * Hàm kiểm tra và tự động chuyển trạng thái các phiên điểm danh đang mở khi hết thời gian hiệu lực QR.
+     * Cách hoạt động:
+     * - Duyệt danh sách `sessions`, nếu phiên đang `ACTIVE` hoặc `REOPENED` mà đã quá hạn `qrExpiresAt` thì chuyển sang `EXPIRED` (với phiên gốc) hoặc `CLOSED` (với phiên mở lại).
+     * - Đồng thời kiểm tra và cập nhật ngay trạng thái của phiên đang chiếu trên `qrModal` nếu vừa hết hạn.
+     * @author baodang96
+     */
     const checkActiveSessionsExpiry = () => {
       setSessions(prevSessions => {
+        // Cờ ghi nhận xem có ít nhất một phiên điểm danh bị thay đổi trạng thái do hết hạn hay không
         let hasChanges = false;
+        // Mảng danh sách phiên điểm danh mới sau khi cập nhật trạng thái cho các phiên hết hạn
         const updatedSessions = prevSessions.map(session => {
           if ((session.status === 'ACTIVE' || session.status === 'REOPENED') && sessionService.isExpired(session)) {
             hasChanges = true;
+            // Trạng thái mới sau khi hết hạn: đóng hẳn (CLOSED) nếu là phiên mở lại, hoặc hết hạn (EXPIRED) nếu là phiên đầu
             const newStatus = session.status === 'REOPENED' ? ('CLOSED' as const) : ('EXPIRED' as const);
             return { ...session, status: newStatus, endedAt: session.qrExpiresAt };
           }
@@ -244,6 +331,7 @@ export default function SessionsPage() {
       });
 
       if (qrModal && (qrModal.status === 'ACTIVE' || qrModal.status === 'REOPENED') && sessionService.isExpired(qrModal)) {
+        // Trạng thái mới cập nhật cho phiên điểm danh đang mở trên modal chiếu QR khi hết thời gian hiệu lực
         const newStatus = qrModal.status === 'REOPENED' ? 'CLOSED' : 'EXPIRED';
         setQrModal(prev => prev ? { ...prev, status: newStatus, endedAt: prev.qrExpiresAt } : null);
       }
@@ -253,20 +341,26 @@ export default function SessionsPage() {
     checkActiveSessionsExpiry();
 
     // Chỉ chạy mỗi 1 giây khi đang chiếu modal QR, ngược lại kiểm tra mỗi 15 giây để tối ưu hiệu năng
+    // Chu kỳ thời gian (mili-giây) giữa các lần kiểm tra hết hạn phiên điểm danh
     const intervalMs = qrModal ? 1000 : 15000;
+    // Bộ định thời thực thi lặp lại hàm kiểm tra hết hạn phiên theo chu kỳ đã chọn
     const intervalTimer = setInterval(checkActiveSessionsExpiry, intervalMs);
     return () => clearInterval(intervalTimer);
   }, [qrModal?.id]);
 
+  // Effect quản lý bộ đếm ngược xoay vòng QR 15 giây và polling tiến độ điểm danh mỗi 3 giây khi chiếu QR (Tác giả: baodang96)
   useEffect(() => {
     if (!qrModal || (qrModal.status !== 'ACTIVE' && qrModal.status !== 'REOPENED')) return;
+    // Bộ đếm nhịp mỗi 1 giây để giảm số giây còn lại trước khi xoay mã QR mới (tự đặt lại về 15 khi chạm 1)
     const interval = setInterval(() => {
       setSecondsRemaining(prev => (prev <= 1 ? 15 : prev - 1));
     }, 1000);
 
     // Poll session attendance count every 3 seconds for live real-time progress update
+    // Bộ định thời gọi API mỗi 3 giây để cập nhật trực tiếp số lượng sinh viên đã quét mã điểm danh
     const pollInterval = setInterval(() => {
       sessionService.getSession(qrModal.id).then(updated => {
+        // Đối tượng phiên điểm danh mới nhận từ server sau khi đã kiểm tra chuẩn hóa trạng thái hết hạn
         const formatted = sessionService.checkAndUpdateStatus(updated);
         setQrModal(formatted);
         setSessions(prev => prev.map(s => s.id === formatted.id ? formatted : s));
@@ -279,6 +373,15 @@ export default function SessionsPage() {
     };
   }, [qrModal?.id, qrModal?.status]);
 
+  /**
+   * Hàm xử lý tạo phiên điểm danh mới và bắt đầu trình chiếu mã QR lên màn hình.
+   * Cách hoạt động:
+   * - Kiểm tra đã chọn lớp học phần hợp lệ chưa; nếu chưa thì mở hộp thoại cảnh báo người dùng.
+   * - Gửi yêu cầu API `sessionService.createSession` kèm ID lớp, thời lượng hiệu lực và cấu hình tọa độ/bán kính GPS (nếu bật Geofencing).
+   * - Nếu tạo thành công: thêm phiên mới lên đầu danh sách `sessions`, đóng modal tạo mới, mở ngay modal chiếu QR và đặt lại bộ đếm 15 giây.
+   * - Nếu xảy ra lỗi từ backend: hiển thị thông báo lỗi chi tiết qua `NotificationModal`.
+   * @author baodang96
+   */
   const handleCreate = async () => {
     if (!selectedGroupId || filteredClassGroupsForModal.length === 0) {
       setModalNotification({
@@ -292,6 +395,7 @@ export default function SessionsPage() {
     }
     setCreating(true);
     try {
+      // Đối tượng phiên điểm danh mới vừa được tạo thành công từ API backend
       const session = await sessionService.createSession(
         selectedGroupId,
         duration,
@@ -317,8 +421,17 @@ export default function SessionsPage() {
     }
   };
 
+  /**
+   * Hàm xử lý khóa/đóng phiên điểm danh theo ID phiên được chỉ định.
+   * Cách hoạt động:
+   * - Nhận tham số `id` của phiên điểm danh cần khóa và gọi API `sessionService.closeSession(id)`.
+   * - Cập nhật lại thông tin phiên đã đóng trong danh sách `sessions` và trên `qrModal` (nếu đang mở phiên đó).
+   * - Hiển thị thông báo xác nhận đã khóa phiên thành công hoặc thông báo lỗi nếu API thất bại.
+   * @author baodang96
+   */
   const handleCloseSession = async (id: string) => {
     try {
+      // Dữ liệu phiên điểm danh sau khi đã cập nhật trạng thái đóng từ phía server
       const updated = await sessionService.closeSession(id);
       setSessions(prev => prev.map(s => s.id === id ? updated : s));
       if (qrModal?.id === id) {
@@ -341,6 +454,13 @@ export default function SessionsPage() {
     }
   };
 
+  /**
+   * Hàm lấy lại tọa độ định vị GPS thực tế của thiết bị bên trong modal Mở lại (gia hạn) phiên điểm danh.
+   * Cách hoạt động:
+   * - Kiểm tra hỗ trợ `navigator.geolocation`; nếu không hỗ trợ thì gán tọa độ mặc định của IUH Gò Vấp.
+   * - Gọi `getCurrentPosition` với độ chính xác cao, lưu tọa độ làm tròn 6 chữ số thập phân vào `reopenGpsCoords` khi thành công, hoặc dùng tọa độ mặc định nếu thất bại.
+   * @author baodang96
+   */
   const handleReopenGetLocation = () => {
     if (!navigator.geolocation) {
       setReopenLocationNotice('Trình duyệt không hỗ trợ Geolocation. Tạm dùng tọa độ IUH Gò Vấp.');
@@ -367,9 +487,18 @@ export default function SessionsPage() {
     );
   };
 
+  /**
+   * Hàm khởi tạo dữ liệu cấu hình mặc định và mở modal Gia hạn / Mở lại mã QR cho một phiên đã hết hạn.
+   * Cách hoạt động:
+   * - Nhận đối tượng `session` cần mở lại, đặt thời gian gia hạn mặc định là 15 phút.
+   * - Khôi phục cấu hình bật/tắt Geofencing và bán kính cho phép từ phiên gốc trước đó.
+   * - Ưu tiên lấy lại tọa độ phòng học đã lưu của phiên trước, nếu không có thì dùng tọa độ hiện tại của thiết bị hoặc tọa độ mặc định IUH Gò Vấp.
+   * @author baodang96
+   */
   const openReopenModal = (session: SessionResponse) => {
     setReopenModalSession(session);
     setReopenDuration(15);
+    // Cờ kiểm tra xem phiên điểm danh ban đầu có kích hoạt giới hạn bán kính GPS hay không
     const hasGeofencing = session.geofencingEnabled ?? (session.maxRadiusMeters != null && session.maxRadiusMeters > 0);
     setReopenEnableGeofencing(hasGeofencing);
     setReopenMaxRadius(session.maxRadiusMeters || 100);
@@ -385,13 +514,26 @@ export default function SessionsPage() {
     }
   };
 
+  /**
+   * Hàm xác nhận gửi yêu cầu mở lại (gia hạn) phiên điểm danh lên backend.
+   * Cách hoạt động:
+   * - Kiểm tra sự tồn tại của `reopenModalSession`, chuẩn bị tham số thời lượng và tọa độ/bán kính GPS (nếu bật Geofencing).
+   * - Gọi API `sessionService.reopenSession` để kích hoạt lại phiên ở trạng thái `REOPENED` (ghi nhận sinh viên đi trễ).
+   * - Nếu thành công: cập nhật danh sách `sessions`, đóng modal cấu hình mở lại, bật ngay màn hình chiếu QR mới và thông báo thành công.
+   * - Nếu thất bại (quá giờ học hoặc quá 1 giờ từ lúc tạo mã): hiển thị lỗi và tải lại danh sách phiên để đồng bộ trạng thái `CLOSED`.
+   * @author baodang96
+   */
   const handleConfirmReopen = async () => {
     if (!reopenModalSession) return;
     setReopening(true);
     try {
+      // Vĩ độ GPS áp dụng cho lần mở lại phiên (undefined nếu giảng viên tắt Geofencing)
       const lat = reopenEnableGeofencing && reopenGpsCoords ? reopenGpsCoords.lat : undefined;
+      // Kinh độ GPS áp dụng cho lần mở lại phiên (undefined nếu giảng viên tắt Geofencing)
       const lng = reopenEnableGeofencing && reopenGpsCoords ? reopenGpsCoords.lng : undefined;
+      // Bán kính tối đa cho phép điểm danh khi mở lại phiên (undefined nếu tắt Geofencing)
       const radius = reopenEnableGeofencing ? reopenMaxRadius : undefined;
+      // Đối tượng phiên điểm danh sau khi được backend xác nhận gia hạn thành công
       const updated = await sessionService.reopenSession(
         reopenModalSession.id,
         reopenDuration,
@@ -426,6 +568,13 @@ export default function SessionsPage() {
     }
   };
 
+  /**
+   * Hàm chuyển đổi qua lại chế độ trình chiếu toàn màn hình (Fullscreen) cho khung modal chiếu QR.
+   * Cách hoạt động:
+   * - Kiểm tra `document.fullscreenElement`: nếu chưa ở chế độ toàn màn hình thì gọi `requestFullscreen()` trên `modalRef` và bật `isFullscreen`.
+   * - Ngược lại, gọi `document.exitFullscreen()` để thoát chế độ toàn màn hình và đặt `isFullscreen` về `false`.
+   * @author baodang96
+   */
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
       modalRef.current?.requestFullscreen().catch(() => {});
@@ -436,11 +585,21 @@ export default function SessionsPage() {
     }
   };
 
+  /**
+   * Hàm sinh mã PIN dự phòng gồm 6 chữ số định dạng `XXX XXX` từ chuỗi token của phiên QR.
+   * Cách hoạt động:
+   * - Nhận chuỗi `token` đầu vào, tính giá trị băm đa thức cơ số 31 modulo 1.000.000 qua từng ký tự của chuỗi.
+   * - Đệm thêm chữ số `0` vào bên trái cho đủ 6 ký tự và tách thành 2 cụm 3 chữ số cách nhau bởi khoảng trắng để dễ đọc trên màn chiếu.
+   * @author baodang96
+   */
   const getPinCode = (token: string) => {
+    // Biến tích lũy giá trị băm số nguyên được tính từ mã ASCII của các ký tự trong token
     let hash = 0;
+    // Duyệt qua từng chỉ số ký tự i của chuỗi token để tính mã băm 6 chữ số
     for (let i = 0; i < token.length; i++) {
       hash = (hash * 31 + token.charCodeAt(i)) % 1000000;
     }
+    // Chuỗi số PIN 6 chữ số sau khi đệm thêm số 0 ở đầu nếu thiếu
     const pinStr = hash.toString().padStart(6, '0');
     return `${pinStr.slice(0, 3)} ${pinStr.slice(3, 6)}`;
   };
@@ -512,6 +671,7 @@ export default function SessionsPage() {
                 >
                   <option value="Tất cả">📅 Tất cả học kỳ</option>
                   {semesters.map((sem) => {
+                    // Cờ kiểm tra xem học kỳ đang duyệt có phải là học kỳ hiện tại của hệ thống hay không
                     const isCurrent = semestersList.find((s) => s.name === sem)?.isCurrent;
                     return (
                       <option key={sem} value={sem} className="bg-white text-[#022448] py-2">
@@ -619,6 +779,7 @@ export default function SessionsPage() {
                       type="checkbox"
                       checked={enableGeofencing}
                       onChange={(e) => {
+                        // Xử lý bật/tắt Geofencing khi tạo phiên mới và tự động lấy GPS nếu chưa có tọa độ (Tác giả: baodang96)
                         setEnableGeofencing(e.target.checked);
                         if (e.target.checked && !gpsCoords) handleGetLocation();
                       }}
@@ -819,6 +980,7 @@ export default function SessionsPage() {
                       type="checkbox"
                       checked={reopenEnableGeofencing}
                       onChange={(e) => {
+                        // Xử lý bật/tắt Geofencing trong modal mở lại phiên và tự động định vị nếu chưa có tọa độ (Tác giả: baodang96)
                         setReopenEnableGeofencing(e.target.checked);
                         if (e.target.checked && !reopenGpsCoords) handleReopenGetLocation();
                       }}
@@ -975,8 +1137,12 @@ export default function SessionsPage() {
                       Hiệu lực còn:{' '}
                       <strong className="font-mono text-sm text-[#0055c9]">
                         {(() => {
+                          // Hàm tự gọi tính toán thời gian hiệu lực còn lại của mã QR theo định dạng phút:giây (Tác giả: baodang96)
+                          // Tổng số giây hiệu lực còn lại tính từ thời điểm hiện tại đến mốc hết hạn qrExpiresAt
                           const diff = Math.max(0, Math.floor((new Date(qrModal.qrExpiresAt).getTime() - Date.now()) / 1000));
+                          // Số phút nguyên còn lại của phiên điểm danh
                           const m = Math.floor(diff / 60);
+                          // Số giây lẻ còn lại trong phút hiện tại
                           const s = diff % 60;
                           return `${m}:${s < 10 ? '0' : ''}${s}`;
                         })()}
@@ -1020,6 +1186,7 @@ export default function SessionsPage() {
                 </button>
                 <button
                   onClick={() => {
+                    // Đóng modal trình chiếu QR và đặt lại trạng thái ẩn mã PIN dự phòng (Tác giả: baodang96)
                     setQrModal(null);
                     setShowPinCode(false);
                   }}
@@ -1077,6 +1244,8 @@ export default function SessionsPage() {
                       {qrModal.canReopen && (
                         <button
                           onClick={() => {
+                            // Đóng màn hình chiếu QR hiện tại và chuyển sang modal cấu hình gia hạn/mở lại phiên (Tác giả: baodang96)
+                            // Biến lưu tạm đối tượng phiên điểm danh đang mở trước khi xóa state qrModal
                             const cur = qrModal;
                             setQrModal(null);
                             openReopenModal(cur);
@@ -1215,6 +1384,7 @@ export default function SessionsPage() {
             <select
               value={filterSemester}
               onChange={(e) => {
+                // Cập nhật học kỳ lọc và đặt lại bộ lọc lớp học phần về Tất cả (Tác giả: baodang96)
                 setFilterSemester(e.target.value);
                 setFilterClassGroupId('ALL');
               }}
@@ -1222,6 +1392,7 @@ export default function SessionsPage() {
             >
               <option value="ALL">📅 Tất cả học kỳ</option>
               {[...semesters].reverse().map((sem) => {
+                // Cờ kiểm tra xem học kỳ đang hiển thị trong bộ lọc có phải là học kỳ hiện hành hay không
                 const isCurrent = semestersList.find((s) => s.name === sem)?.isCurrent;
                 return (
                   <option key={sem} value={sem}>
@@ -1254,6 +1425,8 @@ export default function SessionsPage() {
             <button
               type="button"
               onClick={() => {
+                // Đặt lại bộ lọc danh sách phiên về học kỳ hiện tại và tất cả các lớp học phần (Tác giả: baodang96)
+                // Đối tượng học kỳ được đánh dấu là học kỳ hiện tại trong danh sách học kỳ hệ thống
                 const current = semestersList.find((s) => s.isCurrent);
                 if (current && semesters.includes(current.name)) {
                   setFilterSemester(current.name);
@@ -1295,6 +1468,7 @@ export default function SessionsPage() {
               <button
                 type="button"
                 onClick={() => {
+                  // Xóa toàn bộ điều kiện lọc để hiển thị tất cả các phiên điểm danh hiện có (Tác giả: baodang96)
                   setFilterSemester('ALL');
                   setFilterClassGroupId('ALL');
                 }}
@@ -1372,6 +1546,7 @@ export default function SessionsPage() {
                 <div className="flex gap-2 self-start sm:self-center">
                   <button
                     onClick={() => {
+                      // Mở modal chiếu hoặc xem lại mã QR của phiên được chọn và đặt lại đồng hồ đếm ngược (Tác giả: baodang96)
                       setQrModal(session);
                       setSecondsRemaining(15);
                       setShowPinCode(false);

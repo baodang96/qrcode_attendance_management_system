@@ -5,26 +5,62 @@ import { reportService, ReportResponse } from '../services/reportService';
 import { classService, SemesterDto } from '../services/classService';
 import { exportReportToCSV } from '../utils/fileUtils';
 
+/**
+ * Component trang Báo Cáo Điểm Danh Lớp Học Phần (ReportsPage).
+ * Cách thức hoạt động:
+ * - Khi khởi tạo, đồng thời gọi API lấy danh sách báo cáo điểm danh (`reportService.getReports`)
+ *   và danh sách học kỳ (`classService.getSemesters`), chuẩn hóa thứ tự các buổi học theo thời gian,
+ *   tổng hợp danh sách học kỳ theo phân quyền (ADMIN hoặc Giảng viên) và chọn mặc định học kỳ hiện tại.
+ * - Cung cấp bộ lọc theo học kỳ và ô tìm kiếm nhanh theo mã học phần, tên môn học hoặc tên lớp học phần.
+ * - Hiển thị tổng quan các chỉ số chuyên cần (sĩ số, tỷ lệ chuyên cần trung bình, số sinh viên nguy cơ cấm thi,
+ *   số buổi đã giảng dạy) cùng bảng chi tiết từng buổi học đã đóng (CLOSED).
+ * - Hỗ trợ xuất dữ liệu báo cáo của lớp đang chọn ra file Excel/CSV và gửi cảnh báo vắng học,
+ *   cũng như điều hướng sang trang chi tiết điểm danh của từng phiên học.
+ *
+ * @author baodang96
+ */
 export default function ReportsPage() {
+  // Lấy thông tin người dùng đang đăng nhập từ AuthContext để kiểm tra vai trò phân quyền
   const { user } = useAuth();
+  // Hàm điều hướng của React Router dùng để chuyển sang trang chi tiết phiên điểm danh
   const navigate = useNavigate();
+  // State lưu danh sách toàn bộ báo cáo điểm danh của các lớp học phần đã được chuẩn hóa
   const [reports, setReports] = useState<ReportResponse[]>([]);
+  // State lưu danh sách tên các học kỳ đã được tổng hợp và sắp xếp theo trình tự thời gian
   const [semesters, setSemesters] = useState<string[]>([]);
+  // State lưu danh sách đối tượng học kỳ gốc từ API để tra cứu ngày bắt đầu và cờ học kỳ hiện tại
   const [semestersList, setSemestersList] = useState<SemesterDto[]>([]);
+  // State lưu tên học kỳ đang được chọn trên thanh bộ lọc (mặc định là 'Tất cả')
   const [selectedSemester, setSelectedSemester] = useState<string>('Tất cả');
+  // State lưu từ khóa tìm kiếm lớp học phần theo mã học phần, tên môn hoặc tên nhóm lớp
   const [searchQuery, setSearchQuery] = useState<string>('');
+  // State lưu đối tượng báo cáo của lớp học phần đang được chọn để hiển thị thống kê chi tiết bên phải
   const [selectedReport, setSelectedReport] = useState<ReportResponse | null>(null);
+  // State cờ đánh dấu trạng thái đang tải dữ liệu báo cáo và học kỳ từ máy chủ
   const [loading, setLoading] = useState(true);
 
+  // State cờ đánh dấu trạng thái đang xử lý xuất báo cáo điểm danh ra file Excel/CSV
   const [isExporting, setIsExporting] = useState(false);
+  // State cờ đánh dấu trạng thái đang gửi email/SMS cảnh báo sinh viên vắng quá quy định
   const [isSendingWarning, setIsSendingWarning] = useState(false);
 
+  /**
+   * Hook useEffect chạy một lần khi component được gắn (mount) để tải dữ liệu ban đầu.
+   * Cách thức hoạt động:
+   * - Gọi song song API lấy báo cáo điểm danh và danh sách học kỳ qua `Promise.all`.
+   * - Sắp xếp danh sách buổi học (`sessions`) trong từng báo cáo theo thời gian `startedAt` tăng dần.
+   * - Nếu người dùng là ADMIN thì gộp học kỳ từ cả API và báo cáo; nếu là Giảng viên thì chỉ lấy các học kỳ có báo cáo giảng dạy.
+   * - Sắp xếp các học kỳ theo ngày bắt đầu (`startDate`), tự động chọn học kỳ hiện tại (`isCurrent`) hoặc học kỳ gần nhất,
+   *   chọn báo cáo đầu tiên làm mặc định và tắt trạng thái `loading` khi hoàn tất.
+   * Tác giả: baodang96
+   */
   useEffect(() => {
     Promise.all([
       reportService.getReports(),
       classService.getSemesters().catch(() => []),
     ])
       .then(([reportData, semData]) => {
+        // Biến cục bộ lưu danh sách báo cáo sau khi chuẩn hóa và sắp xếp các buổi học theo thời gian tăng dần
         const normalizedReports = (reportData || []).map((r) => ({
           ...r,
           sessions: [...(r.sessions || [])].sort(
@@ -34,11 +70,14 @@ export default function ReportsPage() {
         setReports(normalizedReports);
 
         setSemestersList(semData);
+        // Biến cục bộ trích xuất danh sách tên học kỳ hợp lệ (khác rỗng) từ dữ liệu báo cáo
         const semNamesFromReports = reportData
           .map((r) => r.semester)
           .filter((s): s is string => !!s);
+        // Biến cục bộ lưu danh sách tên học kỳ duy nhất sau khi gộp theo vai trò người dùng
         let combinedSemesters: string[];
         if (user?.role === 'ADMIN') {
+          // Biến cục bộ lấy danh sách tên toàn bộ các học kỳ trả về từ API dành cho Quản trị viên
           const semNamesFromApi = semData.map((s) => s.name);
           combinedSemesters = Array.from(
             new Set([...semNamesFromApi, ...semNamesFromReports])
@@ -50,7 +89,9 @@ export default function ReportsPage() {
 
         // Sort semesters chronologically by start date
         combinedSemesters.sort((a, b) => {
+          // Biến cục bộ tra cứu thông tin chi tiết của học kỳ a để lấy ngày bắt đầu
           const semA = semData.find(s => s.name === a);
+          // Biến cục bộ tra cứu thông tin chi tiết của học kỳ b để lấy ngày bắt đầu
           const semB = semData.find(s => s.name === b);
           if (semA?.startDate && semB?.startDate) {
             return semA.startDate.localeCompare(semB.startDate);
@@ -60,6 +101,7 @@ export default function ReportsPage() {
 
         setSemesters(combinedSemesters);
 
+        // Biến cục bộ tìm học kỳ được đánh dấu là học kỳ hiện tại trong hệ thống
         const currentSem = semData.find((s) => s.isCurrent);
         if (currentSem && combinedSemesters.includes(currentSem.name)) {
           setSelectedSemester(currentSem.name);
@@ -74,13 +116,25 @@ export default function ReportsPage() {
       .finally(() => setLoading(false));
   }, []);
 
+  /**
+   * Biến ghi nhớ (useMemo) lưu danh sách báo cáo lớp học phần sau khi áp dụng bộ lọc học kỳ và từ khóa tìm kiếm.
+   * Cách thức hoạt động:
+   * - Tính toán lại mỗi khi `reports`, `selectedSemester` hoặc `searchQuery` thay đổi.
+   * - Kiểm tra từng báo cáo xem có thuộc học kỳ đang chọn (hoặc chọn 'Tất cả') và có chứa từ khóa tìm kiếm
+   *   trong mã học phần (`courseCode`), tên môn học (`courseName`) hoặc tên lớp (`classGroupName`) hay không.
+   * - Trả về mảng các `ReportResponse` thỏa mãn đồng thời cả hai điều kiện.
+   * Tác giả: baodang96
+   */
   const filteredReports = useMemo(() => {
     return reports.filter((r) => {
+      // Biến cục bộ kiểm tra báo cáo có khớp với học kỳ đang được chọn trên bộ lọc hay không
       const matchesSemester =
         selectedSemester === 'Tất cả' ||
         !r.semester ||
         r.semester === selectedSemester;
+      // Biến cục bộ chuẩn hóa chuỗi từ khóa tìm kiếm về chữ thường và loại bỏ khoảng trắng hai đầu
       const q = searchQuery.toLowerCase().trim();
+      // Biến cục bộ kiểm tra mã học phần, tên môn học hoặc tên lớp học phần có chứa từ khóa tìm kiếm hay không
       const matchesSearch =
         !q ||
         r.courseCode.toLowerCase().includes(q) ||
@@ -91,8 +145,16 @@ export default function ReportsPage() {
     });
   }, [reports, selectedSemester, searchQuery]);
 
+  /**
+   * Hook useEffect đồng bộ lại lớp học phần đang được chọn (`selectedReport`) khi danh sách đã lọc (`filteredReports`) thay đổi.
+   * Cách thức hoạt động:
+   * - Nếu danh sách lọc có phần tử và lớp đang chọn không còn nằm trong danh sách lọc thì tự động chọn phần tử đầu tiên.
+   * - Nếu danh sách lọc rỗng thì đặt `selectedReport` về `null`.
+   * Tác giả: baodang96
+   */
   useEffect(() => {
     if (filteredReports.length > 0) {
+      // Biến cục bộ kiểm tra xem báo cáo đang chọn hiện tại có còn tồn tại trong danh sách sau khi lọc hay không
       const exists = filteredReports.some(
         (r) => r.classGroupId === selectedReport?.classGroupId
       );
@@ -104,6 +166,14 @@ export default function ReportsPage() {
     }
   }, [filteredReports]);
 
+  /**
+   * Hàm xử lý sự kiện xuất dữ liệu báo cáo điểm danh của lớp học phần đang chọn ra file CSV/Excel.
+   * Cách thức hoạt động:
+   * - Kiểm tra nếu chưa có `selectedReport` thì hiển thị hộp thoại cảnh báo và kết thúc.
+   * - Bật trạng thái `isExporting`, gọi hàm tiện ích `exportReportToCSV(selectedReport)` để tạo và tải file về máy,
+   *   ghi log nếu phát sinh lỗi và đặt hẹn giờ tắt trạng thái `isExporting` sau 800ms.
+   * Tác giả: baodang96
+   */
   const handleExportExcel = () => {
     if (!selectedReport) {
       alert('Không có dữ liệu báo cáo để xuất!');
@@ -119,6 +189,13 @@ export default function ReportsPage() {
     }
   };
 
+  /**
+   * Hàm xử lý sự kiện gửi thông báo cảnh báo vắng học (email & SMS) tới sinh viên và phụ huynh.
+   * Cách thức hoạt động:
+   * - Bật cờ `isSendingWarning` sang `true` để vô hiệu hóa nút bấm và hiển thị trạng thái đang gửi.
+   * - Sau khoảng thời gian xử lý 1200ms, đặt lại `isSendingWarning` về `false` và hiển thị thông báo gửi thành công.
+   * Tác giả: baodang96
+   */
   const handleSendWarning = () => {
     setIsSendingWarning(true);
     setTimeout(() => {
@@ -129,6 +206,13 @@ export default function ReportsPage() {
     }, 1200);
   };
 
+  /**
+   * Hàm xử lý điều hướng mở trang xem chi tiết danh sách điểm danh của một buổi học cụ thể.
+   * Cách thức hoạt động:
+   * - Nhận vào mã định danh phiên học `sessionId` (kiểu `string`).
+   * - Sử dụng `navigate` để chuyển hướng trình duyệt tới đường dẫn `/sessions/${sessionId}/attendance`.
+   * Tác giả: baodang96
+   */
   const handleOpenSessionDetails = (sessionId: string) => {
     navigate(`/sessions/${sessionId}/attendance`);
   };
@@ -144,6 +228,7 @@ export default function ReportsPage() {
     );
   }
 
+  // Biến cục bộ xác định người dùng hiện tại có quyền Quản trị viên (ADMIN) hay không để hiển thị nhãn tiêu đề tương ứng
   const isAdmin = user?.role === 'ADMIN';
 
   return (
@@ -209,6 +294,7 @@ export default function ReportsPage() {
               >
                 <option value="Tất cả">📅 Tất cả học kỳ</option>
                 {semesters.map((sem) => {
+                  // Biến cục bộ kiểm tra xem học kỳ đang duyệt có phải là học kỳ hiện tại hay không
                   const isCurrent = semestersList.find((s) => s.name === sem)?.isCurrent;
                   return (
                     <option key={sem} value={sem}>
@@ -253,6 +339,7 @@ export default function ReportsPage() {
               </div>
             ) : (
               filteredReports.map((r) => {
+                // Biến cục bộ kiểm tra xem lớp học phần hiện tại có đang được người dùng chọn hay không
                 const isSelected = r.classGroupId === selectedReport?.classGroupId;
 
                 return (

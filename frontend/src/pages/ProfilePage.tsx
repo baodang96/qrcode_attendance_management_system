@@ -3,14 +3,27 @@ import { useAuth } from '../contexts/AuthContext';
 import api from '../services/api';
 import { classService, NominalClassDto } from '../services/classService';
 
+/**
+ * Component trang thông tin hồ sơ cá nhân của người dùng (Sinh viên, Giảng viên, Quản trị viên).
+ * Cách hoạt động:
+ * - Khởi tạo dữ liệu biểu mẫu ban đầu từ thông tin người dùng đang đăng nhập trong `AuthContext`.
+ * - Khi trang được tải, gọi song song API `/users/me` và `classService.getNominalClasses()` để đồng bộ dữ liệu hồ sơ mới nhất từ máy chủ cùng danh sách lớp danh nghĩa.
+ * - Hỗ trợ bật/tắt chế độ chỉnh sửa để cập nhật họ tên, số điện thoại, giới tính, ngày sinh (và lớp danh nghĩa nếu là Admin), sau đó gửi `PUT /users/me` và cập nhật ngược lại vào `AuthContext`.
+ * @author baodang96
+ */
 export default function ProfilePage() {
+  // Biến lấy đối tượng người dùng hiện tại và hàm cập nhật thông tin người dùng từ AuthContext
   const { user, updateUser } = useAuth();
 
+  // State bật/tắt chế độ cho phép chỉnh sửa các trường thông tin trên biểu mẫu hồ sơ
   const [isEditing, setIsEditing] = useState(false);
+  // State theo dõi tiến trình đang gửi yêu cầu lưu thay đổi lên máy chủ để khóa nút bấm tránh gửi trùng
   const [isSaving, setIsSaving] = useState(false);
+  // State lưu danh sách các lớp danh nghĩa trên hệ thống dùng để đối chiếu tên lớp và tên khoa trực thuộc
   const [nominalClasses, setNominalClasses] = useState<NominalClassDto[]>([]);
 
   // Profile Form States initialized from logged in user
+  // State đối tượng lưu toàn bộ dữ liệu các trường của biểu mẫu hồ sơ cá nhân (mã tài khoản/MSSV, họ tên, email, SĐT, giới tính, ngày sinh, lớp danh nghĩa, khoa, trạng thái)
   const [formData, setFormData] = useState({
     username: user?.studentCode || (user?.email ? user.email.split('@')[0] : ''),
     fullName: user?.name || '',
@@ -24,12 +37,18 @@ export default function ProfilePage() {
     status: (user as any)?.status !== false,
   });
 
+  /**
+   * Hook hiệu ứng chạy một lần khi mở trang để tải thông tin hồ sơ chi tiết từ `/users/me`
+   * đồng thời lấy danh sách lớp danh nghĩa từ `classService`, sau đó đồng bộ vào `nominalClasses` và `formData`.
+   * @author baodang96
+   */
   useEffect(() => {
     Promise.all([
       api.get('/users/me'),
       classService.getNominalClasses().catch(() => []),
     ])
       .then(([res, nomRes]) => {
+        // Biến lưu đối tượng dữ liệu hồ sơ người dùng chi tiết trả về từ API /users/me
         const u = res.data;
         setNominalClasses(nomRes);
         setFormData({
@@ -48,10 +67,23 @@ export default function ProfilePage() {
       .catch((err) => console.error('Lỗi lấy thông tin cá nhân:', err));
   }, []);
 
+  // Biến cờ kiểm tra người dùng hiện tại có vai trò là Sinh viên (STUDENT) hay không
   const isStudent = user?.role === 'STUDENT';
+  // Biến cờ kiểm tra người dùng hiện tại có vai trò là Quản trị viên (ADMIN) hay không
   const isAdmin = user?.role === 'ADMIN';
+  // Biến cờ kiểm tra người dùng hiện tại có vai trò là Giảng viên (LECTURER) hay không
   const isLecturer = user?.role === 'LECTURER';
 
+  /**
+   * Hàm xử lý sự kiện lưu thay đổi thông tin hồ sơ cá nhân khi người dùng gửi biểu mẫu.
+   * Cách hoạt động:
+   * - Ngăn hành vi tải lại trang mặc định của form và kiểm tra trường họ tên không được để trống.
+   * - Chuẩn bị dữ liệu `payload` gồm họ tên, giới tính, số điện thoại, ngày sinh (và `classGroupId` nếu người dùng là Admin).
+   * - Gọi API `PUT /users/me` để lưu thay đổi xuống cơ sở dữ liệu, sau đó đồng bộ thông tin mới vào `AuthContext` qua `updateUser` và cập nhật lại `formData`.
+   * - Tắt chế độ chỉnh sửa, hiển thị thông báo thành công (hoặc thông báo lỗi nếu API thất bại) và đặt lại `isSaving`.
+   * @param e Sự kiện gửi biểu mẫu React.FormEvent
+   * @author baodang96
+   */
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.fullName.trim()) {
@@ -61,7 +93,9 @@ export default function ProfilePage() {
 
     setIsSaving(true);
     try {
+      // Biến tìm thông tin lớp danh nghĩa tương ứng với mã lớp đang chọn trong formData
       const selectedNom = nominalClasses.find((nc) => nc.id === formData.classGroupId);
+      // Biến đối tượng chứa dữ liệu hồ sơ hợp lệ chuẩn bị gửi lên API cập nhật
       const payload: any = {
         name: formData.fullName.trim(),
         gender: formData.gender,
@@ -75,7 +109,9 @@ export default function ProfilePage() {
 
       await api.put('/users/me', payload);
 
+      // Biến xác định tên khoa/viện sau khi cập nhật (lấy từ lớp danh nghĩa mới nếu Admin đổi lớp, ngược lại giữ nguyên)
       const updatedDept = (isAdmin && selectedNom) ? (selectedNom.departmentName || '') : formData.departmentName;
+      // Biến xác định tên lớp danh nghĩa sau khi cập nhật (cập nhật theo lớp mới nếu là Admin, hoặc giữ tên lớp hiện tại nếu là Sinh viên)
       const updatedGroupName = (isAdmin && selectedNom) ? selectedNom.name : (isStudent ? formData.classGroupName : '');
 
       updateUser({
@@ -102,8 +138,18 @@ export default function ProfilePage() {
     }
   };
 
+  /**
+   * Hàm tiện ích tạo chuỗi chữ cái viết tắt từ họ và tên để hiển thị trong khung ảnh đại diện (Avatar).
+   * Cách hoạt động:
+   * - Nếu chuỗi `name` rỗng hoặc không tồn tại, trả về giá trị mặc định `'ND'` (Người dùng).
+   * - Tách chuỗi họ tên theo khoảng trắng: nếu có từ 2 từ trở lên thì ghép chữ cái đầu của từ đầu tiên và từ cuối cùng viết hoa; nếu chỉ có 1 từ thì lấy 2 ký tự đầu tiên viết hoa.
+   * @param name Chuỗi họ và tên người dùng (tùy chọn)
+   * @returns Chuỗi 2 ký tự in hoa đại diện cho tên người dùng
+   * @author baodang96
+   */
   const getInitials = (name?: string) => {
     if (!name) return 'ND';
+    // Biến mảng lưu danh sách các từ được tách ra từ chuỗi họ và tên sau khi loại bỏ khoảng trắng thừa hai đầu
     const parts = name.trim().split(' ');
     if (parts.length >= 2) {
       return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();

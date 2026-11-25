@@ -12,20 +12,44 @@ import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
 
+/**
+ * Lớp dịch vụ xử lý nghiệp vụ quản lý người dùng (sinh viên, giảng viên, quản trị viên),
+ * nhập danh sách sinh viên từ file, quản lý lớp học phần và danh sách sinh viên ghi danh.
+ *
+ * @author baodang96
+ */
 @Service
 public class UserService {
 
+    // Repository thao tác dữ liệu bảng người dùng (User) trong cơ sở dữ liệu
     private final UserRepository userRepository;
+    // Repository thao tác dữ liệu bảng lớp danh nghĩa / lớp sinh hoạt (ClassGroup)
     private final ClassGroupRepository classGroupRepository;
+    // Repository thao tác dữ liệu bảng lớp học phần (Course)
     private final CourseRepository courseRepository;
+    // Repository thao tác dữ liệu bảng môn học (Subject)
     private final SubjectRepository subjectRepository;
+    // Repository thao tác dữ liệu bảng đăng ký / ghi danh lớp học phần của sinh viên (StudentEnrollment)
     private final StudentEnrollmentRepository studentEnrollmentRepository;
+    // Repository thao tác dữ liệu bảng phiên điểm danh của lớp học phần (ClassSession)
     private final ClassSessionRepository classSessionRepository;
+    // Repository thao tác dữ liệu bảng bản ghi kết quả điểm danh (AttendanceRecord)
     private final AttendanceRecordRepository attendanceRecordRepository;
+    // Repository thao tác dữ liệu bảng học kỳ (Semester)
     private final SemesterRepository semesterRepository;
+    // Dịch vụ quản lý danh sách buổi học dự kiến (CourseLesson) của lớp học phần
     private final CourseLessonService courseLessonService;
+    // Bộ mã hóa mật khẩu dùng để băm mật khẩu người dùng trước khi lưu vào cơ sở dữ liệu
     private final PasswordEncoder passwordEncoder;
 
+    /**
+     * Khởi tạo UserService và tiêm (inject) toàn bộ các repository cùng dịch vụ phụ thuộc cần thiết.
+     * Nhận vào các đối tượng truy xuất dữ liệu người dùng, lớp danh nghĩa, lớp học phần, môn học,
+     * ghi danh, phiên điểm danh, bản ghi điểm danh, học kỳ, dịch vụ buổi học và bộ mã hóa mật khẩu,
+     * sau đó gán vào các thuộc tính thành viên tương ứng của lớp.
+     *
+     * @author baodang96
+     */
     public UserService(UserRepository userRepository,
                        ClassGroupRepository classGroupRepository,
                        CourseRepository courseRepository,
@@ -48,6 +72,13 @@ public class UserService {
         this.passwordEncoder = passwordEncoder;
     }
 
+    /**
+     * Hàm tiện ích chuyển đổi an toàn một chuỗi ký tự sang kiểu số nguyên dài (Long).
+     * Kiểm tra chuỗi đầu vào val có null hoặc rỗng không; nếu hợp lệ thì cắt khoảng trắng hai đầu
+     * và ép kiểu sang Long, nếu xảy ra lỗi NumberFormatException thì bắt ngoại lệ và trả về null.
+     *
+     * @author baodang96
+     */
     private Long parseLong(String val) {
         if (val == null || val.isBlank()) return null;
         try {
@@ -57,14 +88,30 @@ public class UserService {
         }
     }
 
+    /**
+     * Truy vấn thông tin người dùng dựa trên khóa chính kiểu Long.
+     * Gọi userRepository.findById(id) để tìm kiếm trong cơ sở dữ liệu; nếu không tồn tại sẽ ném ngoại lệ
+     * ResourceNotFoundException, ngược lại trả về thực thể User tìm được.
+     *
+     * @author baodang96
+     */
     public User getUserById(Long id) {
         return userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + id));
     }
 
+    /**
+     * Truy vấn linh hoạt thông tin người dùng dựa trên chuỗi định danh (có thể là ID số, mã sinh viên hoặc email).
+     * Đầu tiên thử chuyển chuỗi id sang kiểu Long để tìm theo khóa chính; nếu không tìm thấy hoặc không phải số
+     * thì tiếp tục tìm lần lượt theo mã sinh viên (studentCode) rồi đến email; nếu vẫn không có thì ném ResourceNotFoundException.
+     *
+     * @author baodang96
+     */
     public User getUserById(String id) {
+        // Biến lưu giá trị ID dạng số Long sau khi phân tích từ chuỗi định danh đầu vào
         Long lid = parseLong(id);
         if (lid != null) {
+            // Biến Optional bọc kết quả truy vấn người dùng theo khóa chính ID số
             Optional<User> u = userRepository.findById(lid);
             if (u.isPresent()) return u.get();
         }
@@ -73,30 +120,78 @@ public class UserService {
                 .orElseThrow(() -> new ResourceNotFoundException("User not found: " + id));
     }
 
+    /**
+     * Lấy danh sách toàn bộ người dùng hiện có trong hệ thống.
+     * Truy vấn trực tiếp qua userRepository.findAll() và trả về danh sách tất cả các thực thể User.
+     *
+     * @author baodang96
+     */
     public List<User> getAllUsers() {
         return userRepository.findAll();
     }
 
+    /**
+     * Lấy danh sách người dùng được lọc theo vai trò cụ thể (ví dụ: ADMIN, LECTURER, STUDENT).
+     * Nhận tham số role kiểu enum Role, truy vấn cơ sở dữ liệu qua userRepository.findByRole(role)
+     * và trả về danh sách các User mang vai trò tương ứng.
+     *
+     * @author baodang96
+     */
     public List<User> getUsersByRole(Role role) {
         return userRepository.findByRole(role);
     }
 
+    /**
+     * Phương thức nạp chồng tạo mới người dùng với các thông tin cơ bản (họ tên, email, mật khẩu, vai trò).
+     * Ủy quyền gọi sang phương thức createUser đầy đủ tham số với giới tính mặc định là "Nam"
+     * và các thông tin phụ (số điện thoại, ngày sinh, lớp danh nghĩa, mã sinh viên) để null.
+     *
+     * @author baodang96
+     */
     public User createUser(String name, String email, String password, Role role) {
         return createUser(name, email, password, role, "Nam", null, null, null, null);
     }
 
+    /**
+     * Phương thức nạp chồng tạo mới người dùng có kèm thông tin giới tính.
+     * Chuyển tiếp lời gọi sang phương thức createUser đầy đủ tham số với số điện thoại, ngày sinh,
+     * mã lớp danh nghĩa và mã sinh viên/giảng viên đặt là null.
+     *
+     * @author baodang96
+     */
     public User createUser(String name, String email, String password, Role role, String gender) {
         return createUser(name, email, password, role, gender, null, null, null, null);
     }
 
+    /**
+     * Phương thức nạp chồng tạo mới người dùng có thêm số điện thoại và ngày sinh.
+     * Chuyển tiếp lời gọi sang phương thức createUser đầy đủ tham số với mã lớp danh nghĩa
+     * và mã sinh viên/giảng viên để giá trị null.
+     *
+     * @author baodang96
+     */
     public User createUser(String name, String email, String password, Role role, String gender, String phone, java.time.LocalDate dob) {
         return createUser(name, email, password, role, gender, phone, dob, null, null);
     }
 
+    /**
+     * Phương thức nạp chồng tạo mới người dùng có thêm thông tin mã lớp danh nghĩa (classGroupId).
+     * Chuyển tiếp lời gọi sang phương thức createUser đầy đủ tham số với mã sinh viên/giảng viên là null.
+     *
+     * @author baodang96
+     */
     public User createUser(String name, String email, String password, Role role, String gender, String phone, java.time.LocalDate dob, String classGroupId) {
         return createUser(name, email, password, role, gender, phone, dob, classGroupId, null);
     }
 
+    /**
+     * Tạo mới một người dùng trong hệ thống với đầy đủ các trường thông tin chi tiết.
+     * Kiểm tra trùng lặp email và mã sinh viên/giảng viên (nếu có); chuẩn hóa mật khẩu mặc định là "1111" nếu bỏ trống
+     * và mã hóa bằng passwordEncoder; khởi tạo đối tượng User ở trạng thái kích hoạt (status = true), gán lớp danh nghĩa
+     * nếu tìm thấy theo classGroupId, cuối cùng lưu vào cơ sở dữ liệu và trả về User vừa tạo.
+     *
+     * @author baodang96
+     */
     public User createUser(String name, String email, String password, Role role, String gender, String phone, java.time.LocalDate dob, String classGroupId, String studentCode) {
         if (userRepository.existsByEmail(email)) {
             throw new IllegalArgumentException("Email already registered: " + email);
@@ -106,7 +201,9 @@ public class UserService {
                 throw new IllegalArgumentException("Mã sinh viên / giảng viên đã tồn tại: " + studentCode.trim());
             }
         }
+        // Biến lưu chuỗi mật khẩu gốc sẽ đem đi mã hóa (dùng mật khẩu truyền vào hoặc mặc định "1111" nếu rỗng)
         String pwdToEncode = (password != null && !password.isBlank()) ? password : "1111";
+        // Đối tượng thực thể User mới được khởi tạo với mật khẩu đã mã hóa và thông tin cá nhân
         User user = new User(name, email, passwordEncoder.encode(pwdToEncode), role, gender, phone, dob);
         user.setStatus(true);
         if (studentCode != null && !studentCode.isBlank()) {
@@ -114,8 +211,10 @@ public class UserService {
         }
 
         if (classGroupId != null && !classGroupId.isBlank()) {
+            // Biến lưu ID số của lớp danh nghĩa sau khi chuyển đổi từ chuỗi classGroupId
             Long cid = parseLong(classGroupId);
             if (cid != null) {
+                // Đối tượng lớp danh nghĩa truy vấn từ cơ sở dữ liệu để gán cho người dùng mới
                 ClassGroup nominalClass = classGroupRepository.findById(cid).orElse(null);
                 user.setClassGroup(nominalClass);
             }
@@ -124,19 +223,46 @@ public class UserService {
         return userRepository.save(user);
     }
 
+    /**
+     * Phương thức nạp chồng cập nhật thông tin cơ bản của người dùng (tên, email, vai trò, giới tính, trạng thái).
+     * Ủy quyền gọi sang phương thức updateUser đầy đủ tham số với số điện thoại, ngày sinh, lớp danh nghĩa và mã số để null.
+     *
+     * @author baodang96
+     */
     public User updateUser(String id, String name, String email, Role role, String gender, Boolean status) {
         return updateUser(id, name, email, role, gender, null, null, status, null, null);
     }
 
+    /**
+     * Phương thức nạp chồng cập nhật thông tin người dùng bao gồm cả số điện thoại và ngày sinh.
+     * Ủy quyền gọi sang phương thức updateUser đầy đủ tham số với lớp danh nghĩa và mã sinh viên/giảng viên để null.
+     *
+     * @author baodang96
+     */
     public User updateUser(String id, String name, String email, Role role, String gender, String phone, java.time.LocalDate dob, Boolean status) {
         return updateUser(id, name, email, role, gender, phone, dob, status, null, null);
     }
 
+    /**
+     * Phương thức nạp chồng cập nhật thông tin người dùng bao gồm cả mã lớp danh nghĩa (classGroupId).
+     * Ủy quyền gọi sang phương thức updateUser đầy đủ tham số với mã sinh viên/giảng viên để null.
+     *
+     * @author baodang96
+     */
     public User updateUser(String id, String name, String email, Role role, String gender, String phone, java.time.LocalDate dob, Boolean status, String classGroupId) {
         return updateUser(id, name, email, role, gender, phone, dob, status, classGroupId, null);
     }
 
+    /**
+     * Cập nhật đầy đủ các thông tin của người dùng hiện có dựa trên định danh id.
+     * Tìm kiếm User qua getUserById(id), kiểm tra trùng lặp nếu đổi sang email mới, lần lượt cập nhật các trường không null/rỗng
+     * (họ tên, email, mã số, vai trò, giới tính, điện thoại, ngày sinh, trạng thái hoạt động, lớp danh nghĩa),
+     * sau đó lưu thay đổi xuống cơ sở dữ liệu và trả về đối tượng User đã cập nhật.
+     *
+     * @author baodang96
+     */
     public User updateUser(String id, String name, String email, Role role, String gender, String phone, java.time.LocalDate dob, Boolean status, String classGroupId, String studentCode) {
+        // Đối tượng người dùng cần cập nhật được truy xuất từ cơ sở dữ liệu theo định danh id
         User user = getUserById(id);
         if (name != null && !name.isBlank()) user.setName(name);
         if (email != null && !email.isBlank()) {
@@ -158,8 +284,10 @@ public class UserService {
             if (classGroupId.isBlank()) {
                 user.setClassGroup(null);
             } else {
+                // Biến lưu ID kiểu Long của lớp danh nghĩa được chuyển đổi từ chuỗi classGroupId
                 Long cid = parseLong(classGroupId);
                 if (cid != null) {
+                    // Thực thể lớp danh nghĩa tìm được trong cơ sở dữ liệu để cập nhật cho người dùng
                     ClassGroup nominalClass = classGroupRepository.findById(cid).orElse(null);
                     user.setClassGroup(nominalClass);
                 }
@@ -169,24 +297,44 @@ public class UserService {
         return userRepository.save(user);
     }
 
+    /**
+     * Xóa mềm (vô hiệu hóa) tài khoản người dùng thay vì xóa vật lý khỏi cơ sở dữ liệu.
+     * Tìm người dùng theo id, chuyển trạng thái hoạt động status thành false rồi lưu lại qua userRepository
+     * và trả về thực thể User sau khi cập nhật trạng thái.
+     *
+     * @author baodang96
+     */
     public User softDeleteUser(String id) {
+        // Đối tượng người dùng cần vô hiệu hóa được truy vấn theo định danh id
         User user = getUserById(id);
         user.setStatus(false);
         return userRepository.save(user);
     }
 
+    /**
+     * Phân tích chuỗi ngày sinh từ dữ liệu nhập (hỗ trợ định dạng chuẩn ISO yyyy-MM-dd hoặc dd/MM/yyyy) sang đối tượng LocalDate.
+     * Loại bỏ khoảng trắng thừa, kiểm tra dấu phân cách "-" hoặc "/" để tách ngày, tháng, năm tương ứng;
+     * nếu chuỗi rỗng hoặc sai định dạng thì bỏ qua ngoại lệ và trả về null.
+     *
+     * @author baodang96
+     */
     private LocalDate parseDob(String dobStr) {
         if (dobStr == null || dobStr.isBlank()) return null;
+        // Chuỗi ngày sinh đã được cắt bỏ khoảng trắng ở hai đầu
         String trimmed = dobStr.trim();
         try {
             if (trimmed.contains("-")) {
                 return LocalDate.parse(trimmed);
             }
             if (trimmed.contains("/")) {
+                // Mảng các thành phần ngày, tháng, năm được tách ra theo ký tự gạch chéo "/"
                 String[] parts = trimmed.split("/");
                 if (parts.length == 3) {
+                    // Giá trị số nguyên biểu diễn ngày trong tháng
                     int day = Integer.parseInt(parts[0]);
+                    // Giá trị số nguyên biểu diễn tháng trong năm
                     int month = Integer.parseInt(parts[1]);
+                    // Giá trị số nguyên biểu diễn năm sinh
                     int year = Integer.parseInt(parts[2]);
                     return LocalDate.of(year, month, day);
                 }
@@ -195,18 +343,31 @@ public class UserService {
         return null;
     }
 
+    /**
+     * Kiểm tra trước danh sách sinh viên từ dữ liệu import xem những sinh viên nào đã tồn tại hay chưa tồn tại trong hệ thống.
+     * Duyệt qua từng phần tử StudentImportDto, kiểm tra sự tồn tại lần lượt theo email, mã sinh viên (studentCode) hoặc ID số;
+     * phân loại vào hai danh sách existing và nonExistent, sau đó đóng gói kèm tổng số bản ghi vào Map kết quả trả về.
+     *
+     * @author baodang96
+     */
     @Transactional(readOnly = true)
     public Map<String, Object> checkStudentsExistence(List<StudentImportDto> dtos) {
+        // Danh sách chứa các DTO sinh viên đã tồn tại trong cơ sở dữ liệu
         List<StudentImportDto> existing = new ArrayList<>();
+        // Danh sách chứa các DTO sinh viên chưa có tài khoản trong cơ sở dữ liệu
         List<StudentImportDto> nonExistent = new ArrayList<>();
 
+        // Duyệt qua từng đối tượng dữ liệu sinh viên dto trong danh sách đầu vào
         for (StudentImportDto dto : dtos) {
+            // Cờ đánh dấu sinh viên hiện tại đã tồn tại trong hệ thống hay chưa
             boolean exists = false;
             if (dto.getEmail() != null && !dto.getEmail().isBlank()) {
                 exists = userRepository.existsByEmail(dto.getEmail().trim());
             }
             if (!exists && dto.getStudentId() != null && !dto.getStudentId().isBlank()) {
+                // Chuỗi mã số sinh viên đã được cắt bỏ khoảng trắng thừa
                 String sid = dto.getStudentId().trim();
+                // Giá trị ID kiểu Long chuyển đổi từ chuỗi mã sinh viên (nếu chuỗi là số)
                 Long lid = parseLong(sid);
                 exists = userRepository.existsByStudentCode(sid) || (lid != null && userRepository.existsById(lid));
             }
@@ -218,6 +379,7 @@ public class UserService {
             }
         }
 
+        // Bản đồ kết quả tổng hợp số lượng tổng cộng, danh sách đã tồn tại và danh sách chưa tồn tại
         Map<String, Object> result = new HashMap<>();
         result.put("total", dtos.size());
         result.put("existing", existing);
@@ -225,18 +387,33 @@ public class UserService {
         return result;
     }
 
+    /**
+     * Nhập hàng loạt danh sách sinh viên vào hệ thống (tạo mới tài khoản nếu chưa có hoặc cập nhật thông tin nếu đã tồn tại).
+     * Duyệt qua danh sách StudentImportDto, bỏ qua dòng thiếu email; tìm sinh viên theo email hoặc mã số; nếu chưa có thì tạo User mới
+     * với vai trò STUDENT và mật khẩu mặc định "1111", nếu đã có thì cập nhật thông tin cá nhân; đồng thời tự động tìm hoặc tạo mới
+     * lớp danh nghĩa (ClassGroup) để gán cho sinh viên, cuối cùng trả về Map thống kê kết quả import.
+     *
+     * @author baodang96
+     */
     @Transactional
     public Map<String, Object> importStudents(List<StudentImportDto> dtos) {
+        // Biến đếm số lượng tài khoản sinh viên mới được khởi tạo và lưu vào hệ thống
         int importedCount = 0;
+        // Biến đếm số lượng lượt ghi danh vào lớp học phần (giữ bằng 0 khi chỉ import vào hệ thống chung)
         int enrolledCount = 0;
 
+        // Duyệt qua từng bản ghi dữ liệu sinh viên dto trong danh sách import
         for (StudentImportDto dto : dtos) {
             if (dto.getEmail() == null || dto.getEmail().isBlank()) continue;
 
+            // Ngày sinh kiểu LocalDate sau khi phân tích từ chuỗi ngày sinh trong DTO
             LocalDate parsedDob = parseDob(dto.getDob());
+            // Đối tượng sinh viên tìm kiếm trong cơ sở dữ liệu theo địa chỉ email
             User student = userRepository.findByEmail(dto.getEmail().trim()).orElse(null);
             if (student == null && dto.getStudentId() != null && !dto.getStudentId().isBlank()) {
+                // Chuỗi mã sinh viên đã loại bỏ khoảng trắng thừa để phục vụ tra cứu dự phòng
                 String sid = dto.getStudentId().trim();
+                // Giá trị ID số Long phân tích từ mã sinh viên (nếu có thể ép kiểu số)
                 Long lid = parseLong(sid);
                 student = userRepository.findByStudentCode(sid)
                         .orElseGet(() -> lid != null ? userRepository.findById(lid).orElse(null) : null);
@@ -278,8 +455,11 @@ public class UserService {
 
             // Gán lớp danh nghĩa cho sinh viên nếu có trong file
             if (dto.getClassGroupName() != null && !dto.getClassGroupName().isBlank()) {
+                // Tên lớp danh nghĩa đã được cắt bỏ khoảng trắng thừa ở hai đầu
                 String groupName = dto.getClassGroupName().trim();
+                // Đối tượng lớp danh nghĩa tìm theo tên hoặc tự động tạo mới nếu chưa tồn tại trong cơ sở dữ liệu
                 ClassGroup nominalClass = classGroupRepository.findByName(groupName).orElseGet(() -> {
+                    // Thực thể lớp danh nghĩa mới được khởi tạo khi tên lớp chưa có trong hệ thống
                     ClassGroup cg = new ClassGroup(groupName);
                     return classGroupRepository.save(cg);
                 });
@@ -288,6 +468,7 @@ public class UserService {
             }
         }
 
+        // Bản đồ chứa thông tin phản hồi kết quả xử lý nhập danh sách sinh viên
         Map<String, Object> response = new HashMap<>();
         response.put("importedCount", importedCount);
         response.put("enrolledCount", enrolledCount);
@@ -296,9 +477,19 @@ public class UserService {
         return response;
     }
 
+    /**
+     * Nhập danh sách sinh viên và đồng thời ghi danh các sinh viên đó vào một lớp học phần cụ thể.
+     * Kiểm tra lớp học phần (Course) có tồn tại và còn đang hoạt động hay không; sau đó duyệt danh sách DTO để tạo mới
+     * hoặc cập nhật thông tin sinh viên và lớp danh nghĩa, tiếp theo kiểm tra nếu sinh viên chưa có trong bảng StudentEnrollment
+     * của lớp học phần thì tạo bản ghi ghi danh mới, cuối cùng trả về Map thống kê số sinh viên tạo mới và số lượt ghi danh.
+     *
+     * @author baodang96
+     */
     @Transactional
     public Map<String, Object> importStudentsToClass(String courseId, List<StudentImportDto> dtos) {
+        // ID kiểu Long của lớp học phần được chuyển đổi từ chuỗi tham số courseId
         Long cid = parseLong(courseId);
+        // Thực thể lớp học phần được truy vấn từ cơ sở dữ liệu theo khóa chính cid
         Course course = (cid != null) ? courseRepository.findById(cid)
                 .orElseThrow(() -> new ResourceNotFoundException("Course section not found: " + courseId))
                 : null;
@@ -311,16 +502,23 @@ public class UserService {
             throw new IllegalArgumentException("Học phần này đã kết thúc, không thể thêm sinh viên vào lớp!");
         }
 
+        // Biến đếm số lượng tài khoản sinh viên mới được tạo trong quá trình nhập vào lớp
         int importedCount = 0;
+        // Biến đếm số lượng sinh viên thực tế được thêm mới vào danh sách ghi danh của lớp học phần
         int enrolledCount = 0;
 
+        // Duyệt qua từng DTO thông tin sinh viên cần thêm vào lớp học phần
         for (StudentImportDto dto : dtos) {
             if (dto.getEmail() == null || dto.getEmail().isBlank()) continue;
 
+            // Giá trị ngày sinh kiểu LocalDate được chuyển đổi từ chuỗi ngày sinh của DTO
             LocalDate parsedDob = parseDob(dto.getDob());
+            // Thực thể sinh viên được tra cứu trong cơ sở dữ liệu dựa theo email
             User student = userRepository.findByEmail(dto.getEmail().trim()).orElse(null);
             if (student == null && dto.getStudentId() != null && !dto.getStudentId().isBlank()) {
+                // Chuỗi mã số sinh viên đã chuẩn hóa khoảng trắng để tìm kiếm bổ sung
                 String sid = dto.getStudentId().trim();
+                // ID dạng số Long được phân tích từ chuỗi mã sinh viên
                 Long lid = parseLong(sid);
                 student = userRepository.findByStudentCode(sid)
                         .orElseGet(() -> lid != null ? userRepository.findById(lid).orElse(null) : null);
@@ -342,7 +540,9 @@ public class UserService {
                 student.setStatus(true);
 
                 if (dto.getClassGroupName() != null && !dto.getClassGroupName().isBlank()) {
+                    // Tên lớp danh nghĩa đã cắt khoảng trắng để tìm hoặc tạo mới cho sinh viên mới
                     String groupName = dto.getClassGroupName().trim();
+                    // Thực thể lớp danh nghĩa tìm thấy hoặc vừa được tạo mới trong cơ sở dữ liệu
                     ClassGroup nominalClass = classGroupRepository.findByName(groupName).orElseGet(() ->
                             classGroupRepository.save(new ClassGroup(groupName)));
                     student.setClassGroup(nominalClass);
@@ -366,7 +566,9 @@ public class UserService {
                     student.setDob(parsedDob);
                 }
                 if (dto.getClassGroupName() != null && !dto.getClassGroupName().isBlank()) {
+                    // Tên lớp danh nghĩa đã cắt khoảng trắng để cập nhật cho sinh viên đã tồn tại
                     String groupName = dto.getClassGroupName().trim();
+                    // Thực thể lớp danh nghĩa tương ứng tìm được hoặc khởi tạo mới trong cơ sở dữ liệu
                     ClassGroup nominalClass = classGroupRepository.findByName(groupName).orElseGet(() ->
                             classGroupRepository.save(new ClassGroup(groupName)));
                     student.setClassGroup(nominalClass);
@@ -380,6 +582,7 @@ public class UserService {
             }
         }
 
+        // Bản đồ kết quả trả về chứa thông tin lớp học phần, số lượng tài khoản mới, số lượt ghi danh và thông báo
         Map<String, Object> response = new HashMap<>();
         response.put("classGroupId", course.getId());
         response.put("classGroupName", course.getName());
@@ -390,23 +593,46 @@ public class UserService {
         return response;
     }
 
+    /**
+     * Phương thức nạp chồng tạo mới lớp học phần khi không truyền mã lớp học phần tùy chỉnh.
+     * Chuyển tiếp lời gọi sang phương thức createCourseSection 6 tham số với tham số code đặt là null.
+     *
+     * @author baodang96
+     */
     @Transactional
     public Course createCourseSection(Long subjectId, String name, Long semesterId, Long lecturerId, Integer totalSessions) {
         return createCourseSection(subjectId, name, null, semesterId, lecturerId, totalSessions);
     }
 
+    /**
+     * Phương thức nạp chồng tạo mới lớp học phần có mã lớp nhưng không truyền tổng số tiết và danh sách buổi học chi tiết.
+     * Chuyển tiếp lời gọi sang phương thức createCourseSection đầy đủ tham số với totalPeriods và lessons đặt là null.
+     *
+     * @author baodang96
+     */
     @Transactional
     public Course createCourseSection(Long subjectId, String name, String code, Long semesterId, Long lecturerId, Integer totalSessions) {
         return createCourseSection(subjectId, name, code, semesterId, lecturerId, totalSessions, null, null);
     }
 
+    /**
+     * Tạo mới một lớp học phần hoàn chỉnh gắn với môn học, học kỳ, giảng viên phụ trách và lịch buổi học dự kiến.
+     * Kiểm tra sự tồn tại của môn học (Subject), truy vấn học kỳ (Semester) và kiểm tra ràng buộc không trùng tên lớp
+     * trong cùng môn học và học kỳ; xác định hoặc khởi tạo giảng viên mặc định nếu chưa có; tự động sinh mã lớp học phần
+     * theo quy tắc mã môn nối số thứ tự nếu bỏ trống; tính số buổi và tổng số tiết mặc định, lưu Course vào DB và tạo các
+     * buổi học thông qua courseLessonService nếu danh sách lessons được cung cấp.
+     *
+     * @author baodang96
+     */
     @Transactional
     public Course createCourseSection(Long subjectId, String name, String code, Long semesterId, Long lecturerId,
                                       Integer totalSessions, Integer totalPeriods,
                                       List<com.example.attendance.dto.CourseLessonDto> lessons) {
+        // Thực thể môn học được truy vấn theo subjectId, ném ngoại lệ nếu không tồn tại
         Subject subject = subjectRepository.findById(subjectId)
                 .orElseThrow(() -> new ResourceNotFoundException("Subject not found: " + subjectId));
 
+        // Thực thể học kỳ gắn với lớp học phần (có thể null nếu không truyền semesterId)
         Semester semester = null;
         if (semesterId != null) {
             semester = semesterRepository.findById(semesterId).orElse(null);
@@ -417,6 +643,7 @@ public class UserService {
             throw new IllegalArgumentException("Trong cùng học kỳ và môn học, tên lớp học phần không được trùng nhau!");
         }
 
+        // Thực thể giảng viên phụ trách lớp học phần (tìm theo lecturerId hoặc lấy giảng viên đầu tiên hiện có)
         User lecturer = lecturerId != null
                 ? userRepository.findById(lecturerId).orElse(null)
                 : userRepository.findByRole(Role.LECTURER).stream().findFirst().orElse(null);
@@ -425,15 +652,20 @@ public class UserService {
             lecturer = userRepository.save(new User("Giảng Viên Mới", "lecturer.new@attendance.com", passwordEncoder.encode("lecturer123"), Role.LECTURER));
         }
 
+        // Mã lớp học phần sau khi chuẩn hóa khoảng trắng (hoặc tự động sinh nếu người dùng không nhập)
         String courseCode = (code != null && !code.isBlank()) ? code.trim() : null;
         if (courseCode == null) {
+            // Số lượng lớp học phần hiện có của cùng môn học dùng để đánh số thứ tự tự động cho mã lớp mới
             long count = courseRepository.countBySubjectId(subject.getId());
             courseCode = String.format("%s-%02d", subject.getCode(), count + 1);
         }
 
+        // Tổng số buổi học chính thức của lớp học phần (mặc định là 15 buổi nếu không truyền hoặc không hợp lệ)
         int resolvedSessions = (totalSessions != null && totalSessions > 0) ? totalSessions : 15;
+        // Tổng số tiết học của lớp học phần (mặc định bằng số buổi nhân 3 tiết mỗi buổi nếu không truyền)
         int resolvedPeriods = (totalPeriods != null && totalPeriods > 0) ? totalPeriods : (resolvedSessions * 3);
 
+        // Thực thể lớp học phần mới được khởi tạo và lưu xuống cơ sở dữ liệu
         Course course = new Course(subject, name.trim(), courseCode, semester, lecturer, resolvedSessions);
         course.setTotalPeriods(resolvedPeriods);
         course = courseRepository.save(course);
@@ -445,17 +677,31 @@ public class UserService {
         return course;
     }
 
+    /**
+     * Lấy danh sách sinh viên đã ghi danh trong một lớp học phần kèm theo thống kê chuyên cần và trạng thái cấm thi.
+     * Chuyển đổi courseId sang kiểu Long; truy vấn danh sách ghi danh StudentEnrollment và tổng số phiên điểm danh đã mở;
+     * với mỗi sinh viên, đếm số buổi điểm danh hợp lệ qua attendanceRecordRepository rồi đóng gói toàn bộ thông tin cá nhân,
+     * lớp danh nghĩa, trạng thái cấm thi và số buổi có mặt/tổng số buổi vào danh sách các Map để trả về cho tầng giao diện.
+     *
+     * @author baodang96
+     */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getStudentsInClassGroup(String courseId) {
+        // ID kiểu Long của lớp học phần được chuyển đổi từ chuỗi courseId
         Long cid = parseLong(courseId);
         if (cid == null) return Collections.emptyList();
 
+        // Danh sách các bản ghi ghi danh sinh viên thuộc lớp học phần đang truy vấn
         List<StudentEnrollment> enrollments = studentEnrollmentRepository.findByCourseId(cid);
+        // Tổng số phiên điểm danh đã được mở của lớp học phần này
         long totalSessions = classSessionRepository.findByCourseIdOrderByStartedAtDesc(cid).size();
 
         return enrollments.stream().map(e -> {
+            // Thực thể người dùng (sinh viên) lấy ra từ bản ghi ghi danh hiện tại
             User s = e.getStudent();
+            // Số buổi điểm danh đã xác thực thành công của sinh viên trong lớp học phần
             long attendedCount = attendanceRecordRepository.countVerifiedByStudentIdAndClassGroupId(s.getId(), cid);
+            // Bản đồ chứa dữ liệu chi tiết của từng sinh viên kèm thông tin chuyên cần để trả về API
             Map<String, Object> map = new HashMap<>();
             map.put("id", s.getId());
             map.put("studentId", s.getStudentCode());
@@ -474,19 +720,36 @@ public class UserService {
         }).collect(Collectors.toList());
     }
 
+    /**
+     * Phương thức nạp chồng cập nhật thông tin sinh viên trong lớp học phần với quyền mặc định không phải quản trị viên (isAdmin = false).
+     * Chuyển tiếp lời gọi sang phương thức updateStudentInClassGroup đầy đủ tham số để áp dụng kiểm tra khóa học kỳ đối với giảng viên.
+     *
+     * @author baodang96
+     */
     @Transactional
     public Map<String, Object> updateStudentInClassGroup(String courseId, String studentId, String name, String email, String gender, Boolean examBanned, String classGroupId) {
         return updateStudentInClassGroup(courseId, studentId, name, email, gender, examBanned, classGroupId, false);
     }
 
+    /**
+     * Cập nhật thông tin cá nhân, lớp danh nghĩa và trạng thái cấm thi của một sinh viên trong phạm vi lớp học phần.
+     * Kiểm tra nếu lớp học phần đã kết thúc học kỳ và người thao tác không phải Admin thì chặn quyền chỉnh sửa (ném AccessDeniedException);
+     * tiếp theo tìm sinh viên, kiểm tra trùng email nếu thay đổi, cập nhật tên, email, giới tính, lớp danh nghĩa vào bảng User;
+     * sau đó tìm bản ghi StudentEnrollment tương ứng để cập nhật cờ cấm thi (examBanned) nếu có, rồi trả về Map thông tin sau cập nhật.
+     *
+     * @author baodang96
+     */
     @Transactional
     public Map<String, Object> updateStudentInClassGroup(String courseId, String studentId, String name, String email, String gender, Boolean examBanned, String classGroupId, boolean isAdmin) {
+        // ID kiểu Long của lớp học phần được phân tích từ chuỗi courseId
         Long cid = parseLong(courseId);
+        // Thực thể lớp học phần tìm trong cơ sở dữ liệu để kiểm tra trạng thái hoạt động của học kỳ
         Course course = cid != null ? courseRepository.findById(cid).orElse(null) : null;
         if (course != null && !course.calculateIsActive() && !isAdmin) {
             throw new org.springframework.security.access.AccessDeniedException("Học kỳ của lớp học phần này đã kết thúc, giảng viên không được phép thay đổi trạng thái cấm thi hay chỉnh sửa thông tin!");
         }
 
+        // Thực thể sinh viên cần cập nhật được tra cứu theo định danh studentId
         User student = getUserById(studentId);
 
         if (name != null && !name.isBlank()) {
@@ -505,7 +768,9 @@ public class UserService {
             if (classGroupId.isBlank()) {
                 student.setClassGroup(null);
             } else {
+                // ID kiểu Long của lớp danh nghĩa mới được chuyển đổi từ chuỗi classGroupId
                 Long nomId = parseLong(classGroupId);
+                // Thực thể lớp danh nghĩa tìm được trong cơ sở dữ liệu để gán lại cho sinh viên
                 ClassGroup nominalClass = nomId != null ? classGroupRepository.findById(nomId).orElse(null) : null;
                 student.setClassGroup(nominalClass);
             }
@@ -513,6 +778,7 @@ public class UserService {
         userRepository.save(student);
 
         if (cid != null) {
+            // Bản ghi ghi danh của sinh viên trong lớp học phần dùng để cập nhật trạng thái cấm thi
             StudentEnrollment enrollment = studentEnrollmentRepository
                     .findByCourseIdAndStudentId(cid, student.getId())
                     .orElseThrow(() -> new ResourceNotFoundException("Student is not enrolled in course: " + courseId));
@@ -523,6 +789,7 @@ public class UserService {
             }
         }
 
+        // Bản đồ chứa dữ liệu sinh viên sau khi cập nhật cùng thông báo thành công trả về cho client
         Map<String, Object> result = new HashMap<>();
         result.put("id", student.getId());
         result.put("studentId", student.getStudentCode());
@@ -537,14 +804,25 @@ public class UserService {
         return result;
     }
 
+    /**
+     * Xóa (hủy ghi danh) một sinh viên ra khỏi lớp học phần cụ thể.
+     * Kiểm tra lớp học phần có còn đang hoạt động hay không (nếu đã kết thúc thì ném IllegalArgumentException);
+     * truy vấn sinh viên theo studentId, xác nhận sinh viên có tồn tại trong danh sách ghi danh của lớp học phần
+     * (nếu không có thì ném ResourceNotFoundException), sau đó xóa bản ghi khỏi bảng StudentEnrollment.
+     *
+     * @author baodang96
+     */
     @Transactional
     public void removeStudentFromClassGroup(String courseId, String studentId) {
+        // ID kiểu Long của lớp học phần chuyển đổi từ chuỗi courseId
         Long cid = parseLong(courseId);
+        // Thực thể lớp học phần truy vấn từ cơ sở dữ liệu để kiểm tra hiệu lực thời gian học phần
         Course course = cid != null ? courseRepository.findById(cid).orElse(null) : null;
         if (course != null && !course.calculateIsActive()) {
             throw new IllegalArgumentException("Học phần này đã kết thúc, không thể xóa sinh viên!");
         }
 
+        // Thực thể sinh viên cần xóa khỏi lớp học phần được tìm theo định danh studentId
         User student = getUserById(studentId);
 
         if (cid == null || !studentEnrollmentRepository.existsByCourseIdAndStudentId(cid, student.getId())) {
@@ -553,13 +831,28 @@ public class UserService {
         studentEnrollmentRepository.deleteByCourseIdAndStudentId(cid, student.getId());
     }
 
+    /**
+     * Phương thức nạp chồng cho phép người dùng tự cập nhật hồ sơ cá nhân mà không xóa ngày sinh mặc định (clearDob = false).
+     * Chuyển tiếp lời gọi sang phương thức updateUserProfile đầy đủ tham số.
+     *
+     * @author baodang96
+     */
     @Transactional
     public User updateUserProfile(String userId, String name, String gender, String phone, java.time.LocalDate dob, String classGroupId) {
         return updateUserProfile(userId, name, gender, phone, dob, false, classGroupId);
     }
 
+    /**
+     * Cập nhật thông tin hồ sơ cá nhân của người dùng (họ tên, giới tính, số điện thoại, ngày sinh, lớp danh nghĩa).
+     * Truy vấn người dùng theo userId; chuẩn hóa khoảng trắng và cập nhật tên, giới tính, số điện thoại (cho phép đặt null nếu chuỗi rỗng),
+     * cập nhật ngày sinh mới hoặc xóa ngày sinh nếu cờ clearDob bật, cập nhật hoặc gỡ lớp danh nghĩa theo classGroupId,
+     * cuối cùng lưu vào cơ sở dữ liệu và trả về đối tượng User đã cập nhật.
+     *
+     * @author baodang96
+     */
     @Transactional
     public User updateUserProfile(String userId, String name, String gender, String phone, java.time.LocalDate dob, boolean clearDob, String classGroupId) {
+        // Thực thể người dùng cần cập nhật hồ sơ cá nhân được truy vấn theo userId
         User user = getUserById(userId);
         if (name != null && !name.isBlank()) {
             user.setName(name.trim());
@@ -579,7 +872,9 @@ public class UserService {
             if (classGroupId.isBlank()) {
                 user.setClassGroup(null);
             } else {
+                // ID kiểu Long của lớp danh nghĩa chuyển đổi từ chuỗi classGroupId
                 Long cid = parseLong(classGroupId);
+                // Thực thể lớp danh nghĩa truy vấn từ cơ sở dữ liệu để gán cho hồ sơ người dùng
                 ClassGroup nominalClass = cid != null ? classGroupRepository.findById(cid).orElse(null) : null;
                 user.setClassGroup(nominalClass);
             }
