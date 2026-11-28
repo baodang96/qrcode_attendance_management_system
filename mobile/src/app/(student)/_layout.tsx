@@ -101,6 +101,13 @@ export default function StudentLayout() {
 
       {/* Hidden sub-screens in tab navigation */}
       <Tabs.Screen
+        name="ai-assistant"
+        options={{
+          href: null,
+          tabBarStyle: { display: 'none' },
+        }}
+      />
+      <Tabs.Screen
         name="notifications"
         options={{
           href: null,
