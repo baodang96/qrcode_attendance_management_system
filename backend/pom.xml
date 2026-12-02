@@ -119,12 +119,6 @@
       <artifactId>firebase-admin</artifactId>
       <version>9.4.3</version>
     </dependency>
-    <!-- Official OpenAI Java SDK (Responses API) -->
-    <dependency>
-      <groupId>com.openai</groupId>
-      <artifactId>openai-java</artifactId>
-      <version>4.111.0</version>
-    </dependency>
   </dependencies>
   <build>
     <plugins>

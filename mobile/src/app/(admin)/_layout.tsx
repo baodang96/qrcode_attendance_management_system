@@ -75,6 +75,13 @@ export default function AdminLayout() {
           ),
         }}
       />
+      <Tabs.Screen
+        name="ai-assistant"
+        options={{
+          href: null,
+          tabBarStyle: { display: 'none' },
+        }}
+      />
     </Tabs>
   );
 }

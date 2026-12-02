@@ -107,6 +107,13 @@ export default function LecturerDashboardScreen() {
           </View>
           <View className="flex-row items-center">
             <TouchableOpacity
+              onPress={() => router.push('/(lecturer)/ai-assistant' as any)}
+              className="w-11 h-11 rounded-full bg-blue-50 items-center justify-center shadow-sm border border-blue-100 mr-2"
+              accessibilityLabel="Mở Trợ lý AI"
+            >
+              <Ionicons name="sparkles" size={21} color="#0055c9" />
+            </TouchableOpacity>
+            <TouchableOpacity
               onPress={() => router.push('/(lecturer)/notifications' as any)}
               className="w-11 h-11 rounded-full bg-white items-center justify-center shadow-sm border border-gray-100 mr-2 relative"
             >
