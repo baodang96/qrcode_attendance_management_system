@@ -28,6 +28,10 @@ export interface ClassGroupDto {
   lecturerName: string;
   // Tên học kỳ diễn ra lớp học phần (tùy chọn)
   semester?: string;
+  // Mã ID học kỳ diễn ra lớp học phần (tùy chọn)
+  semesterId?: number;
+  // Tên học kỳ chuẩn hóa từ backend (tùy chọn)
+  semesterName?: string;
   // Cờ đánh dấu sinh viên hiện tại có bị cấm thi ở lớp học phần này hay không (tùy chọn)
   examBanned?: boolean;
   // Tổng số buổi học dự kiến của lớp học phần (tùy chọn)

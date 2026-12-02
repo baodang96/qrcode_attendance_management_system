@@ -2,7 +2,7 @@
  * Bộ tiện ích đọc, tạo file mẫu và kiểm tra hợp lệ cho danh sách lớp học phần nhập hàng loạt.
  */
 import * as XLSX from 'xlsx';
-import { SemesterDto, SubjectDto } from '../services/classService';
+import { ClassGroupDto, SemesterDto, SubjectDto } from '../services/classService';
 import { ParsedStudent } from './fileUtils';
 import {
   ParsedLessonRow,
@@ -27,6 +27,9 @@ export interface DraftClassRow {
   scheduleFileName?: string;
   students: ParsedStudent[];
   studentsFileName?: string;
+  nonExistentStudentCount?: number;
+  checkingStudentExistence?: boolean;
+  studentExistenceError?: string;
   serverError?: string;
 }
 
@@ -42,6 +45,7 @@ export interface ClassListValidationResult {
   isAllValid: boolean;
   globalErrors: string[];
   rowErrors: Record<number, string[]>;
+  duplicateNameErrors: Record<number, string>;
   scheduleValidations: Record<number, ScheduleValidationResult>;
   studentValidations: Record<number, StudentListValidationResult>;
   validScheduleCount: number;
@@ -252,10 +256,12 @@ export function validateClassRows(
     subjects: SubjectDto[];
     lecturers: Array<{ id: string; name: string; email: string }>;
     semester?: SemesterDto;
+    existingClasses?: ClassGroupDto[];
   }
 ): ClassListValidationResult {
-  const { subjects, lecturers, semester } = options;
+  const { subjects, lecturers, semester, existingClasses = [] } = options;
   const rowErrors: Record<number, string[]> = {};
+  const duplicateNameErrors: Record<number, string> = {};
   const scheduleValidations: Record<number, ScheduleValidationResult> = {};
   const studentValidations: Record<number, StudentListValidationResult> = {};
 
@@ -267,16 +273,33 @@ export function validateClassRows(
   const todayStr = getLocalTodayISO();
   const isSemesterEnded = Boolean(semester?.endDate && semester.endDate < todayStr);
 
-  const subjectIds = new Set(subjects.map((s) => String(s.id)));
+  const subjectById = new Map(subjects.map((s) => [String(s.id), s]));
   const lecturerIds = new Set(lecturers.map((l) => String(l.id)));
   const batchKeyIndex = new Map<string, number>();
+
+  const existingSemesterCourseKeys = new Set<string>();
+  if (semester && existingClasses.length > 0) {
+    const semNameNorm = semester.name.trim().toLowerCase();
+    existingClasses.forEach((cg) => {
+      const sameSemester =
+        cg.semesterId != null
+          ? String(cg.semesterId) === String(semester.id)
+          : (cg.semesterName || cg.semester || '').trim().toLowerCase() === semNameNorm;
+      if (sameSemester && cg.subjectCode && cg.name) {
+        existingSemesterCourseKeys.add(
+          `${cg.subjectCode.trim().toLowerCase()}|${cg.name.trim().toLowerCase()}`
+        );
+      }
+    });
+  }
 
   let validScheduleCount = 0;
 
   rows.forEach((row, idx) => {
     const errs: string[] = [];
+    const selectedSubj = row.subjectId ? subjectById.get(String(row.subjectId)) : undefined;
 
-    if (!row.subjectId || !subjectIds.has(String(row.subjectId))) {
+    if (!selectedSubj) {
       errs.push(
         row.subjectCode
           ? `Mã môn "${row.subjectCode}" chưa có trong hệ thống — vui lòng chọn lại.`
@@ -304,13 +327,23 @@ export function validateClassRows(
       errs.push('Tổng số tiết học phải ≥ 1.');
     }
 
-    if (row.subjectId && subjectIds.has(String(row.subjectId)) && trimmedName) {
-      const key = `${row.subjectId}|${trimmedName.toLowerCase()}`;
-      if (batchKeyIndex.has(key)) {
-        const firstIdx = batchKeyIndex.get(key)!;
-        errs.push(`Trùng tên lớp với dòng ${firstIdx + 1} trong cùng môn học.`);
+    if (selectedSubj && trimmedName) {
+      const batchKey = `${row.subjectId}|${trimmedName.toLowerCase()}`;
+      if (batchKeyIndex.has(batchKey)) {
+        const firstIdx = batchKeyIndex.get(batchKey)!;
+        const msg = `Trùng tên lớp với dòng ${firstIdx + 1} trong cùng môn học.`;
+        errs.push(msg);
+        duplicateNameErrors[idx] = msg;
       } else {
-        batchKeyIndex.set(key, idx);
+        batchKeyIndex.set(batchKey, idx);
+        if (selectedSubj.code) {
+          const dbKey = `${selectedSubj.code.trim().toLowerCase()}|${trimmedName.toLowerCase()}`;
+          if (existingSemesterCourseKeys.has(dbKey)) {
+            const msg = `Đã tồn tại lớp "${trimmedName}" môn ${selectedSubj.code} trong học kỳ ${semester?.name || ''}.`;
+            errs.push(msg);
+            duplicateNameErrors[idx] = msg;
+          }
+        }
       }
     }
 
@@ -337,6 +370,16 @@ export function validateClassRows(
       errs.push(...stuVal.errors);
     }
 
+    if (row.students.length > 0) {
+      if (row.checkingStudentExistence) {
+        errs.push('Đang kiểm tra tài khoản sinh viên trong hệ thống...');
+      } else if (row.studentExistenceError) {
+        errs.push(row.studentExistenceError);
+      } else if ((row.nonExistentStudentCount ?? 0) > 0) {
+        errs.push(`Có ${row.nonExistentStudentCount} sinh viên chưa tồn tại trong hệ thống.`);
+      }
+    }
+
     if (row.serverError) {
       errs.push(`Lỗi từ máy chủ: ${row.serverError}`);
     }
@@ -352,6 +395,7 @@ export function validateClassRows(
     isAllValid: rows.length > 0 && globalErrors.length === 0 && errorRowCount === 0,
     globalErrors,
     rowErrors,
+    duplicateNameErrors,
     scheduleValidations,
     studentValidations,
     validScheduleCount,

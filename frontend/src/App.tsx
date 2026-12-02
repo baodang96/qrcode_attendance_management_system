@@ -24,6 +24,7 @@ import ScoreManagementPage from './pages/ScoreManagementPage';
 import StudentScorePage from './pages/StudentScorePage';
 import NotificationsPage from './pages/NotificationsPage';
 import ChatPage from './pages/ChatPage';
+import AiAssistantWidget from './components/AiAssistantWidget';
 
 /**
  * Component định nghĩa danh sách các tuyến đường (Routes) của ứng dụng.

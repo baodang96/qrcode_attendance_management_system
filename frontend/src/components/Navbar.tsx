@@ -694,35 +694,6 @@ export default function Navbar() {
                     </button>
                   </div>
 
-                  <button
-                    onClick={() => {
-                      // Đóng menu tài khoản và hiển thị thông báo tài liệu hướng dẫn sử dụng hệ thống (Tác giả: baodang96)
-                      setMenuOpen(false);
-                      alert('Tài liệu Hướng dẫn sử dụng Hệ thống QR Điểm Danh IUH');
-                    }}
-                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-[#022448] hover:bg-[#f0f4fc] hover:text-[#0055c9] flex items-center gap-3 transition-colors"
-                  >
-                    <svg className="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-                    </svg>
-                    <span>Hướng dẫn sử dụng</span>
-                  </button>
-
-                  <button
-                    onClick={() => {
-                      // Đóng menu tài khoản và điều hướng tới trang danh sách thông báo (Tác giả: baodang96)
-                      setMenuOpen(false);
-                      navigate('/notifications');
-                    }}
-                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-[#022448] hover:bg-[#f0f4fc] hover:text-[#0055c9] flex items-center gap-3 transition-colors"
-                  >
-                    <svg className="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-                    </svg>
-                    <span>Thông báo</span>
-                  </button>
-                </div>
-
                 {/* Section 2: Account Settings & Profile Link (Matching Image 1) */}
                 <div className="pt-2 border-t border-iuh-100 space-y-0.5">
                   <button
@@ -769,6 +740,7 @@ export default function Navbar() {
                     </svg>
                     <span>Đăng xuất</span>
                   </button>
+                </div>
                 </div>
               )}
             </div>
