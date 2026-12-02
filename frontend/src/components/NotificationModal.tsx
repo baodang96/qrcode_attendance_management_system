@@ -1,16 +1,33 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 
+// Định nghĩa kiểu dữ liệu đầu vào (props) cho hộp thoại thông báo dùng chung toàn hệ thống
 export interface NotificationModalProps {
+  // Cờ kiểm soát trạng thái hiển thị hoặc ẩn hộp thoại thông báo
   isOpen: boolean;
+  // Hàm callback được gọi khi người dùng đóng hộp thoại hoặc nhấn nút xác nhận
   onClose: () => void;
+  // Phân loại mức độ thông báo để áp dụng bảng màu và biểu tượng tương ứng (mặc định là 'info')
   type?: 'success' | 'warning' | 'error' | 'info';
+  // Tiêu đề chính của hộp thoại thông báo
   title: string;
+  // Nội dung thông điệp chính cần truyền đạt tới người dùng
   message: string;
+  // Nhãn hiển thị trên nút xác nhận đóng thông báo (mặc định là 'Đã Hiểu')
   confirmText?: string;
+  // Nội dung chú thích phụ hiển thị bên dưới thông điệp chính (tùy chọn)
   subMessage?: string;
 }
 
+/**
+ * Component hiển thị hộp thoại thông báo (Modal) đồng bộ giao diện theo từng loại trạng thái.
+ * Cách hoạt động:
+ * - Kiểm tra cờ `isOpen`; nếu đang đóng (`false`) thì trả về `null` không kết xuất giao diện.
+ * - Dựa vào tham số `type` (`success`, `warning`, `error`, `info`), gọi hàm `getTheme()` để lấy bộ màu sắc, viền, nhãn huy hiệu và biểu tượng SVG phù hợp.
+ * - Hiển thị tiêu đề, thông điệp chính, thông điệp phụ (nếu có) cùng nút đóng thông qua `createPortal` gắn vào `document.body`.
+ *
+ * @author baodang96
+ */
 export const NotificationModal: React.FC<NotificationModalProps> = ({
   isOpen,
   onClose,
@@ -22,6 +39,14 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
 }) => {
   if (!isOpen) return null;
 
+  /**
+   * Hàm xác định cấu hình giao diện (biểu tượng SVG, màu nền, viền và nhãn phân loại) theo loại thông báo `type`.
+   * Cách hoạt động:
+   * - Kiểm tra giá trị `type` bằng cấu trúc `switch-case` (`success`, `warning`, `error`, và mặc định `info`).
+   * - Trả về đối tượng chứa các thuộc tính CSS Tailwind và phần tử icon tương ứng cho từng mức độ thông báo.
+   *
+   * @author baodang96
+   */
   const getTheme = () => {
     switch (type) {
       case 'success':
@@ -80,6 +105,7 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
     }
   };
 
+  // Biến lưu cấu hình giao diện (icon, màu sắc, nhãn) đã chọn để áp dụng cho hộp thoại hiện tại
   const theme = getTheme();
 
   return createPortal(

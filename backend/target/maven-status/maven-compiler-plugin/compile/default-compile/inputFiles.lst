@@ -22,6 +22,7 @@ D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\ex
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\dto\ConversationDTO.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\entity\ClassGroup.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\service\QrCodeService.java
+D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\exception\BulkClassValidationException.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\repository\AttendanceScoreRepository.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\repository\ClassSessionRepository.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\dto\LoginRequest.java
@@ -33,6 +34,7 @@ D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\ex
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\dto\UpdateAttendanceRequest.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\entity\Semester.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\entity\SessionStatus.java
+D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\dto\BulkClassItemDto.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\security\JwtTokenProvider.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\controller\CourseLessonController.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\exception\ResourceNotFoundException.java
@@ -64,6 +66,7 @@ D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\ex
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\repository\SemesterRepository.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\service\DeviceTokenService.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\repository\ConversationRepository.java
+D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\dto\BulkCreateClassRequest.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\service\AttendanceService.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\dto\AttendanceRequest.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\main\java\com\example\attendance\repository\DepartmentRepository.java

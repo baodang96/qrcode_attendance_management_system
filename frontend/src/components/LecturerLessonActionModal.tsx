@@ -4,29 +4,66 @@ import { useNavigate } from 'react-router-dom';
 import { CourseLessonDto } from '../services/classService';
 import { sessionService } from '../services/sessionService';
 
+// Định nghĩa kiểu dữ liệu đầu vào (props) cho hộp thoại thao tác buổi giảng dạy của giảng viên
 interface LecturerLessonActionModalProps {
+  // Thông tin chi tiết buổi học đang được giảng viên chọn (hoặc null nếu chưa chọn buổi nào)
   lesson: CourseLessonDto | null;
+  // Hàm callback đóng hộp thoại modal
   onClose: () => void;
+  // Hàm callback tùy chọn để chuyển sang xem thống kê của lớp học phần tương ứng
   onSelectCourse?: (courseId: string) => void;
+  // Hàm callback tùy chọn được gọi sau khi khởi tạo phiên điểm danh mới thành công
   onSessionCreated?: () => void;
 }
 
+/**
+ * Component hiển thị hộp thoại chi tiết buổi giảng dạy và xử lý thao tác điểm danh QR cho giảng viên.
+ * Cách hoạt động:
+ * - Nhận thông tin buổi học (`lesson`) và các callback điều khiển đóng modal, chọn lớp, cập nhật phiên.
+ * - Tự động lấy tọa độ GPS thiết bị khi mở buổi học đủ điều kiện tạo QR và đang bật tính năng Geofencing.
+ * - Hiển thị 1 trong 3 giao diện tương ứng với trạng thái buổi học:
+ *   (1) Cho phép cấu hình thời lượng, bán kính GPS và tạo phiên chiếu QR ngay nếu đang trong khung giờ hợp lệ.
+ *   (2) Cho phép mở màn hình chiếu QR, gia hạn cho sinh viên đi trễ hoặc xem danh sách điểm danh nếu đã có phiên.
+ *   (3) Thông báo ngoài khung giờ quy định và cho phép chuyển sang xem thống kê lớp học phần.
+ * - Kết xuất giao diện thông qua React Portal gắn trực tiếp vào `document.body`.
+ *
+ * @author baodang96
+ */
 export default function LecturerLessonActionModal({
   lesson,
   onClose,
   onSelectCourse,
   onSessionCreated,
 }: LecturerLessonActionModalProps) {
+  // Biến điều hướng trang dùng để chuyển sang màn hình chiếu QR hoặc danh sách điểm danh
   const navigate = useNavigate();
+  // State lưu thời gian hiệu lực của phiên điểm danh mã QR tính bằng phút (mặc định 10 phút)
   const [duration, setDuration] = useState(10);
+  // State bật/tắt chế độ giới hạn vị trí địa lý GPS (Geofencing) chống gian lận điểm danh
   const [enableGeofencing, setEnableGeofencing] = useState(true);
+  // State lưu bán kính tối đa (tính bằng mét) cho phép sinh viên quét mã hợp lệ quanh phòng học
   const [maxRadius, setMaxRadius] = useState(100);
+  // State lưu tọa độ vĩ độ (lat) và kinh độ (lng) hiện tại của phòng học nơi giảng viên mở phiên
   const [gpsCoords, setGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
+  // State đánh dấu trạng thái đang truy vấn vị trí GPS từ trình duyệt của thiết bị
   const [gettingLocation, setGettingLocation] = useState(false);
+  // State lưu thông báo trạng thái kết quả định vị GPS (thành công hoặc dùng tọa độ mặc định IUH)
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
+  // State đánh dấu tiến trình đang gửi yêu cầu API tạo phiên điểm danh mới lên máy chủ
   const [creating, setCreating] = useState(false);
+  // State lưu thông báo lỗi hiển thị trên giao diện nếu quá trình tạo phiên điểm danh thất bại
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  /**
+   * Hàm lấy tọa độ GPS hiện tại của thiết bị giảng viên thông qua Geolocation API của trình duyệt.
+   * Cách hoạt động:
+   * - Kiểm tra trình duyệt có hỗ trợ `navigator.geolocation` hay không; nếu không thì gán tọa độ mặc định của IUH.
+   * - Nếu có hỗ trợ, bật trạng thái `gettingLocation` và gọi `getCurrentPosition` với độ chính xác cao (timeout 7 giây).
+   * - Khi lấy thành công: làm tròn vĩ độ/kinh độ 6 chữ số thập phân, lưu vào `gpsCoords` và cập nhật thông báo thành công.
+   * - Khi thất bại hoặc hết thời gian chờ: tự động chuyển sang dùng tọa độ mặc định của IUH và tắt trạng thái đang tải.
+   *
+   * @author baodang96
+   */
   const fetchLocation = () => {
     if (!navigator.geolocation) {
       setLocationNotice('Trình duyệt không hỗ trợ GPS. Dùng tọa độ mặc định IUH.');
@@ -53,6 +90,7 @@ export default function LecturerLessonActionModal({
     );
   };
 
+  // Tự động đặt lại thông báo lỗi, thời lượng mặc định và kích hoạt lấy tọa độ GPS khi chuyển sang buổi học mới
   useEffect(() => {
     setErrorMsg(null);
     setDuration(10);
@@ -63,14 +101,26 @@ export default function LecturerLessonActionModal({
 
   if (!lesson) return null;
 
+  // Biến kiểm tra xem phiên điểm danh của buổi học có đang mở trực tiếp (ACTIVE hoặc REOPENED) hay không
   const isRunningSession =
     lesson.sessionStatus === 'ACTIVE' || lesson.sessionStatus === 'REOPENED';
 
+  /**
+   * Hàm xử lý sự kiện xác nhận khởi tạo phiên điểm danh QR mới cho buổi học hiện tại.
+   * Cách hoạt động:
+   * - Kiểm tra sự tồn tại của `lesson.courseId`; nếu thiếu thì dừng thực thi.
+   * - Bật cờ `creating`, xóa lỗi cũ và gọi API `sessionService.createSession` kèm thời lượng và cấu hình tọa độ/bán kính GPS (nếu bật Geofencing).
+   * - Khi tạo thành công: kích hoạt callback `onSessionCreated`, đóng modal và điều hướng sang trang `/sessions` kèm ID phiên vừa tạo để tự động mở màn hình chiếu QR.
+   * - Khi xảy ra lỗi: trích xuất thông điệp lỗi từ phản hồi API để lưu vào `errorMsg`, sau đó tắt cờ `creating`.
+   *
+   * @author baodang96
+   */
   const handleConfirmCreateSession = async () => {
     if (!lesson.courseId) return;
     setCreating(true);
     setErrorMsg(null);
     try {
+      // Đối tượng thông tin phiên điểm danh vừa được tạo thành công trả về từ máy chủ
       const created = await sessionService.createSession(
         String(lesson.courseId),
         duration,
@@ -88,7 +138,15 @@ export default function LecturerLessonActionModal({
     }
   };
 
+  /**
+   * Hàm chuyển đổi chuỗi ngày định dạng chuẩn ISO (`YYYY-MM-DD`) sang định dạng ngày Việt Nam (`DD/MM/YYYY`).
+   * Cách hoạt động:
+   * - Nhận chuỗi ngày `iso`, tách theo dấu gạch ngang `-` thành năm, tháng, ngày rồi ghép lại theo thứ tự `ngày/tháng/năm`.
+   *
+   * @author baodang96
+   */
   const formatVNDate = (iso: string) => {
+    // Tách chuỗi ngày ISO thành 3 thành phần: năm (y), tháng (m) và ngày (d)
     const [y, m, d] = iso.split('-');
     return `${d}/${m}/${y}`;
   };
@@ -271,10 +329,10 @@ export default function LecturerLessonActionModal({
             >
               <div className="font-extrabold text-sm">
                 {isRunningSession
-                  ? '🟢 Phiên điểm danh đang mở (LIVE)'
+                  ? ' Phiên điểm danh đang mở (LIVE)'
                   : lesson.canReopen
-                  ? '🟡 Phiên đã hết hạn — Có thể gia hạn 1 lần cho SV đi trễ'
-                  : '✓ Buổi học này đã có phiên điểm danh'}
+                  ? ' Phiên đã hết hạn — Có thể gia hạn 1 lần cho SV đi trễ'
+                  : ' Buổi học này đã có phiên điểm danh'}
               </div>
               <p className="font-medium">
                 Số sinh viên đã điểm danh:{' '}
@@ -297,6 +355,7 @@ export default function LecturerLessonActionModal({
                 <button
                   type="button"
                   onClick={() => {
+                    // Lưu mã định danh phiên điểm danh hiện tại để truyền sang màn hình trình chiếu QR
                     const sid = lesson.sessionId;
                     onClose();
                     navigate('/sessions', { state: { autoOpenSessionId: sid } });
@@ -310,6 +369,7 @@ export default function LecturerLessonActionModal({
                 <button
                   type="button"
                   onClick={() => {
+                    // Lưu mã định danh phiên điểm danh cần mở lại gia hạn cho sinh viên đi trễ
                     const sid = lesson.sessionId;
                     onClose();
                     navigate('/sessions', { state: { autoReopenSessionId: sid } });
@@ -322,6 +382,7 @@ export default function LecturerLessonActionModal({
               <button
                 type="button"
                 onClick={() => {
+                  // Lưu mã định danh phiên điểm danh để điều hướng tới trang chi tiết danh sách điểm danh
                   const sid = lesson.sessionId;
                   onClose();
                   navigate(`/sessions/${sid}/attendance`);

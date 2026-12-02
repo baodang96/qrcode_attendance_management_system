@@ -2,46 +2,87 @@ import { useState, useEffect } from 'react';
 import { scoreService, StudentScoreSummary, ScoreConfig } from '../services/scoreService';
 import { classService, ClassGroupDto, SemesterDto } from '../services/classService';
 
+/**
+ * Cấu trúc dữ liệu gộp thông tin lớp học phần, cấu hình quy tắc điểm và kết quả điểm chuyên cần cá nhân của sinh viên.
+ * Tác giả: baodang96
+ */
 interface StudentClassScoreView {
+  // Thông tin cơ bản của lớp học phần mà sinh viên đang theo học
   classGroup: ClassGroupDto;
+  // Cấu hình quy tắc tính điểm chuyên cần của lớp học phần đó (bật/tắt, mức điểm mặc định và điểm trừ)
   config: ScoreConfig;
+  // Bảng tổng hợp điểm chuyên cần và lịch sử điểm từng buổi của sinh viên trong lớp (chỉ có khi lớp bật tính điểm)
   scoreSummary?: StudentScoreSummary;
 }
 
+/**
+ * Component trang tra cứu điểm chuyên cần cá nhân dành cho sinh viên.
+ * Cách hoạt động: Khi khởi tạo trang, gọi API lấy danh sách các lớp học phần sinh viên tham gia và danh sách học kỳ hợp lệ,
+ * trích xuất và sắp xếp các học kỳ theo thời gian, tự động chọn học kỳ hiện tại (hoặc gần nhất), sau đó tải cấu hình điểm
+ * và bảng điểm cá nhân từng buổi cho mỗi lớp. Cung cấp thanh bên lọc theo học kỳ, tìm kiếm môn học và xem chi tiết điểm từng buổi.
+ * Tác giả: baodang96
+ * @author baodang96
+ */
 export default function StudentScorePage() {
+  // State lưu danh sách toàn bộ lớp học phần kèm cấu hình điểm và dữ liệu điểm chuyên cần cá nhân của sinh viên
   const [classScores, setClassScores] = useState<StudentClassScoreView[]>([]);
+  // State lưu mã định danh của lớp học phần đang được sinh viên chọn để xem chi tiết bên khung chính
   const [selectedClassId, setSelectedClassId] = useState<string | null>(null);
+  // State theo dõi trạng thái đang tải dữ liệu điểm chuyên cần từ máy chủ
   const [loading, setLoading] = useState(true);
+  // State lưu danh sách tên các học kỳ mà sinh viên thực tế có tham gia lớp học phần (đã sắp xếp theo thời gian)
   const [semesters, setSemesters] = useState<string[]>([]);
+  // State lưu danh sách đối tượng học kỳ hợp lệ lấy từ hệ thống để đối chiếu ngày bắt đầu và cờ học kỳ hiện tại
   const [semestersList, setSemestersList] = useState<SemesterDto[]>([]);
+  // State lưu tên học kỳ đang được chọn trên bộ lọc dropdown (hoặc 'Tất cả')
   const [selectedSemester, setSelectedSemester] = useState<string>('');
+  // State lưu chuỗi từ khóa tìm kiếm lớp học phần theo tên lớp, mã học phần hoặc tên môn học
   const [searchQuery, setSearchQuery] = useState('');
 
+  /**
+   * Hook useEffect chạy một lần duy nhất khi component được gắn vào DOM để tải toàn bộ dữ liệu điểm cá nhân.
+   * Tác giả: baodang96
+   */
   useEffect(() => {
     loadData();
   }, []);
 
+  /**
+   * Hàm bất đồng bộ tải danh sách lớp học phần, học kỳ và dữ liệu điểm chuyên cần cá nhân của sinh viên.
+   * Cách hoạt động: Gọi song song API lấy danh sách lớp học phần và danh sách học kỳ, lọc bỏ các học kỳ chưa bắt đầu,
+   * trích xuất các học kỳ mà sinh viên có lớp học rồi sắp xếp theo thứ tự thời gian để chọn học kỳ mặc định.
+   * Tiếp theo duyệt qua từng lớp để lấy cấu hình điểm (`getScoreConfig`), nếu lớp có bật tính điểm thì gọi tiếp
+   * `getMyScoreInClass` và sắp xếp lịch sử điểm theo thứ tự buổi/thời gian, cuối cùng cập nhật state và chọn lớp hiển thị mặc định.
+   * Tác giả: baodang96
+   */
   const loadData = async () => {
     setLoading(true);
     try {
+      // Kết quả gọi song song hai API: danh sách lớp học phần của sinh viên (`classes`) và danh sách học kỳ hệ thống (`semsData`)
       const [classes, semsData] = await Promise.all([
         classService.getClassGroups(),
         classService.getSemesters().catch(() => []),
       ]);
 
+      // Chuỗi ngày hiện tại theo định dạng chuẩn YYYY-MM-DD dùng để lọc các học kỳ đã hoặc đang diễn ra
       const today = new Date().toISOString().split('T')[0];
+      // Danh sách các học kỳ hợp lệ (không có ngày bắt đầu hoặc có ngày bắt đầu nhỏ hơn hay bằng ngày hiện tại)
       const validSemsData = semsData.filter((s) => !s.startDate || s.startDate <= today);
       setSemestersList(validSemsData);
 
       // Sinh viên: chỉ load học kì mà bản thân có dữ liệu học phần
+      // Mảng tên học kỳ lấy từ tất cả các lớp học phần mà sinh viên tham gia (đã loại bỏ giá trị rỗng)
       const groupSemesters = classes
         .map((cg) => cg.semester)
         .filter((s): s is string => !!s);
+      // Danh sách tên các học kỳ duy nhất không trùng lặp của sinh viên
       const extractedSemesters = Array.from(new Set(groupSemesters));
 
       // Sort semesters chronologically by start date
       extractedSemesters.sort((a, b) => {
+        // Thông tin chi tiết của học kỳ thứ nhất dùng để lấy ngày bắt đầu khi so sánh sắp xếp
         const semA = validSemsData.find((s) => s.name === a);
+        // Thông tin chi tiết của học kỳ thứ hai dùng để lấy ngày bắt đầu khi so sánh sắp xếp
         const semB = validSemsData.find((s) => s.name === b);
         if (semA?.startDate && semB?.startDate) {
           return semA.startDate.localeCompare(semB.startDate);
@@ -51,16 +92,22 @@ export default function StudentScorePage() {
 
       setSemesters(extractedSemesters);
 
+      // Đối tượng học kỳ được đánh dấu là học kỳ hiện tại trong hệ thống
       const currentSem = validSemsData.find((s) => s.isCurrent);
+      // Tên học kỳ mặc định được ưu tiên chọn (học kỳ hiện tại nếu sinh viên có lớp, ngược lại lấy học kỳ mới nhất)
       const defaultSemester = (currentSem && extractedSemesters.includes(currentSem.name))
         ? currentSem.name
         : (extractedSemesters[extractedSemesters.length - 1] || extractedSemesters[0] || '');
       setSelectedSemester((prev) => (prev && extractedSemesters.includes(prev)) ? prev : defaultSemester);
 
+      // Mảng tạm tích lũy dữ liệu lớp học phần kèm cấu hình và điểm cá nhân trước khi cập nhật vào state `classScores`
       const items: StudentClassScoreView[] = [];
 
+      // Duyệt qua từng lớp học phần (`cls`) của sinh viên để tải cấu hình điểm và bảng điểm cá nhân tương ứng
       for (const cls of classes) {
+        // Cấu hình quy tắc tính điểm chuyên cần của lớp học phần đang duyệt
         const config = await scoreService.getScoreConfig(cls.id);
+        // Biến lưu dữ liệu tổng hợp điểm chuyên cần cá nhân của sinh viên trong lớp đang duyệt (mặc định undefined nếu tắt điểm)
         let scoreSummary: StudentScoreSummary | undefined = undefined;
 
         if (config.enabled) {
@@ -88,11 +135,15 @@ export default function StudentScorePage() {
       setClassScores(items);
 
       if (items.length > 0) {
+        // Học kỳ mục tiêu dùng để lọc danh sách lớp khi chọn lớp hiển thị mặc định ban đầu
         const targetSem = defaultSemester;
+        // Danh sách các lớp học phần thuộc học kỳ mục tiêu
         const classesInTargetSem = items.filter(
           (i) => !targetSem || targetSem === 'Tất cả' || (i.classGroup.semester || '') === targetSem
         );
+        // Tập ứng viên các lớp dùng để chọn lớp mặc định (ưu tiên các lớp trong học kỳ mục tiêu, nếu rỗng thì lấy toàn bộ)
         const pool = classesInTargetSem.length > 0 ? classesInTargetSem : items;
+        // Lớp học phần đầu tiên trong tập ứng viên có bật tính năng tính điểm chuyên cần
         const enabledClass = pool.find((i) => i.config.enabled);
         setSelectedClassId(enabledClass ? enabledClass.classGroup.id : pool[0].classGroup.id);
       }
@@ -103,12 +154,21 @@ export default function StudentScorePage() {
     }
   };
 
+  /**
+   * Hàm xử lý sự kiện khi sinh viên thay đổi học kỳ trên dropdown bộ lọc.
+   * Cách hoạt động: Cập nhật state `selectedSemester` theo giá trị học kỳ mới `newSem`, lọc danh sách các lớp thuộc học kỳ đó,
+   * tự động chọn lớp đầu tiên có bật tính điểm (hoặc lớp đầu tiên trong danh sách nếu chưa lớp nào bật điểm);
+   * nếu học kỳ mới không có lớp nào thì đặt `selectedClassId` về `null`.
+   * Tác giả: baodang96
+   */
   const handleSemesterChange = (newSem: string) => {
     setSelectedSemester(newSem);
+    // Danh sách các lớp học phần thuộc học kỳ mới vừa được người dùng chọn
     const classesInNewSem = classScores.filter(
       (item) => !newSem || newSem === 'Tất cả' || (item.classGroup.semester || '') === newSem
     );
     if (classesInNewSem.length > 0) {
+      // Lớp học phần đầu tiên trong học kỳ mới có bật chức năng tính điểm chuyên cần
       const enabled = classesInNewSem.find((i) => i.config.enabled);
       setSelectedClassId(enabled ? enabled.classGroup.id : classesInNewSem[0].classGroup.id);
     } else {
@@ -116,11 +176,14 @@ export default function StudentScorePage() {
     }
   };
 
+  // Danh sách lớp học phần kèm điểm sau khi lọc kết hợp theo học kỳ đang chọn và từ khóa tìm kiếm
   const filteredScores = classScores.filter((item) => {
+    // Cờ kiểm tra lớp học phần có thuộc học kỳ đang được chọn hay không (hoặc đang chọn 'Tất cả')
     const matchSemester =
       !selectedSemester ||
       selectedSemester === 'Tất cả' ||
       (item.classGroup.semester || '') === selectedSemester;
+    // Cờ kiểm tra tên lớp, mã môn học hoặc tên môn học có chứa từ khóa tìm kiếm hay không
     const matchSearch =
       item.classGroup.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       item.classGroup.courseCode.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -128,6 +191,7 @@ export default function StudentScorePage() {
     return matchSemester && matchSearch;
   });
 
+  // Dữ liệu lớp học phần hiện tại đang được hiển thị chi tiết điểm ở khung nội dung chính bên phải
   const currentView =
     filteredScores.find((item) => item.classGroup.id === selectedClassId) ||
     filteredScores[0] ||
@@ -174,7 +238,9 @@ export default function StudentScorePage() {
                 >
                   <option value="Tất cả">📅 Tất cả học kỳ</option>
                   {semesters.map((sem) => {
+                    // Đối tượng học kỳ khớp với tên học kỳ đang duyệt dùng để kiểm tra trạng thái hiện tại
                     const semInfo = semestersList.find((s) => s.name === sem);
+                    // Cờ đánh dấu học kỳ đang duyệt có phải là học kỳ hiện tại của nhà trường hay không
                     const isCurrent = semInfo?.isCurrent;
                     return (
                       <option key={sem} value={sem}>
@@ -219,6 +285,7 @@ export default function StudentScorePage() {
                 <div className="p-4 text-center text-xs text-slate-400">Không tìm thấy lớp nào trong học kỳ này.</div>
               ) : (
                 filteredScores.map((item) => {
+                  // Cờ kiểm tra lớp học phần trong danh sách có đang được chọn để làm nổi bật nút giao diện hay không
                   const isSelected = item.classGroup.id === selectedClassId;
                   return (
                     <button

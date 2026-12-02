@@ -22,7 +22,7 @@ export default function ClassStudentsScreen() {
 
   const { data: students, isLoading, refetch, isRefetching } = useClassGroupStudentsQuery(classGroupId);
   const { data: classGroups } = useClassGroupsQuery();
-  const currentClassGroup = (classGroups || []).find((c) => c.id === classGroupId);
+  const currentClassGroup = (classGroups || []).find((c) => String(c.id) === String(classGroupId));
   const isExpired = currentClassGroup?.isActive === false;
 
   const handleOpenEdit = (student: StudentDto) => {
@@ -55,8 +55,6 @@ export default function ClassStudentsScreen() {
     setSavingEdit(true);
     try {
       await apiService.updateStudentInClass(classGroupId, editingStudent.studentId, {
-        name: editName.trim(),
-        email: editEmail.trim(),
         examBanned: editExamBanned,
       });
 
@@ -285,12 +283,14 @@ export default function ClassStudentsScreen() {
             <Input
               label="Họ và tên"
               value={editName}
-              onChangeText={setEditName}
+              editable={false}
+              className="bg-gray-100 text-gray-500"
             />
             <Input
               label="Email"
               value={editEmail}
-              onChangeText={setEditEmail}
+              editable={false}
+              className="bg-gray-100 text-gray-500"
               keyboardType="email-address"
             />
 

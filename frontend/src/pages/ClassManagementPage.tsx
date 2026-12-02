@@ -7,32 +7,60 @@ import { NotificationModal } from '../components/NotificationModal';
 import CourseLessonsPanel from '../components/CourseLessonsPanel';
 import api from '../services/api';
 
+/**
+ * Component trang Quản lý lớp học phần và danh sách sinh viên.
+ * Cho phép Giảng viên và Quản trị viên tra cứu lớp học phần theo học kỳ/từ khóa,
+ * xem danh sách sinh viên ghi danh, lọc đa tiêu chí, xét/hủy cấm thi dựa trên tỉ lệ an toàn,
+ * chỉnh sửa thông tin sinh viên, xóa sinh viên khỏi lớp (Admin), xem lịch buổi học,
+ * và gửi thông báo hàng loạt đến nhiều lớp học phần đang hoạt động.
+ *
+ * @author baodang96
+ */
 export default function ClassManagementPage() {
+  // Lấy thông tin người dùng hiện tại đang đăng nhập từ AuthContext
   const { user } = useAuth();
 
+  // State lưu trữ danh sách toàn bộ các lớp học phần tải từ hệ thống
   const [classGroups, setClassGroups] = useState<ClassGroupDto[]>([]);
+  // State lưu trữ danh sách các học kỳ dùng cho bộ lọc học kỳ
   const [semestersList, setSemestersList] = useState<SemesterDto[]>([]);
+  // State đánh dấu trạng thái đang tải dữ liệu danh sách lớp học phần ban đầu
   const [loading, setLoading] = useState(true);
+  // State lưu từ khóa tìm kiếm lớp học phần theo mã môn học hoặc tên lớp
   const [searchQuery, setSearchQuery] = useState('');
+  // State lưu giá trị bộ lọc học kỳ hiện đang được chọn ('ALL' hoặc tên học kỳ cụ thể)
   const [semesterFilter, setSemesterFilter] = useState('ALL');
+  // State lưu thông tin lớp học phần đang được người dùng chọn để xem chi tiết
   const [selectedClass, setSelectedClass] = useState<ClassGroupDto | null>(null);
+  // State quản lý tab đang hiển thị trong màn hình chi tiết lớp ('STUDENTS': Danh sách SV, 'LESSONS': Lịch buổi học)
   const [activeDetailTab, setActiveDetailTab] = useState<'STUDENTS' | 'LESSONS'>('STUDENTS');
 
   // Broadcast Announcement State
+  // State điều khiển đóng/mở modal gửi thông báo hàng loạt cho nhiều lớp học phần
   const [showBroadcastModal, setShowBroadcastModal] = useState(false);
+  // State lưu tiêu đề của thông báo cần gửi cho sinh viên
   const [broadcastTitle, setBroadcastTitle] = useState('');
+  // State lưu nội dung chi tiết của thông báo cần gửi cho sinh viên
   const [broadcastContent, setBroadcastContent] = useState('');
+  // State lưu danh sách ID các lớp học phần được chọn để nhận thông báo
   const [selectedBroadcastCourseIds, setSelectedBroadcastCourseIds] = useState<number[]>([]);
+  // State lưu từ khóa tìm kiếm lớp học phần bên trong modal gửi thông báo
   const [broadcastCourseSearch, setBroadcastCourseSearch] = useState('');
+  // State đánh dấu tiến trình đang gọi API gửi thông báo để khóa nút bấm tránh gửi trùng
   const [isBroadcasting, setIsBroadcasting] = useState(false);
 
   // Class Detail & Student Roster States
+  // State lưu danh sách sinh viên ghi danh trong lớp học phần đang chọn
   const [students, setStudents] = useState<StudentDto[]>([]);
+  // State đánh dấu trạng thái đang tải danh sách sinh viên của lớp được chọn
   const [loadingStudents, setLoadingStudents] = useState(false);
+  // State lưu từ khóa tìm kiếm sinh viên theo MSSV, họ tên hoặc email trong lớp
   const [studentSearch, setStudentSearch] = useState('');
+  // State lưu nội dung thông báo nhanh (toast) hiển thị tạm thời ở góc màn hình
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Notification Modal State (Popup thông báo thao tác hệ thống)
+  // State quản lý trạng thái đóng/mở và nội dung hiển thị của popup thông báo kết quả thao tác hệ thống
   const [modalNotification, setModalNotification] = useState<{
     isOpen: boolean;
     type: 'success' | 'warning' | 'error' | 'info';
@@ -47,28 +75,48 @@ export default function ClassManagementPage() {
   });
 
   // Filter States for Student Roster
+  // State lưu giá trị bộ lọc giới tính của sinh viên ('ALL', 'Nam', 'Nữ')
   const [genderFilter, setGenderFilter] = useState('ALL');
+  // State lưu giá trị bộ lọc tỉ lệ chuyên cần an toàn ('ALL', 'GE80', 'LT80')
   const [rateFilter, setRateFilter] = useState('ALL');
+  // State lưu giá trị bộ lọc trạng thái dự thi của sinh viên ('ALL', 'ELIGIBLE', 'BANNED')
   const [examBanFilter, setExamBanFilter] = useState('ALL');
 
   // Edit Student Modal State
+  // State lưu đối tượng sinh viên đang được mở modal chỉnh sửa thông tin
   const [editingStudent, setEditingStudent] = useState<StudentDto | null>(null);
+  // State lưu họ và tên sinh viên đang chỉnh sửa trong form
   const [editName, setEditName] = useState('');
+  // State lưu địa chỉ email sinh viên đang chỉnh sửa trong form
   const [editEmail, setEditEmail] = useState('');
+  // State lưu giới tính sinh viên đang chỉnh sửa trong form
   const [editGender, setEditGender] = useState('Nam');
+  // State lưu trạng thái cấm thi của sinh viên đang chỉnh sửa trong form
   const [editExamBanned, setEditExamBanned] = useState(false);
+  // State đánh dấu tiến trình đang lưu thông tin chỉnh sửa sinh viên lên máy chủ
   const [savingEdit, setSavingEdit] = useState(false);
 
   // Delete Confirmation State (Admin Only)
+  // State lưu đối tượng sinh viên đang được chọn để xác nhận xóa khỏi lớp học phần
   const [deletingStudent, setDeletingStudent] = useState<StudentDto | null>(null);
+  // State đánh dấu tiến trình đang thực hiện xóa sinh viên khỏi lớp học phần
   const [deleting, setDeleting] = useState(false);
 
+  // Biến kiểm tra xem người dùng hiện tại có quyền Quản trị viên (ADMIN) hay không
   const isAdmin = user?.role === 'ADMIN';
 
+  // Hook useEffect tự động tải danh sách lớp học phần và học kỳ ngay khi component được mount lần đầu
   useEffect(() => {
     fetchClassGroups();
   }, []);
 
+  /**
+   * Tải đồng thời danh sách lớp học phần và danh sách học kỳ từ máy chủ.
+   * Lọc danh sách học kỳ tương ứng theo vai trò (Admin thấy tất cả, Giảng viên chỉ thấy học kỳ có lớp dạy),
+   * tự động chọn học kỳ hiện tại làm bộ lọc mặc định, hoặc dùng dữ liệu mẫu dự phòng nếu lỗi mạng.
+   *
+   * @author baodang96
+   */
   const fetchClassGroups = () => {
     setLoading(true);
     Promise.all([
@@ -77,10 +125,12 @@ export default function ClassManagementPage() {
     ])
       .then(([data, sems]) => {
         setClassGroups(data);
+        // Danh sách học kỳ đã lọc theo quyền người dùng (Admin lấy toàn bộ, Giảng viên chỉ lấy kỳ có lớp)
         const filteredSems = user?.role === 'ADMIN'
           ? sems
           : sems.filter((s) => data.some((cg) => cg.semester === s.name));
         setSemestersList(filteredSems);
+        // Học kỳ đang diễn ra hiện tại được đánh dấu isCurrent trong hệ thống
         const current = filteredSems.find((s) => s.isCurrent);
         if (current) {
           setSemesterFilter(current.name);
@@ -101,6 +151,13 @@ export default function ClassManagementPage() {
       .finally(() => setLoading(false));
   };
 
+  /**
+   * Xử lý khi người dùng nhấn chọn một thẻ lớp học phần để xem chi tiết.
+   * Cập nhật state lớp đang chọn, bật trạng thái loading và gọi API lấy danh sách sinh viên của lớp đó.
+   *
+   * @param cg Đối tượng lớp học phần được người dùng chọn
+   * @author baodang96
+   */
   const handleSelectClass = (cg: ClassGroupDto) => {
     setSelectedClass(cg);
     setLoadingStudents(true);
@@ -117,12 +174,28 @@ export default function ClassManagementPage() {
       .finally(() => setLoadingStudents(false));
   };
 
+  /**
+   * Hiển thị thông báo nhanh (toast) ở góc trên màn hình và tự động ẩn sau 3.5 giây.
+   *
+   * @param msg Nội dung chuỗi thông báo cần hiển thị
+   * @author baodang96
+   */
   const showToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 3500);
   };
 
   // Toggle Exam Ban Status (Lecturer & Admin)
+  /**
+   * Xử lý bật/tắt trạng thái cấm thi đối với một sinh viên trong lớp học phần đang chọn.
+   * Kiểm tra quyền thao tác khi học kỳ đã kết thúc, tính toán tỉ lệ an toàn chuyên cần:
+   * - Nếu chưa cấm thi: chỉ cho phép cấm thi khi tỉ lệ an toàn < 80% (vắng quá 20% tổng số buổi), sau đó gọi API cập nhật.
+   * - Nếu đang bị cấm thi: gọi API hủy cấm thi và khôi phục quyền dự thi cho sinh viên.
+   * Hiển thị kết quả hoặc thông báo lỗi qua NotificationModal.
+   *
+   * @param st Đối tượng sinh viên cần thay đổi trạng thái cấm thi
+   * @author baodang96
+   */
   const handleToggleExamBan = async (st: StudentDto) => {
     if (!selectedClass) return;
 
@@ -138,10 +211,15 @@ export default function ClassManagementPage() {
       return;
     }
 
+    // Tổng số buổi học theo kế hoạch của lớp học phần (mặc định 15 buổi nếu chưa cấu hình)
     const courseTotal = selectedClass.totalSessions || 15;
+    // Số buổi điểm danh đã thực sự diễn ra của lớp học phần
     const sessionsHeld = st.totalSessions ?? 0;
+    // Số buổi sinh viên đã có mặt điểm danh hợp lệ
     const attended = st.attendedCount ?? 0;
+    // Số buổi sinh viên đã vắng mặt tính đến thời điểm hiện tại
     const missedCount = Math.max(0, sessionsHeld - attended);
+    // Tỉ lệ phần trăm chuyên cần an toàn còn lại của sinh viên so với tổng số buổi môn học
     const safetyRate = Math.max(0, Math.round(((courseTotal - missedCount) / courseTotal) * 100));
 
     // If currently not banned, check if safety rate < 80% to ban:
@@ -173,6 +251,7 @@ export default function ClassManagementPage() {
           subMessage: `Đã xác nhận cấm thi sinh viên ${st.name} (MSSV: ${st.studentId}) do tỉ lệ an toàn chỉ còn ${safetyRate}% (< 80%), đã vắng ${missedCount}/${courseTotal} buổi học.`,
         });
       } catch (err: any) {
+        // Thông điệp lỗi trích xuất từ phản hồi API hoặc lỗi ngoại lệ khi cấm thi thất bại
         const errorMsg =
           err?.response?.data?.message ||
           err?.message ||
@@ -202,6 +281,7 @@ export default function ClassManagementPage() {
           subMessage: `Đã hủy cấm thi và khôi phục quyền dự thi cho sinh viên ${st.name} (MSSV: ${st.studentId}).`,
         });
       } catch (err: any) {
+        // Thông điệp lỗi trích xuất từ phản hồi API hoặc lỗi ngoại lệ khi hủy cấm thi thất bại
         const errorMsg =
           err?.response?.data?.message ||
           err?.message ||
@@ -218,6 +298,12 @@ export default function ClassManagementPage() {
   };
 
   // Open Edit Modal (Lecturer & Admin)
+  /**
+   * Mở modal chỉnh sửa thông tin sinh viên và nạp dữ liệu hiện tại của sinh viên vào các state của form.
+   *
+   * @param st Đối tượng sinh viên cần chỉnh sửa thông tin
+   * @author baodang96
+   */
   const handleOpenEdit = (st: StudentDto) => {
     setEditingStudent(st);
     setEditName(st.name);
@@ -227,6 +313,13 @@ export default function ClassManagementPage() {
   };
 
   // Submit Edit Student
+  /**
+   * Xử lý sự kiện submit form lưu thay đổi thông tin sinh viên trong lớp học phần.
+   * Gọi API cập nhật họ tên, email, giới tính, trạng thái cấm thi và đồng bộ lại state danh sách sinh viên trên giao diện.
+   *
+   * @param e Sự kiện submit form React
+   * @author baodang96
+   */
   const handleSaveStudentEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingStudent || !selectedClass) return;
@@ -266,6 +359,12 @@ export default function ClassManagementPage() {
   };
 
   // Delete Student from Class Group (Admin Only)
+  /**
+   * Xử lý xác nhận xóa sinh viên khỏi lớp học phần đang chọn (chức năng chỉ dành cho Quản trị viên).
+   * Gọi API hủy ghi danh sinh viên khỏi lớp, loại bỏ sinh viên khỏi state danh sách hiện tại và đóng modal xác nhận.
+   *
+   * @author baodang96
+   */
   const handleConfirmDeleteStudent = async () => {
     if (!deletingStudent || !selectedClass) return;
 
@@ -286,11 +385,18 @@ export default function ClassManagementPage() {
   };
 
   // Broadcast candidate classes (Chỉ cho phép các lớp thuộc học kỳ đang hoạt động)
+  /**
+   * Danh sách các lớp học phần đủ điều kiện nhận thông báo hàng loạt (được ghi nhớ qua useMemo).
+   * Chỉ giữ lại các lớp thuộc học kỳ đang hoạt động (isActive !== false) và khớp với từ khóa tìm kiếm trong modal.
+   *
+   * @author baodang96
+   */
   const broadcastCandidateClasses = useMemo(() => {
     return classGroups.filter((cg) => {
       // Ràng buộc: Chỉ được gửi thông báo cho các lớp thuộc học kỳ đang hoạt động (cho cả Giảng viên và Admin)
       if (cg.isActive === false) return false;
       if (!broadcastCourseSearch.trim()) return true;
+      // Chuỗi từ khóa tìm kiếm lớp học phần đã chuyển về chữ thường để so khớp không phân biệt hoa thường
       const q = broadcastCourseSearch.toLowerCase();
       return (
         cg.name?.toLowerCase().includes(q) ||
@@ -301,8 +407,16 @@ export default function ClassManagementPage() {
     });
   }, [classGroups, broadcastCourseSearch]);
 
+  /**
+   * Xử lý chọn tất cả hoặc bỏ chọn tất cả các lớp học phần hiển thị trong danh sách ứng viên gửi thông báo.
+   * Nếu toàn bộ các lớp ứng viên hiện tại đã được chọn thì bỏ chọn chúng, ngược lại thêm tất cả vào danh sách chọn.
+   *
+   * @author baodang96
+   */
   const handleToggleSelectAllBroadcast = () => {
+    // Mảng ID số của tất cả các lớp học phần ứng viên đang hiển thị theo bộ lọc tìm kiếm
     const candidateIds = broadcastCandidateClasses.map((c) => Number(c.id));
+    // Cờ kiểm tra xem toàn bộ các lớp ứng viên hiện tại đã nằm trong danh sách được chọn hay chưa
     const allSelected = candidateIds.length > 0 && candidateIds.every((id) => selectedBroadcastCourseIds.includes(id));
     if (allSelected) {
       setSelectedBroadcastCourseIds((prev) => prev.filter((id) => !candidateIds.includes(id)));
@@ -311,12 +425,25 @@ export default function ClassManagementPage() {
     }
   };
 
+  /**
+   * Bật hoặc tắt trạng thái chọn nhận thông báo đối với một lớp học phần cụ thể.
+   *
+   * @param courseId ID của lớp học phần cần thêm vào hoặc gỡ khỏi danh sách nhận thông báo
+   * @author baodang96
+   */
   const handleToggleBroadcastCourse = (courseId: number) => {
     setSelectedBroadcastCourseIds((prev) =>
       prev.includes(courseId) ? prev.filter((id) => id !== courseId) : [...prev, courseId]
     );
   };
 
+  /**
+   * Xử lý kiểm tra dữ liệu đầu vào và gửi thông báo hàng loạt đến các lớp học phần đã chọn.
+   * Kiểm tra tiêu đề, nội dung và danh sách lớp nhận; sau đó gọi API `/announcements` để phát thông báo,
+   * đặt lại dữ liệu form và mở popup xác nhận thành công.
+   *
+   * @author baodang96
+   */
   const handleSendBroadcast = async () => {
     if (!broadcastTitle.trim()) {
       alert('Vui lòng nhập tiêu đề thông báo');
@@ -359,8 +486,16 @@ export default function ClassManagementPage() {
   };
 
   // Combine all semesters from API and class groups
+  /**
+   * Tổng hợp danh sách đầy đủ các học kỳ từ API học kỳ và các học kỳ xuất hiện trong danh sách lớp học phần.
+   * Đảm bảo không bị trùng lặp tên học kỳ khi hiển thị trên dropdown lọc.
+   *
+   * @author baodang96
+   */
   const allSemesters = useMemo(() => {
+    // Bản sao mảng danh sách học kỳ gốc lấy từ API để bổ sung thêm các học kỳ còn thiếu
     const list = [...semestersList];
+    // Tập hợp lưu tên các học kỳ đã tồn tại nhằm kiểm tra chống trùng lặp nhanh
     const existingNames = new Set(list.map((s) => s.name));
     classGroups.forEach((cg) => {
       if (cg.semester && !existingNames.has(cg.semester)) {
@@ -372,7 +507,14 @@ export default function ClassManagementPage() {
   }, [semestersList, classGroups]);
 
   // Search, Semester Filtering & Sort (newest -> oldest when viewing all semesters)
+  /**
+   * Danh sách các lớp học phần đã được lọc theo từ khóa tìm kiếm và học kỳ, đồng thời sắp xếp giảm dần
+   * từ học kỳ mới nhất đến cũ nhất (dựa theo ngày bắt đầu học kỳ, tên học kỳ và ID lớp).
+   *
+   * @author baodang96
+   */
   const filteredClasses = useMemo(() => {
+    // Bản đồ ánh xạ tên học kỳ sang ngày bắt đầu (startDate) để phục vụ sắp xếp thứ tự thời gian
     const semStartMap = new Map<string, string>();
     allSemesters.forEach((s) => {
       if (s.name) semStartMap.set(s.name, s.startDate || '');
@@ -380,25 +522,32 @@ export default function ClassManagementPage() {
 
     return classGroups
       .filter((cg) => {
+        // Kết quả kiểm tra lớp học phần có khớp với từ khóa tìm kiếm (tên lớp, mã môn, tên môn) hay không
         const matchesSearch =
           cg.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
           (cg.courseCode && cg.courseCode.toLowerCase().includes(searchQuery.toLowerCase())) ||
           (cg.courseName && cg.courseName.toLowerCase().includes(searchQuery.toLowerCase()));
 
+        // Kết quả kiểm tra lớp học phần có thuộc học kỳ đang được chọn lọc hay không
         const matchesSemester =
           semesterFilter === 'ALL' || (cg.semester || 'HK2 (2025-2026)') === semesterFilter;
 
         return matchesSearch && matchesSemester;
       })
       .sort((a, b) => {
+        // Ngày bắt đầu học kỳ của lớp a
         const startA = semStartMap.get(a.semester || '') || '';
+        // Ngày bắt đầu học kỳ của lớp b
         const startB = semStartMap.get(b.semester || '') || '';
         if (startA !== startB) {
           return startB.localeCompare(startA);
         }
+        // Kết quả so sánh chuỗi tên học kỳ giữa lớp b và lớp a khi ngày bắt đầu giống nhau
         const semCmp = (b.semester || '').localeCompare(a.semester || '');
         if (semCmp !== 0) return semCmp;
+        // Giá trị số chuyển đổi từ ID của lớp a để so sánh thứ tự tạo mới
         const idA = Number(a.id);
+        // Giá trị số chuyển đổi từ ID của lớp b để so sánh thứ tự tạo mới
         const idB = Number(b.id);
         if (!Number.isNaN(idA) && !Number.isNaN(idB)) {
           return idB - idA;
@@ -408,26 +557,36 @@ export default function ClassManagementPage() {
   }, [classGroups, allSemesters, searchQuery, semesterFilter]);
 
   // Multi-Criteria Filtering for Enrolled Students (Search + Gender + Safety Rate + Exam Ban Status)
+  // Danh sách sinh viên của lớp đang chọn sau khi áp dụng bộ lọc đa tiêu chí (từ khóa, giới tính, tỉ lệ an toàn, trạng thái thi)
   const filteredStudents = students.filter((st) => {
+    // Kết quả kiểm tra thông tin sinh viên (họ tên, MSSV, email) có khớp từ khóa tìm kiếm hay không
     const matchesSearch =
       !studentSearch ||
       st.name.toLowerCase().includes(studentSearch.toLowerCase()) ||
       st.studentId.toLowerCase().includes(studentSearch.toLowerCase()) ||
       st.email.toLowerCase().includes(studentSearch.toLowerCase());
 
+    // Kết quả kiểm tra giới tính của sinh viên có khớp với bộ lọc giới tính đang chọn hay không
     const matchesGender = genderFilter === 'ALL' || (st.gender || 'Nam') === genderFilter;
 
+    // Tổng số buổi học theo kế hoạch của lớp học phần đang chọn
     const courseTotal = selectedClass?.totalSessions || 15;
+    // Số buổi học đã tổ chức điểm danh của sinh viên
     const sessionsHeld = st.totalSessions ?? 0;
+    // Số buổi học sinh viên đã tham gia điểm danh có mặt
     const attended = st.attendedCount ?? 0;
+    // Số buổi học sinh viên đã vắng mặt
     const missedCount = Math.max(0, sessionsHeld - attended);
+    // Tỉ lệ phần trăm chuyên cần an toàn hiện tại của sinh viên
     const safetyRate = Math.max(0, Math.round(((courseTotal - missedCount) / courseTotal) * 100));
 
+    // Kết quả kiểm tra tỉ lệ an toàn của sinh viên có thỏa điều kiện bộ lọc tỉ lệ hay không
     const matchesRate =
       rateFilter === 'ALL' ||
       (rateFilter === 'GE80' && safetyRate >= 80) ||
       (rateFilter === 'LT80' && safetyRate < 80);
 
+    // Kết quả kiểm tra trạng thái cấm thi của sinh viên có khớp với bộ lọc trạng thái dự thi hay không
     const matchesExamBan =
       examBanFilter === 'ALL' ||
       (examBanFilter === 'ELIGIBLE' && !st.examBanned) ||
@@ -436,6 +595,7 @@ export default function ClassManagementPage() {
     return matchesSearch && matchesGender && matchesRate && matchesExamBan;
   });
 
+  // Tổng số lượng sinh viên đã bị đánh dấu cấm thi trong lớp học phần hiện tại
   const examBannedCount = students.filter((s) => s.examBanned).length;
 
   if (loading) {
@@ -506,7 +666,9 @@ export default function ClassManagementPage() {
                 >
                   <option value="ALL">Học kỳ: Tất cả</option>
                   {allSemesters.map((sem) => {
+                    // Chuỗi ngày hiện tại định dạng YYYY-MM-DD dùng để so sánh với ngày bắt đầu học kỳ
                     const todayStr = new Date().toISOString().split('T')[0];
+                    // Cờ đánh dấu học kỳ chưa bắt đầu diễn ra (ngày bắt đầu lớn hơn ngày hiện tại)
                     const isFuture = !!(sem.startDate && sem.startDate > todayStr);
                     return (
                       <option key={sem.id || sem.name} value={sem.name}>
@@ -527,6 +689,7 @@ export default function ClassManagementPage() {
               <button
                 type="button"
                 onClick={() => {
+                  // Khởi tạo danh sách ID các lớp đang hoạt động trong kết quả lọc hiện tại làm mặc định khi mở modal gửi thông báo (Tác giả: baodang96)
                   let defaultSelected = filteredClasses
                     .filter((c) => c.isActive !== false)
                     .map((c) => Number(c.id));
@@ -573,8 +736,12 @@ export default function ClassManagementPage() {
                           {cg.semester || 'HK2 (2025-2026)'}
                         </span>
                         {(() => {
+                          // Hàm tự thực thi (IIFE) xác định nhãn trạng thái hoạt động của lớp học phần theo thời gian học kỳ (Tác giả: baodang96)
+                          // Thông tin chi tiết của học kỳ tương ứng với lớp học phần hiện tại
                           const semInfo = semestersList.find(s => s.name === cg.semester);
+                          // Chuỗi ngày hiện tại định dạng YYYY-MM-DD dùng để kiểm tra kỳ học tương lai
                           const todayStr = new Date().toISOString().split('T')[0];
+                          // Cờ xác định học kỳ của lớp này chưa bắt đầu diễn ra
                           const isFuture = !!(semInfo?.startDate && semInfo.startDate > todayStr);
                           if (isFuture) {
                             return (
@@ -778,6 +945,7 @@ export default function ClassManagementPage() {
                 {(studentSearch || genderFilter !== 'ALL' || rateFilter !== 'ALL' || examBanFilter !== 'ALL') && (
                   <button
                     onClick={() => {
+                      // Đặt lại toàn bộ từ khóa tìm kiếm và các bộ lọc sinh viên về trạng thái mặc định ban đầu (Tác giả: baodang96)
                       setStudentSearch('');
                       setGenderFilter('ALL');
                       setRateFilter('ALL');
@@ -821,11 +989,17 @@ export default function ClassManagementPage() {
                   </thead>
                   <tbody className="divide-y divide-iuh-100 text-xs font-medium">
                     {filteredStudents.map((st, idx) => {
+                      // Tổng số buổi học dự kiến của lớp học phần để làm mẫu số tính tỉ lệ an toàn
                       const courseTotal = selectedClass?.totalSessions || 15;
+                      // Số buổi học đã diễn ra thực tế của lớp
                       const sessionsHeld = st.totalSessions ?? 0;
+                      // Số buổi sinh viên đã điểm danh có mặt
                       const attended = st.attendedCount ?? 0;
+                      // Số buổi sinh viên đã vắng mặt
                       const missedCount = Math.max(0, sessionsHeld - attended);
+                      // Tỉ lệ phần trăm chuyên cần an toàn của sinh viên trên dòng bảng hiện tại
                       const safetyRate = Math.max(0, Math.round(((courseTotal - missedCount) / courseTotal) * 100));
+                      // Cờ kiểm tra sinh viên có đạt ngưỡng chuyên cần an toàn từ 80% trở lên hay không
                       const isPass = safetyRate >= 80;
 
                       return (
@@ -1172,6 +1346,7 @@ export default function ClassManagementPage() {
                       </div>
                     ) : (
                       broadcastCandidateClasses.map((cg) => {
+                        // Cờ xác định xem lớp học phần hiện tại có đang được tích chọn để nhận thông báo hay không
                         const isChecked = selectedBroadcastCourseIds.includes(Number(cg.id));
                         return (
                           <label

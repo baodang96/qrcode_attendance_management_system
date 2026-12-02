@@ -5,14 +5,22 @@ import { useAuth } from '../contexts/AuthContext';
 import { sessionService, SessionResponse } from '../services/sessionService';
 import { classService, ClassGroupDto, StudentDto, SemesterDto, CourseLessonDto } from '../services/classService';
 import { scoreService, ScoreConfig, ClassScoreStatistics } from '../services/scoreService';
-import { downloadStudentTemplate, parseStudentCSV } from '../utils/fileUtils';
+import { downloadStudentTemplate, parseStudentFile } from '../utils/fileUtils';
 import CourseLessonsPanel from '../components/CourseLessonsPanel';
 import CreateCourseModal from '../components/CreateCourseModal';
 import WeeklyTimetableGrid from '../components/WeeklyTimetableGrid';
 import LecturerLessonActionModal from '../components/LecturerLessonActionModal';
 import { getLocalTodayISO } from '../utils/scheduleUtils';
 
+/**
+ * Component trang tổng quan chính (Dashboard) của hệ thống điểm danh QR Code.
+ * Cách hoạt động: Lấy thông tin người dùng đang đăng nhập từ `AuthContext`, kiểm tra thuộc tính `role`
+ * để phân luồng và trả về giao diện bảng điều khiển phù hợp (`StudentDashboard` cho sinh viên,
+ * `LecturerDashboard` cho giảng viên, hoặc mặc định `AdminDashboard` cho quản trị viên).
+ * @author baodang96
+ */
 export default function Dashboard() {
+  // Biến lấy thông tin người dùng hiện tại (bao gồm id, tên, vai trò role) từ ngữ cảnh xác thực AuthContext
   const { user } = useAuth();
 
   if (user?.role === 'STUDENT') return <StudentDashboard />;
@@ -20,15 +28,35 @@ export default function Dashboard() {
   return <AdminDashboard />;
 }
 
+/**
+ * Component bảng điều khiển tổng quan dành riêng cho Giảng viên (role LECTURER).
+ * Cách hoạt động: Khi khởi tạo, component gọi API tải lịch giảng dạy trong tuần của giảng viên và thiết lập
+ * chu kỳ tự động làm mới ngầm mỗi 30 giây; hiển thị lưới thời khóa biểu hàng tuần và mở modal thao tác
+ * tạo phiên điểm danh QR hoặc xem chi tiết khi giảng viên nhấp vào một buổi dạy cụ thể.
+ * @author baodang96
+ */
 function LecturerDashboard() {
+  // Biến hàm điều hướng trang của React Router dùng để chuyển sang trang quản lý phiên điểm danh
   const navigate = useNavigate();
+  // State lưu trữ danh sách các buổi giảng dạy trong lịch tuần của giảng viên
   const [scheduleLessons, setScheduleLessons] = useState<CourseLessonDto[]>([]);
+  // State cờ đánh dấu trạng thái đang tải dữ liệu lịch giảng dạy lần đầu để hiển thị hiệu ứng chờ
   const [loading, setLoading] = useState(true);
+  // State lưu trữ thông tin buổi dạy đang được giảng viên nhấp chọn trên thời khóa biểu để mở modal thao tác
   const [selectedScheduleLesson, setSelectedScheduleLesson] = useState<CourseLessonDto | null>(null);
 
+  /**
+   * Hàm bất đồng bộ tải danh sách lịch giảng dạy của giảng viên hiện tại từ máy chủ.
+   * Cách hoạt động: Nhận tham số `isBackground` (mặc định `false`); nếu không phải tải ngầm thì bật `loading = true`,
+   * sau đó gọi API `classService.getMySchedule()` để cập nhật `scheduleLessons`. Nếu xảy ra lỗi và không phải tải ngầm
+   * thì đặt lại danh sách rỗng, cuối cùng tắt cờ `loading`.
+   * @param isBackground Cờ xác định việc tải dữ liệu diễn ra ngầm định kỳ (không làm nháy giao diện loading)
+   * @author baodang96
+   */
   const loadSchedule = async (isBackground = false) => {
     if (!isBackground) setLoading(true);
     try {
+      // Biến lưu trữ mảng dữ liệu các buổi giảng dạy trả về từ API lịch cá nhân
       const data = await classService.getMySchedule();
       setScheduleLessons(data || []);
     } catch (err) {
@@ -39,8 +67,10 @@ function LecturerDashboard() {
     }
   };
 
+  // Hook hiệu ứng chạy một lần khi gắn component để tải lịch dạy ban đầu và tự động làm mới ngầm mỗi 30 giây
   useEffect(() => {
     loadSchedule();
+    // Biến lưu ID của bộ đếm thời gian định kỳ 30 giây nhằm làm mới lịch giảng dạy ngầm và dọn dẹp khi unmount
     const interval = setInterval(() => loadSchedule(true), 30000);
     return () => clearInterval(interval);
   }, []);
@@ -91,43 +121,80 @@ function LecturerDashboard() {
   );
 }
 
+/**
+ * Component bảng điều khiển tổng quan dành cho Quản trị viên hệ thống (role ADMIN) và quản lý lớp học phần.
+ * Cách hoạt động: Tải đồng thời danh sách lớp học phần, danh sách học kỳ và lịch giảng dạy khi khởi tạo;
+ * cho phép lọc lớp theo học kỳ và từ khóa tìm kiếm, nhập danh sách sinh viên qua tệp CSV/Excel, tạo lớp mới,
+ * tự động tải chi tiết sĩ số, cấu hình điểm, thống kê chuyên cần, cảnh báo cấm thi và lịch sử phiên điểm danh
+ * của lớp học phần đang chọn (kèm kiểm tra hết hạn phiên QR mỗi 30 giây).
+ * @author baodang96
+ */
 function AdminDashboard() {
+  // Biến lấy thông tin tài khoản người dùng đang đăng nhập từ AuthContext
   const { user } = useAuth();
+  // Biến hàm điều hướng của React Router để chuyển sang các trang chi tiết sinh viên, điểm số, phiên điểm danh hoặc import
   const navigate = useNavigate();
+  // Biến boolean kiểm tra người dùng hiện tại có quyền Quản trị viên (ADMIN) hay không
   const isAdmin = user?.role === 'ADMIN';
 
   // Primary Data States
+  // State lưu trữ toàn bộ danh sách các lớp học phần lấy từ hệ thống
   const [classGroups, setClassGroups] = useState<ClassGroupDto[]>([]);
+  // State lưu trữ danh sách tên các học kỳ (đã loại trùng và sắp xếp theo thời gian) để hiển thị trong ô chọn học kỳ
   const [semesters, setSemesters] = useState<string[]>([]);
+  // State lưu trữ tên học kỳ đang được người dùng lựa chọn để lọc danh sách lớp học phần
   const [selectedSemester, setSelectedSemester] = useState<string>('');
+  // State lưu trữ chuỗi từ khóa tìm kiếm lớp học phần theo mã học phần, tên lớp hoặc tên môn học
   const [classSearchQuery, setClassSearchQuery] = useState('');
+  // State lưu trữ ID của lớp học phần đang được chọn để hiển thị thông tin thống kê chi tiết ở cột bên phải
   const [selectedClassId, setSelectedClassId] = useState<string | null>(null);
 
   // Detail Data States for Selected Class Group
+  // State lưu trữ danh sách sinh viên đã đăng ký trong lớp học phần đang được chọn
   const [selectedClassStudents, setSelectedClassStudents] = useState<StudentDto[]>([]);
+  // State lưu trữ danh sách các phiên điểm danh QR đã tạo của lớp học phần đang được chọn
   const [selectedClassSessions, setSelectedClassSessions] = useState<SessionResponse[]>([]);
+  // State lưu trữ thông tin cấu hình tính điểm chuyên cần tự động của lớp học phần đang chọn
   const [scoreConfig, setScoreConfig] = useState<ScoreConfig | null>(null);
+  // State lưu trữ dữ liệu thống kê điểm chuyên cần trung bình của cả lớp học phần đang chọn
   const [scoreStats, setScoreStats] = useState<ClassScoreStatistics | null>(null);
 
   // UI Loading & File States
+  // State cờ biểu thị trạng thái đang tải dữ liệu tổng quan ban đầu của trang AdminDashboard
   const [loading, setLoading] = useState(true);
+  // State cờ biểu thị trạng thái đang tải dữ liệu chi tiết (sinh viên, phiên, điểm) khi chuyển đổi lớp học phần
   const [loadingClassDetail, setLoadingClassDetail] = useState(false);
+  // State cờ theo dõi trạng thái người dùng đang kéo tệp (drag over) vào vùng thả file import sinh viên
   const [dragActive, setDragActive] = useState(false);
+  // State lưu trữ đối tượng tệp (.csv/.xlsx/.xls) mà quản trị viên đã chọn hoặc kéo thả để chuẩn bị import
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  // State cờ biểu thị trạng thái đang đọc và phân tích nội dung tệp danh sách sinh viên trước khi chuyển trang duyệt
   const [uploading, setUploading] = useState(false);
 
   // Admin Create Class Group Modal State
+  // State cờ điều khiển việc đóng/mở hộp thoại (modal) tạo mới lớp học phần dành cho quản trị viên
   const [showCreateClassModal, setShowCreateClassModal] = useState(false);
+  // State lưu trữ danh sách đầy đủ các đối tượng học kỳ (gồm ngày bắt đầu, ngày kết thúc, cờ học kỳ hiện tại) từ API
   const [semestersList, setSemestersList] = useState<SemesterDto[]>([]);
 
   // Weekly Schedule State (Lecturer / Admin)
+  // State lưu trữ danh sách tất cả các buổi học trong lịch tuần để hiển thị trên lưới thời khóa biểu
   const [scheduleLessons, setScheduleLessons] = useState<CourseLessonDto[]>([]);
+  // State cờ biểu thị trạng thái đang tải dữ liệu lịch học hàng tuần trên lưới thời khóa biểu
   const [loadingSchedule, setLoadingSchedule] = useState(true);
+  // State lưu trữ buổi học đang được nhấp chọn trên lưới thời khóa biểu để hiển thị modal chi tiết/tạo phiên QR
   const [selectedScheduleLesson, setSelectedScheduleLesson] = useState<CourseLessonDto | null>(null);
 
+  /**
+   * Hàm bất đồng bộ làm mới lại dữ liệu lịch giảng dạy/lịch học hàng tuần trên bảng điều khiển.
+   * Cách hoạt động: Bật cờ `loadingSchedule`, gọi API `classService.getMySchedule()` để lấy danh sách buổi học mới nhất
+   * cập nhật vào `scheduleLessons` (nếu lỗi thì gán mảng rỗng), sau đó tắt cờ `loadingSchedule`.
+   * @author baodang96
+   */
   const refreshSchedule = async () => {
     setLoadingSchedule(true);
     try {
+      // Biến lưu trữ danh sách các buổi học trong lịch tuần trả về từ API
       const data = await classService.getMySchedule();
       setScheduleLessons(data || []);
     } catch {
@@ -138,14 +205,24 @@ function AdminDashboard() {
   };
 
   // 1. Fetch Class Groups & Build Semester List on Mount
+  // Hook hiệu ứng khởi chạy một lần khi component được gắn vào DOM để tải toàn bộ dữ liệu nền ban đầu
   useEffect(() => {
     fetchInitialData();
   }, []);
 
+  /**
+   * Hàm bất đồng bộ tải dữ liệu khởi tạo cho trang tổng quan quản trị (lớp học phần, học kỳ, lịch tuần).
+   * Cách hoạt động: Gọi song song 3 API (`getClassGroups`, `getSemesters`, `getMySchedule`) bằng `Promise.all`,
+   * tổng hợp và loại bỏ trùng lặp danh sách học kỳ tùy theo quyền Admin hay Giảng viên, sắp xếp học kỳ theo
+   * ngày bắt đầu tăng dần, tự động chọn học kỳ hiện tại (hoặc học kỳ mới nhất) và chọn sẵn lớp học phần đầu tiên
+   * thuộc học kỳ đó để hiển thị ngay số liệu chi tiết.
+   * @author baodang96
+   */
   const fetchInitialData = async () => {
     setLoading(true);
     setLoadingSchedule(true);
     try {
+      // Bộ ba biến nhận kết quả trả về song song gồm: danh sách lớp học phần, danh sách học kỳ và lịch buổi học
       const [groups, semsData, scheduleData] = await Promise.all([
         classService.getClassGroups(),
         classService.getSemesters().catch(() => []),
@@ -156,9 +233,12 @@ function AdminDashboard() {
       setScheduleLessons(scheduleData || []);
 
       // Extract & sort unique semesters
+      // Biến mảng chứa tên các học kỳ trích xuất từ danh sách lớp học phần hiện có (bỏ các giá trị rỗng)
       const groupSemesters = groups.map((cg) => cg.semester).filter((s): s is string => !!s);
+      // Biến mảng lưu danh sách tên các học kỳ duy nhất sau khi gộp và lọc theo phân quyền người dùng
       let extractedSemesters: string[];
       if (isAdmin) {
+        // Biến mảng chứa tên tất cả các học kỳ được khai báo từ API quản lý học kỳ
         const apiSemesters = semsData.map((s) => s.name);
         extractedSemesters = Array.from(new Set([...apiSemesters, ...groupSemesters]));
       } else {
@@ -168,7 +248,9 @@ function AdminDashboard() {
 
       // Sort semesters chronologically by start date
       extractedSemesters.sort((a, b) => {
+        // Biến thông tin chi tiết của học kỳ thứ nhất dùng để đối chiếu ngày bắt đầu khi sắp xếp
         const semA = semsData.find((s) => s.name === a);
+        // Biến thông tin chi tiết của học kỳ thứ hai dùng để đối chiếu ngày bắt đầu khi sắp xếp
         const semB = semsData.find((s) => s.name === b);
         if (semA?.startDate && semB?.startDate) {
           return semA.startDate.localeCompare(semB.startDate);
@@ -183,13 +265,16 @@ function AdminDashboard() {
       setSemesters(extractedSemesters);
 
       // Default to current semester if found in extractedSemesters, else latest or first
+      // Biến lưu đối tượng học kỳ đang được đánh dấu là học kỳ hiện tại (`isCurrent = true`) trong hệ thống
       const currentSem = semsData.find((s) => s.isCurrent);
+      // Biến xác định tên học kỳ mặc định sẽ được chọn khi mới vào trang (ưu tiên học kỳ hiện tại, sau đó đến kỳ mới nhất)
       const defaultSemester = (currentSem && extractedSemesters.includes(currentSem.name))
         ? currentSem.name
         : (extractedSemesters[extractedSemesters.length - 1] || extractedSemesters[0] || '');
       setSelectedSemester(defaultSemester);
 
       // Preselect the first class in that current semester
+      // Biến tìm lớp học phần đầu tiên thuộc học kỳ mặc định để tự động hiển thị thông tin chi tiết
       const defaultGroup = groups.find(
         (cg) => (cg.semester || '') === defaultSemester
       );
@@ -207,8 +292,9 @@ function AdminDashboard() {
   };
 
   // 2. Fetch Selected Class Group Detail Data whenever selectedClassId changes
+  // Hook hiệu ứng theo dõi `selectedClassId`: mỗi khi chọn lớp khác sẽ tải lại danh sách sinh viên, phiên QR và thống kê điểm
   useEffect(() => {
-    if (!selectedClassId) {
+    if (isAdmin || !selectedClassId) {
       setSelectedClassStudents([]);
       setSelectedClassSessions([]);
       setScoreConfig(null);
@@ -224,7 +310,9 @@ function AdminDashboard() {
       scoreService.getClassStatistics(selectedClassId).catch(() => null),
     ])
       .then(([studentsData, sessionsData, configData, statsData]) => {
+        // Biến mảng danh sách sinh viên của lớp đang chọn (đảm bảo luôn là mảng hợp lệ kể cả khi API trả về rỗng)
         const studentsList = studentsData || [];
+        // Biến mảng danh sách phiên điểm danh đã được kiểm tra và đồng bộ lại trạng thái hết hạn QR phía client
         const formattedSessions = (sessionsData || []).map((s) => sessionService.checkAndUpdateStatus(s));
         setSelectedClassStudents(studentsList);
         setSelectedClassSessions(formattedSessions);
@@ -232,18 +320,29 @@ function AdminDashboard() {
         setScoreStats(statsData);
       })
       .finally(() => setLoadingClassDetail(false));
-  }, [selectedClassId]);
+  }, [selectedClassId, isAdmin]);
 
   // 30-second periodic check for active sessions expiration on Dashboard
+  // Hook hiệu ứng thiết lập chu kỳ 30 giây kiểm tra các phiên đang mở của lớp được chọn để tự động chuyển trạng thái khi hết hạn QR
   useEffect(() => {
-    if (!selectedClassId) return;
+    if (isAdmin || !selectedClassId) return;
 
+    /**
+     * Hàm kiểm tra định kỳ các phiên điểm danh đang hoạt động (`ACTIVE` hoặc `REOPENED`) của lớp hiện tại.
+     * Cách hoạt động: Duyệt qua danh sách `selectedClassSessions`, kiểm tra từng phiên bằng `sessionService.isExpired(s)`;
+     * nếu đã quá thời hạn QR thì chuyển trạng thái `REOPENED` thành `CLOSED` hoặc `ACTIVE` thành `EXPIRED`,
+     * cập nhật `endedAt` và chỉ trả về mảng mới khi thực sự có sự thay đổi để tối ưu render.
+     * @author baodang96
+     */
     const checkExpiry30s = () => {
       setSelectedClassSessions((prev) => {
+        // Biến cờ ghi nhận có bất kỳ phiên điểm danh nào vừa chuyển sang trạng thái hết hạn trong lần quét này hay không
         let hasChanges = false;
+        // Biến mảng danh sách phiên điểm danh mới sau khi rà soát và cập nhật các phiên đã quá thời gian hiệu lực QR
         const updated = prev.map((s) => {
           if ((s.status === 'ACTIVE' || s.status === 'REOPENED') && sessionService.isExpired(s)) {
             hasChanges = true;
+            // Biến xác định trạng thái đích sau khi hết hạn: phiên mở lại chuyển về CLOSED, phiên mở mới chuyển về EXPIRED
             const newStatus = s.status === 'REOPENED' ? ('CLOSED' as const) : ('EXPIRED' as const);
             return { ...s, status: newStatus, endedAt: s.qrExpiresAt };
           }
@@ -254,12 +353,21 @@ function AdminDashboard() {
     };
 
     checkExpiry30s();
+    // Biến lưu ID bộ đếm lặp lại mỗi 30 giây để kiểm tra hạn phiên điểm danh và hủy bỏ khi đổi lớp hoặc unmount
     const interval30s = setInterval(checkExpiry30s, 30000);
     return () => clearInterval(interval30s);
-  }, [selectedClassId]);
+  }, [selectedClassId, isAdmin]);
 
+  /**
+   * Hàm xử lý sự kiện khi người dùng thay đổi học kỳ trên thanh chọn (dropdown).
+   * Cách hoạt động: Nhận tên học kỳ mới `newSemester`, cập nhật state `selectedSemester`, sau đó lọc các lớp
+   * thuộc học kỳ mới và tự động chọn lớp đầu tiên trong danh sách (hoặc gán `null` nếu học kỳ chưa có lớp nào).
+   * @param newSemester Tên học kỳ mới vừa được người dùng chọn
+   * @author baodang96
+   */
   const handleSemesterChange = (newSemester: string) => {
     setSelectedSemester(newSemester);
+    // Biến mảng chứa danh sách các lớp học phần thuộc học kỳ mới vừa được chọn
     const groupsInNewSemester = classGroups.filter(
       (cg) => (cg.semester || 'HK2 (2025-2026)') === newSemester
     );
@@ -270,17 +378,37 @@ function AdminDashboard() {
     }
   };
 
+  /**
+   * Hàm mở hộp thoại (modal) tạo mới lớp học phần dành cho Quản trị viên.
+   * Cách hoạt động: Đặt state `showCreateClassModal` thành `true` để hiển thị component `CreateCourseModal`.
+   * @author baodang96
+   */
   const openCreateClassModal = () => {
     setShowCreateClassModal(true);
   };
 
+  /**
+   * Hàm callback xử lý sau khi quản trị viên tạo mới thành công một lớp học phần.
+   * Cách hoạt động: Nhận thông tin lớp vừa tạo `createdClassGroup`, gọi lại API `getClassGroups()` để cập nhật
+   * danh sách lớp mới nhất, chuyển lớp đang chọn sang lớp vừa tạo và làm mới lại lưới thời khóa biểu tuần.
+   * @param createdClassGroup Đối tượng thông tin lớp học phần vừa được tạo thành công từ máy chủ
+   * @author baodang96
+   */
   const handleClassCreated = async (createdClassGroup: ClassGroupDto) => {
+    // Biến lưu danh sách toàn bộ lớp học phần mới nhất tải lại từ máy chủ sau khi thêm lớp mới
     const groups = await classService.getClassGroups();
     setClassGroups(groups);
     setSelectedClassId(createdClassGroup.id);
     refreshSchedule();
   };
 
+  /**
+   * Hàm xử lý sự kiện khi quản trị viên kéo và thả tệp danh sách sinh viên vào khung upload.
+   * Cách hoạt động: Ngăn hành vi mở tệp mặc định của trình duyệt, tắt hiệu ứng kéo `dragActive`,
+   * kiểm tra danh sách tệp trong `e.dataTransfer.files` và lưu tệp đầu tiên vào state `selectedFile`.
+   * @param e Sự kiện kéo thả `React.DragEvent` trên vùng dropzone
+   * @author baodang96
+   */
   const handleFileDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setDragActive(false);
@@ -289,19 +417,32 @@ function AdminDashboard() {
     }
   };
 
+  /**
+   * Hàm xử lý sự kiện khi quản trị viên chọn tệp danh sách sinh viên từ hộp thoại chọn tệp máy tính.
+   * Cách hoạt động: Kiểm tra `e.target.files` từ thẻ input file, nếu có tệp được chọn thì lưu tệp đầu tiên vào `selectedFile`.
+   * @param e Sự kiện thay đổi giá trị của phần tử input file `React.ChangeEvent<HTMLInputElement>`
+   * @author baodang96
+   */
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       setSelectedFile(e.target.files[0]);
     }
   };
 
+  /**
+   * Hàm bất đồng bộ đọc, phân tích tệp danh sách sinh viên đã chọn và chuyển sang trang kiểm duyệt trước khi import.
+   * Cách hoạt động: Kiểm tra `selectedFile`, bật cờ `uploading`, đọc nội dung văn bản của tệp và phân tích bằng
+   * `parseStudentCSV(text)`. Nếu không có bản ghi hợp lệ thì cảnh báo người dùng; nếu hợp lệ thì điều hướng sang
+   * `/import-review` kèm dữ liệu sinh viên và tên tệp qua router state, cuối cùng tắt cờ `uploading`.
+   * @author baodang96
+   */
   const handleImport = async () => {
     if (!selectedFile) return;
     setUploading(true);
 
     try {
-      const text = await selectedFile.text();
-      const parsedStudents = parseStudentCSV(text);
+      // Biến mảng lưu danh sách các bản ghi sinh viên sau khi phân tích cú pháp từ tệp CSV/Excel
+      const parsedStudents = await parseStudentFile(selectedFile);
 
       if (parsedStudents.length === 0) {
         alert('Tệp không có dữ liệu hợp lệ hoặc không đúng định dạng mẫu!');
@@ -335,10 +476,12 @@ function AdminDashboard() {
   }
 
   // Filtering classes by selected semester & search query (search by courseCode, name, or courseName)
+  // Biến mảng lọc ra các lớp học phần thuộc đúng học kỳ đang được chọn trên thanh lọc
   const classGroupsInSemester = classGroups.filter(
     (cg) => (cg.semester || 'HK2 (2025-2026)') === selectedSemester
   );
 
+  // Biến mảng lọc tiếp các lớp học phần trong học kỳ theo từ khóa tìm kiếm (khớp tên lớp, mã học phần hoặc tên môn học)
   const filteredClassGroups = classGroupsInSemester.filter(
     (cg) =>
       cg.name.toLowerCase().includes(classSearchQuery.toLowerCase()) ||
@@ -346,28 +489,38 @@ function AdminDashboard() {
       cg.courseName.toLowerCase().includes(classSearchQuery.toLowerCase())
   );
 
-  const selectedClassGroup = classGroups.find((cg) => cg.id === selectedClassId);
+  // Biến lưu đối tượng thông tin chi tiết của lớp học phần đang được người dùng chọn hiện tại
+  const selectedClassGroup = classGroups.find((cg) => String(cg.id) === String(selectedClassId));
 
   // Statistics calculation for selected class
+  // Biến lưu tổng sĩ số sinh viên đã đăng ký trong lớp học phần đang được chọn
   const totalStudentsCount = selectedClassStudents.length;
 
+  // Biến chuỗi lưu tỷ lệ phần trăm điểm danh trung bình của cả lớp (mặc định là '100' khi chưa có buổi vắng)
   let averageAttendanceRate = '100';
   if (selectedClassSessions.length > 0) {
+    // Biến tổng số lượt sinh viên đã có mặt điểm danh cộng dồn qua tất cả các phiên của lớp
     const totalAttended = selectedClassSessions.reduce((sum, s) => sum + (s.attendanceCount || 0), 0);
+    // Biến tổng số lượt sinh viên dự kiến phải tham gia cộng dồn theo sĩ số của từng phiên điểm danh
     const totalExpected = selectedClassSessions.reduce((sum, s) => sum + (s.enrolledCount || 0), 0);
     if (totalExpected > 0) {
       averageAttendanceRate = ((totalAttended / totalExpected) * 100).toFixed(1);
     }
   } else if (selectedClassStudents.length > 0) {
+    // Biến tổng tỷ lệ chuyên cần phần trăm của từng cá nhân sinh viên dùng để tính trung bình cộng khi chưa có danh sách phiên
     const sumRate = selectedClassStudents.reduce((acc, st) => {
+      // Biến số buổi sinh viên đã có mặt điểm danh
       const attended = st.attendedCount ?? 0;
+      // Biến tổng số buổi học đã tổ chức đối với sinh viên đó
       const total = st.totalSessions ?? 0;
       return acc + (total > 0 ? (attended / total) * 100 : 100);
     }, 0);
     averageAttendanceRate = (sumRate / selectedClassStudents.length).toFixed(1);
   }
 
+  // Biến boolean kiểm tra xem lớp học phần hiện tại đã kích hoạt tính năng tính điểm chuyên cần tự động hay chưa
   const isScoringEnabled = scoreConfig?.enabled === true;
+  // Biến chuỗi hiển thị điểm chuyên cần trung bình chung của lớp trên thẻ thống kê (hoặc thông báo chưa bật)
   let averageScoreText = 'Chưa bật tính điểm tự động';
   if (isScoringEnabled) {
     if (scoreStats?.overallAverageScore != null) {
@@ -377,14 +530,21 @@ function AdminDashboard() {
     }
   }
 
+  // Biến tổng số buổi học định mức của toàn khóa học phần (mặc định 15 buổi nếu chưa cấu hình cụ thể)
   const courseTotal = selectedClassGroup?.totalSessions || 15;
+  // Biến mảng lọc danh sách các sinh viên nằm trong nhóm nguy cơ cấm thi (tỷ lệ an toàn dưới 80% hoặc đã bị đánh dấu cấm thi)
   const atRiskStudents = selectedClassStudents.filter((st) => {
+    // Biến số buổi học đã diễn ra của lớp tính cho sinh viên hiện tại
     const sessionsHeld = st.totalSessions ?? 0;
+    // Biến số buổi học mà sinh viên hiện tại đã điểm danh có mặt
     const attended = st.attendedCount ?? 0;
+    // Biến số buổi sinh viên đã vắng mặt (không âm)
     const missedCount = Math.max(0, sessionsHeld - attended);
+    // Biến tỷ lệ phần trăm chuyên cần tối đa còn lại (mức độ an toàn) tính trên tổng số buổi của toàn học phần
     const safetyRate = Math.max(0, Math.round(((courseTotal - missedCount) / courseTotal) * 100));
     return safetyRate < 80 || st.examBanned === true;
   });
+  // Biến đếm tổng số lượng sinh viên thuộc diện nguy cơ cấm thi của lớp đang chọn
   const riskCount = atRiskStudents.length;
 
   return (
@@ -398,7 +558,9 @@ function AdminDashboard() {
           </div>
           <h1 className="page-title text-2xl font-black text-[#022448]">Tổng Quan Lớp Học Phần & Điểm Danh</h1>
           <p className="text-[#43474e] text-sm mt-1 font-medium">
-            Chọn học kỳ và lớp học phần để xem chỉ số thống kê, sĩ số sinh viên, điểm chuyên cần và lịch sử phiên điểm danh.
+            {isAdmin
+              ? 'Theo dõi lịch học toàn trường theo tuần, khởi tạo lớp học phần mới hoặc nhập danh sách lớp hàng loạt.'
+              : 'Chọn học kỳ và lớp học phần để xem chỉ số thống kê, sĩ số sinh viên, điểm chuyên cần và lịch sử phiên điểm danh.'}
           </p>
         </div>
 
@@ -414,6 +576,16 @@ function AdminDashboard() {
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
                 </svg>
                 Tạo Lớp Học Mới
+              </button>
+
+              <button
+                onClick={() => navigate('/classes/bulk-import')}
+                className="btn-secondary text-xs py-2.5 px-3.5 flex items-center gap-1.5 border-[#adc8f5] text-[#0055c9] hover:bg-[#e5eeff]"
+              >
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                </svg>
+                Thêm Danh Sách Lớp Học
               </button>
 
               <button
@@ -444,14 +616,15 @@ function AdminDashboard() {
       <WeeklyTimetableGrid
         role={isAdmin ? 'ADMIN' : 'LECTURER'}
         lessons={scheduleLessons}
-        selectedCourseId={selectedClassId}
-        selectedCourseName={selectedClassGroup?.name}
-        selectedSemester={selectedSemester}
+        selectedCourseId={isAdmin ? null : selectedClassId}
+        selectedCourseName={isAdmin ? undefined : selectedClassGroup?.name}
+        selectedSemester={isAdmin ? 'ALL' : selectedSemester}
         loading={loadingSchedule}
         onLessonClick={(lesson) => setSelectedScheduleLesson(lesson)}
       />
 
-      {/* Main Grid: Left Column (Semester Dropdown & Class Search List) + Right Section (Stats Cards & Sessions List) */}
+      {/* Main Grid (ẩn với Quản trị viên để giao diện Tổng quan chỉ tập trung vào lịch học và thao tác tạo lớp): Left Column (Semester Dropdown & Class Search List) + Right Section (Stats Cards & Sessions List) */}
+      {!isAdmin && (
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
         {/* COLUMN 1: Semester Selector & Class List Sidebar */}
         <div className="space-y-4">
@@ -467,9 +640,13 @@ function AdminDashboard() {
                 className="w-full text-xs font-black text-[#022448] bg-[#f0f4fc] border border-iuh-200 rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#0055c9] cursor-pointer appearance-none pr-8"
               >
                 {semesters.map((sem) => {
+                  // Biến lưu đối tượng thông tin học kỳ tương ứng để kiểm tra cờ hiện tại và ngày bắt đầu
                   const semInfo = semestersList.find((s) => s.name === sem);
+                  // Biến cờ xác định học kỳ đang duyệt có phải là học kỳ hiện tại hay không
                   const isCurrent = semInfo?.isCurrent;
+                  // Biến chuỗi lưu ngày hôm nay theo định dạng chuẩn ISO (YYYY-MM-DD) tại múi giờ cục bộ
                   const todayStr = getLocalTodayISO();
+                  // Biến boolean kiểm tra xem học kỳ này có ngày bắt đầu nằm trong tương lai (chưa diễn ra) hay không
                   const isFuture = !!(semInfo?.startDate && semInfo.startDate > todayStr);
                   return (
                     <option key={sem} value={sem}>
@@ -522,7 +699,8 @@ function AdminDashboard() {
               </div>
             ) : (
               filteredClassGroups.map((cg) => {
-                const isSelected = cg.id === selectedClassId;
+                // Biến boolean kiểm tra xem thẻ lớp học phần hiện tại có đang được người dùng chọn hay không
+                const isSelected = String(cg.id) === String(selectedClassId);
 
                 return (
                   <button
@@ -541,8 +719,11 @@ function AdminDashboard() {
                         {cg.courseCode}
                       </span>
                       {(() => {
+                        // Biến lưu thông tin học kỳ của lớp học phần hiện tại để kiểm tra ngày bắt đầu
                         const semInfo = semestersList.find(s => s.name === cg.semester);
+                        // Biến chuỗi ngày hôm nay định dạng ISO dùng để so sánh mốc thời gian bắt đầu học kỳ
                         const todayStr = getLocalTodayISO();
+                        // Biến boolean xác định lớp học phần thuộc học kỳ chưa bắt đầu diễn ra
                         const isFuture = !!(semInfo?.startDate && semInfo.startDate > todayStr);
                         if (isFuture) {
                           return (
@@ -675,8 +856,11 @@ function AdminDashboard() {
             <>
               {/* Future or Expired Class Notice */}
               {(() => {
+                // Biến lưu thông tin học kỳ của lớp học phần đang được chọn để kiểm tra thời hạn đào tạo
                 const semInfo = semestersList.find(s => s.name === selectedClassGroup.semester);
+                // Biến chuỗi ngày hôm nay định dạng ISO tại múi giờ máy trạm
                 const todayStr = getLocalTodayISO();
+                // Biến boolean kiểm tra xem lớp học phần đang chọn có thuộc học kỳ chưa bắt đầu hay không
                 const isFuture = !!(semInfo?.startDate && semInfo.startDate > todayStr);
                 if (isFuture) {
                   return (
@@ -921,7 +1105,7 @@ function AdminDashboard() {
                                   ? 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-300'
                                   : 'badge-closed'
                               }>
-                                {session.status === 'ACTIVE' ? '🟢 Đang mở (LIVE)' : session.status === 'REOPENED' ? '🟡 Mở lại (Muộn)' : session.status === 'EXPIRED' ? 'Hết hạn QR' : 'Đã đóng'}
+                                {session.status === 'ACTIVE' ? ' Đang mở (LIVE)' : session.status === 'REOPENED' ? ' Mở lại (Muộn)' : session.status === 'EXPIRED' ? 'Hết hạn QR' : 'Đã đóng'}
                               </span>
                             </td>
                             <td className="p-3 text-center font-bold">
@@ -950,6 +1134,7 @@ function AdminDashboard() {
           )}
         </div>
       </div>
+      )}
 
       {/* ADMIN MODAL: TẠO LỚP HỌC PHẦN MỚI (Shared Component) */}
       <CreateCourseModal
@@ -969,21 +1154,41 @@ function AdminDashboard() {
   );
 }
 
+/**
+ * Component bảng điều khiển tổng quan dành riêng cho Sinh viên (role STUDENT).
+ * Cách hoạt động: Khi gắn vào DOM, component gọi API tải lịch học tuần của sinh viên, đồng thời thiết lập
+ * bộ đếm tự động làm mới ngầm mỗi 15 giây và lắng nghe sự kiện `focus` của cửa sổ trình duyệt để phát hiện
+ * tức thời các phiên điểm danh QR đang mở trực tiếp; hiển thị biểu ngữ thông báo khẩn cho buổi học đang mở QR,
+ * lưới lịch học tuần và hộp thoại chi tiết trạng thái điểm danh của từng buổi học.
+ * @author baodang96
+ */
 function StudentDashboard() {
+  // Biến lấy thông tin sinh viên đang đăng nhập (tên hiển thị, mã người dùng, vai trò) từ AuthContext
   const { user } = useAuth();
+  // Biến hàm điều hướng trang của React Router dùng để chuyển nhanh sang màn hình quét mã QR (`/scan`)
   const navigate = useNavigate();
+  // State cờ đánh dấu trạng thái đang tải dữ liệu lịch học lần đầu của sinh viên
   const [loading, setLoading] = useState(true);
+  // State lưu trữ danh sách các buổi học trong tuần kèm trạng thái phiên QR và kết quả điểm danh cá nhân của sinh viên
   const [scheduleLessons, setScheduleLessons] = useState<CourseLessonDto[]>([]);
+  // State lưu trữ thông tin buổi học đang được sinh viên nhấp chọn trên thời khóa biểu để xem modal chi tiết
   const [selectedStudentLesson, setSelectedStudentLesson] = useState<CourseLessonDto | null>(null);
 
+  // Hook hiệu ứng khởi tạo lịch học sinh viên, tự động cập nhật ngầm mỗi 15 giây và làm mới ngay khi quay lại tab trình duyệt
   useEffect(() => {
     loadStudentSchedule();
 
     // Auto-refresh periodically to detect active QR sessions live
+    // Biến lưu ID của bộ đếm lặp lại mỗi 15 giây nhằm tải ngầm lịch học để kịp thời phát hiện phiên QR mới mở
     const interval = setInterval(() => {
       loadStudentSchedule(true);
     }, 15000);
 
+    /**
+     * Hàm xử lý sự kiện khi cửa sổ trình duyệt nhận lại tiêu điểm (`focus`).
+     * Cách hoạt động: Gọi `loadStudentSchedule(true)` để cập nhật ngầm dữ liệu lịch học và trạng thái phiên QR mới nhất.
+     * @author baodang96
+     */
     const onFocus = () => loadStudentSchedule(true);
     window.addEventListener('focus', onFocus);
 
@@ -993,9 +1198,18 @@ function StudentDashboard() {
     };
   }, []);
 
+  /**
+   * Hàm bất đồng bộ tải danh sách lịch học và trạng thái điểm danh cá nhân của sinh viên từ máy chủ.
+   * Cách hoạt động: Nhận cờ `isBackground` (mặc định `false`); nếu không phải tải ngầm thì bật `loading = true`,
+   * gọi API `classService.getMySchedule()` để lưu dữ liệu vào `scheduleLessons`. Nếu gặp lỗi khi tải lần đầu thì
+   * gán mảng rỗng, cuối cùng tắt cờ `loading`.
+   * @param isBackground Cờ xác định việc làm mới diễn ra ngầm không hiển thị màn hình chờ
+   * @author baodang96
+   */
   const loadStudentSchedule = async (isBackground = false) => {
     if (!isBackground) setLoading(true);
     try {
+      // Biến mảng lưu dữ liệu lịch các buổi học của sinh viên trả về từ API
       const scheduleData = await classService.getMySchedule();
       setScheduleLessons(scheduleData || []);
     } catch (err) {
@@ -1006,6 +1220,12 @@ function StudentDashboard() {
     }
   };
 
+  /**
+   * Biến ghi nhớ (`useMemo`) danh sách các buổi học hiện đang mở phiên điểm danh QR mà sinh viên cần quét mã.
+   * Cách hoạt động: Lọc từ `scheduleLessons` các buổi có trạng thái phiên là `ACTIVE` (đang mở) hoặc `REOPENED` (mở lại đi trễ)
+   * và trạng thái điểm danh cá nhân của sinh viên chưa được xác nhận có mặt (`VERIFIED`) hoặc đi trễ (`LATE`).
+   * @author baodang96
+   */
   const activeLessonsForStudent = useMemo(() => {
     return scheduleLessons.filter(
       (l) =>
@@ -1143,15 +1363,15 @@ function StudentDashboard() {
               <span className="font-bold text-slate-600">Trạng thái điểm danh:</span>
               {selectedStudentLesson.sessionStatus === 'ACTIVE' || selectedStudentLesson.sessionStatus === 'REOPENED' ? (
                 <span className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-extrabold">
-                  🟢 Đang mở điểm danh QR
+                   Đang mở điểm danh QR
                 </span>
               ) : selectedStudentLesson.myAttendanceStatus === 'VERIFIED' ? (
                 <span className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 font-extrabold border border-emerald-200">
-                  ✓ Có mặt đúng giờ
+                   Có mặt đúng giờ
                 </span>
               ) : selectedStudentLesson.myAttendanceStatus === 'LATE' ? (
                 <span className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 font-extrabold border border-amber-200">
-                  ⚠ Đi học muộn
+                   Đi học muộn
                 </span>
               ) : selectedStudentLesson.myAttendanceStatus === 'EXCUSED' ? (
                 <span className="px-2.5 py-1 rounded-lg bg-blue-100 text-[#0055c9] font-extrabold border border-blue-200">

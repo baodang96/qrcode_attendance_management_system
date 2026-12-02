@@ -1,20 +1,41 @@
 import { useState, useEffect } from 'react';
 import notificationService, { NotificationItem } from '../services/notificationService';
 
+/**
+ * Component trang Quản Lý và Hiển Thị Thông Báo của người dùng.
+ * Cách hoạt động: Tải danh sách thông báo và số lượng thông báo chưa đọc từ máy chủ khi mở trang,
+ * sắp xếp ưu tiên các thông báo hệ thống lên đầu kèm thời gian mới nhất, hỗ trợ người dùng đánh dấu
+ * đã đọc từng mục hoặc toàn bộ, xóa thông báo không cần thiết và tự động chuyển đổi URL trong nội dung thành liên kết bấm được.
+ * @author baodang96
+ */
 export default function NotificationsPage() {
+  // State lưu danh sách các mục thông báo của người dùng hiện tại
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  // State theo dõi trạng thái đang tải danh sách thông báo từ API
   const [loading, setLoading] = useState<boolean>(true);
+  // State lưu tổng số lượng thông báo chưa đọc để hiển thị trên tiêu đề trang
   const [unreadCount, setUnreadCount] = useState<number>(0);
 
+  /**
+   * Hàm bất đồng bộ tải danh sách thông báo và số lượng chưa đọc từ máy chủ.
+   * Cách hoạt động: Bật trạng thái `loading`, gọi song song 2 API lấy tối đa 100 thông báo đầu tiên
+   * và tổng số thông báo chưa đọc; sau đó sao chép và sắp xếp danh sách sao cho thông báo hệ thống (`SYSTEM`)
+   * được ưu tiên xếp trước rồi đến thứ tự thời gian tạo mới nhất giảm dần, cập nhật vào state và tắt `loading`.
+   * @author baodang96
+   */
   const fetchNotifications = async () => {
     try {
       setLoading(true);
+      // Gọi đồng thời API lấy mảng dữ liệu thông báo (data) và số lượng thông báo chưa đọc (count)
       const [data, count] = await Promise.all([
         notificationService.getNotifications(0, 100),
         notificationService.getUnreadCount(),
       ]);
+      // Mảng danh sách thông báo đã được sắp xếp ưu tiên theo phân loại hệ thống và thời gian tạo mới nhất
       const sorted = [...data].sort((a, b) => {
+        // Trọng số ưu tiên của thông báo a (1 nếu thuộc loại SYSTEM, 2 nếu thuộc loại khác)
         const pA = a.tagType === 'SYSTEM' || a.type === 'SYSTEM' ? 1 : 2;
+        // Trọng số ưu tiên của thông báo b (1 nếu thuộc loại SYSTEM, 2 nếu thuộc loại khác)
         const pB = b.tagType === 'SYSTEM' || b.type === 'SYSTEM' ? 1 : 2;
         if (pA !== pB) return pA - pB;
         return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
@@ -28,10 +49,20 @@ export default function NotificationsPage() {
     }
   };
 
+  /**
+   * Hook khởi chạy một lần duy nhất khi component được gắn (mount) để tải danh sách thông báo ban đầu.
+   * @author baodang96
+   */
   useEffect(() => {
     fetchNotifications();
   }, []);
 
+  /**
+   * Hàm xử lý sự kiện đánh dấu toàn bộ thông báo của người dùng thành đã đọc.
+   * Cách hoạt động: Gọi API `markAllAsRead()` lên máy chủ, sau đó cập nhật thuộc tính `isRead: true`
+   * cho tất cả thông báo trong state `notifications` và đưa bộ đếm `unreadCount` về 0.
+   * @author baodang96
+   */
   const handleMarkAllAsRead = async () => {
     try {
       await notificationService.markAllAsRead();
@@ -42,6 +73,13 @@ export default function NotificationsPage() {
     }
   };
 
+  /**
+   * Hàm xử lý sự kiện khi người dùng nhấp chuột vào một mục thông báo cụ thể.
+   * Cách hoạt động: Nhận đối tượng thông báo `item`, kiểm tra nếu thông báo chưa được đọc (`!item.isRead`)
+   * thì gọi API đánh dấu đã đọc theo `item.id`, cập nhật trạng thái `isRead: true` cho mục đó trong state
+   * và giảm số lượng thông báo chưa đọc `unreadCount` đi 1 (đảm bảo không âm).
+   * @author baodang96
+   */
   const handleItemClick = async (item: NotificationItem) => {
     if (!item.isRead) {
       try {
@@ -56,12 +94,20 @@ export default function NotificationsPage() {
     }
   };
 
+  /**
+   * Hàm xử lý sự kiện xóa một thông báo khỏi danh sách.
+   * Cách hoạt động: Nhận sự kiện chuột `e` và mã thông báo `id`, ngăn sự kiện click lan lên thẻ cha
+   * (`e.stopPropagation()`), hiển thị hộp thoại xác nhận với người dùng; nếu đồng ý thì gọi API xóa thông báo,
+   * lọc bỏ thông báo đó khỏi state `notifications` và giảm `unreadCount` đi 1 nếu thông báo bị xóa chưa từng được đọc.
+   * @author baodang96
+   */
   const handleDelete = async (e: React.MouseEvent, id: number) => {
     e.stopPropagation();
     if (!confirm('Bạn có chắc chắn muốn xóa thông báo này?')) return;
     try {
       await notificationService.deleteNotification(id);
       setNotifications((prev) => prev.filter((n) => n.id !== id));
+      // Tìm lại đối tượng thông báo vừa xóa trong danh sách hiện tại để kiểm tra trạng thái chưa đọc
       const deletedItem = notifications.find((n) => n.id === id);
       if (deletedItem && !deletedItem.isRead) {
         setUnreadCount((prev) => Math.max(0, prev - 1));
@@ -71,20 +117,41 @@ export default function NotificationsPage() {
     }
   };
 
+  /**
+   * Hàm tiện ích định dạng chuỗi thời gian ISO sang định dạng ngày giờ dễ đọc cho người dùng Việt Nam.
+   * Cách hoạt động: Nhận chuỗi thời gian `dateString` (tùy chọn), nếu không có giá trị thì trả về chuỗi rỗng;
+   * ngược lại chuyển thành đối tượng `Date`, trích xuất giờ, phút, ngày, tháng, năm (bổ sung số 0 ở đầu nếu nhỏ hơn 10)
+   * và trả về chuỗi theo định dạng `HH:mm DD/MM/YYYY`.
+   * @author baodang96
+   */
   const formatTimestamp = (dateString?: string) => {
     if (!dateString) return '';
+    // Đối tượng Date được khởi tạo từ chuỗi thời gian của thông báo
     const date = new Date(dateString);
+    // Chuỗi giờ trong ngày được chuẩn hóa đủ 2 chữ số
     const hours = date.getHours().toString().padStart(2, '0');
+    // Chuỗi phút được chuẩn hóa đủ 2 chữ số
     const minutes = date.getMinutes().toString().padStart(2, '0');
+    // Chuỗi ngày trong tháng được chuẩn hóa đủ 2 chữ số
     const day = date.getDate().toString().padStart(2, '0');
+    // Chuỗi tháng trong năm (cộng thêm 1 do getMonth tính từ 0) chuẩn hóa đủ 2 chữ số
     const month = (date.getMonth() + 1).toString().padStart(2, '0');
+    // Số năm đầy đủ gồm 4 chữ số
     const year = date.getFullYear();
     return `${hours}:${minutes} ${day}/${month}/${year}`;
   };
 
-  // Tự động nhận diện hyperlink trong text
+  /**
+   * Hàm phân tích nội dung văn bản thông báo và tự động chuyển đổi các đường dẫn URL thành thẻ liên kết `<a>`.
+   * Cách hoạt động: Nhận chuỗi nội dung `content`, sử dụng biểu thức chính quy `urlRegex` để tách chuỗi thành
+   * các phần văn bản thường và URL; duyệt qua từng phần để kết xuất thẻ `<a>` mở trong tab mới (kèm chặn nổi bọt sự kiện click)
+   * đối với URL hoặc thẻ `<span>` đối với văn bản thông thường.
+   * @author baodang96
+   */
   const renderFormattedBody = (content: string) => {
+    // Biểu thức chính quy nhận diện các đường dẫn web bắt đầu bằng http:// hoặc https://
     const urlRegex = /(https?:\/\/[^\s]+)/g;
+    // Mảng các đoạn văn bản và đường dẫn URL sau khi tách chuỗi nội dung
     const parts = content.split(urlRegex);
 
     return parts.map((part, index) => {

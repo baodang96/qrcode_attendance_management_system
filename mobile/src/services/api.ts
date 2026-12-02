@@ -446,8 +446,8 @@ export async function adjustStudentScoreApi(
   data: { newScore: number; reason: string }
 ): Promise<AttendanceScore> {
   const res = await api.put<AttendanceScore>(
-    `/scores/sessions/${sessionId}/students/${studentId}/adjust`,
-    data
+    `/sessions/${sessionId}/scores/${studentId}`,
+    { score: data.newScore, reason: data.reason }
   );
   return res.data;
 }

@@ -1,131 +1,152 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!--
+  File cấu hình quản lý dự án và các thư viện phụ thuộc Maven (POM) cho hệ thống Backend điểm danh QR Code.
+  Tác giả: baodang96
+-->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <!-- Phiên bản mô hình POM chuẩn của Maven -->
   <modelVersion>4.0.0</modelVersion>
+  <!-- Kế thừa cấu hình cha từ Spring Boot Starter Parent phiên bản 3.2.5 để đồng bộ phiên bản các thư viện -->
   <parent>
     <groupId>org.springframework.boot</groupId>
     <artifactId>spring-boot-starter-parent</artifactId>
     <version>3.2.5</version>
     <relativePath/>
   </parent>
+  <!-- Định danh nhóm tổ chức/dự án của ứng dụng -->
   <groupId>com.example</groupId>
+  <!-- Tên định danh gói sản phẩm (artifact) của hệ thống API điểm danh -->
   <artifactId>attendance-api</artifactId>
+  <!-- Phiên bản phát triển hiện tại của ứng dụng -->
   <version>0.0.1-SNAPSHOT</version>
+  <!-- Tên hiển thị của dự án -->
   <name>attendance-api</name>
+  <!-- Mô tả ngắn gọn chức năng của dự án Backend điểm danh bằng mã QR -->
   <description>QR attendance backend</description>
+  <!-- Khai báo các thuộc tính cấu hình dùng chung trong toàn bộ file pom.xml -->
   <properties>
+    <!-- Phiên bản ngôn ngữ Java sử dụng để biên dịch và chạy ứng dụng (JDK 17) -->
     <java.version>17</java.version>
   </properties>
+  <!-- Danh sách các thư viện phụ thuộc (dependencies) phục vụ cho dự án -->
   <dependencies>
-    <!-- Web -->
+    <!-- Web: Thư viện xây dựng RESTful API, Spring MVC và nhúng máy chủ Tomcat -->
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-web</artifactId>
     </dependency>
-    <!-- Security -->
+    <!-- Security: Thư viện bảo mật Spring Security để xác thực và phân quyền người dùng -->
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-security</artifactId>
     </dependency>
-    <!-- Validation -->
+    <!-- Validation: Thư viện kiểm tra tính hợp lệ của dữ liệu đầu vào (Jakarta Bean Validation / Hibernate Validator) -->
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-validation</artifactId>
     </dependency>
-    <!-- JPA / Data -->
+    <!-- JPA / Data: Thư viện thao tác cơ sở dữ liệu quan hệ thông qua Spring Data JPA và Hibernate ORM -->
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-data-jpa</artifactId>
     </dependency>
-    <!-- H2 (dev) -->
+    <!-- H2 (dev): Cơ sở dữ liệu chạy trên bộ nhớ (in-memory) phục vụ phát triển cục bộ và kiểm thử tự động -->
     <dependency>
       <groupId>com.h2database</groupId>
       <artifactId>h2</artifactId>
       <scope>runtime</scope>
     </dependency>
-    <!-- PostgreSQL (prod) -->
+    <!-- PostgreSQL (prod): Trình điều khiển JDBC kết nối tới hệ quản trị cơ sở dữ liệu PostgreSQL ở môi trường thực tế -->
     <dependency>
       <groupId>org.postgresql</groupId>
       <artifactId>postgresql</artifactId>
       <scope>runtime</scope>
     </dependency>
-    <!-- JWT -->
+    <!-- JWT: Bộ thư viện JJWT (API, phần cài đặt thực thi và tích hợp Jackson JSON) để tạo và xác thực JSON Web Token -->
     <dependency>
       <groupId>io.jsonwebtoken</groupId>
       <artifactId>jjwt-api</artifactId>
       <version>0.11.5</version>
     </dependency>
+    <!-- Phần thực thi nội bộ của JJWT chỉ cần thiết ở thời điểm chạy (runtime) -->
     <dependency>
       <groupId>io.jsonwebtoken</groupId>
       <artifactId>jjwt-impl</artifactId>
       <version>0.11.5</version>
       <scope>runtime</scope>
     </dependency>
+    <!-- Phần tích hợp tuần tự hóa/giải tuần tự hóa JSON cho JJWT thông qua Jackson ở thời điểm chạy -->
     <dependency>
       <groupId>io.jsonwebtoken</groupId>
       <artifactId>jjwt-jackson</artifactId>
       <version>0.11.5</version>
       <scope>runtime</scope>
     </dependency>
-    <!-- QR Code Generation (ZXing) -->
+    <!-- QR Code Generation (ZXing): Thư viện lõi của Google ZXing dùng để mã hóa và sinh ma trận mã QR -->
     <dependency>
       <groupId>com.google.zxing</groupId>
       <artifactId>core</artifactId>
       <version>3.5.3</version>
     </dependency>
+    <!-- Thư viện mở rộng ZXing cho Java SE hỗ trợ xuất ma trận QR ra hình ảnh (PNG/BufferedImage) -->
     <dependency>
       <groupId>com.google.zxing</groupId>
       <artifactId>javase</artifactId>
       <version>3.5.3</version>
     </dependency>
-    <!-- Excel Import (Apache POI) -->
+    <!-- Excel Import (Apache POI): Thư viện đọc/ghi định dạng bảng tính Excel (.xlsx) phục vụ nhập/xuất danh sách sinh viên và điểm danh -->
     <dependency>
       <groupId>org.apache.poi</groupId>
       <artifactId>poi-ooxml</artifactId>
       <version>5.2.5</version>
     </dependency>
-    <!-- Lombok -->
+    <!-- Lombok: Thư viện hỗ trợ tự động sinh mã boilerplate (getter, setter, constructor, builder) lúc biên dịch -->
     <dependency>
       <groupId>org.projectlombok</groupId>
       <artifactId>lombok</artifactId>
       <optional>true</optional>
     </dependency>
-    <!-- Test -->
+    <!-- Test: Bộ công cụ kiểm thử tiêu chuẩn của Spring Boot (JUnit 5, Mockito, AssertJ, MockMvc) -->
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>
       <scope>test</scope>
     </dependency>
+    <!-- Thư viện hỗ trợ kiểm thử các luồng bảo mật và giả lập người dùng xác thực của Spring Security -->
     <dependency>
       <groupId>org.springframework.security</groupId>
       <artifactId>spring-security-test</artifactId>
       <scope>test</scope>
     </dependency>
-    <!-- Dotenv for loading .env file -->
+    <!-- Dotenv for loading .env file: Thư viện tự động nạp các biến môi trường từ tệp .env vào Spring Environment -->
     <dependency>
       <groupId>me.paulschwarz</groupId>
       <artifactId>spring-dotenv</artifactId>
       <version>4.0.0</version>
     </dependency>
-    <!-- WebSocket for Real-time Messaging (STOMP) -->
+    <!-- WebSocket for Real-time Messaging (STOMP): Thư viện hỗ trợ giao tiếp hai chiều thời gian thực qua WebSocket và giao thức STOMP -->
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-websocket</artifactId>
     </dependency>
-    <!-- Firebase Admin SDK for Push Notifications -->
+    <!-- Firebase Admin SDK for Push Notifications: Bộ SDK quản trị của Google Firebase dùng để gửi thông báo đẩy (FCM) tới thiết bị người dùng -->
     <dependency>
       <groupId>com.google.firebase</groupId>
       <artifactId>firebase-admin</artifactId>
       <version>9.4.3</version>
     </dependency>
   </dependencies>
+  <!-- Cấu hình quy trình đóng gói dự án (build) -->
   <build>
     <plugins>
+      <!-- Plugin đóng gói ứng dụng Spring Boot thành tệp thực thi JAR độc lập -->
       <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>
         <configuration>
+          <!-- Loại bỏ thư viện Lombok khỏi tệp JAR cuối cùng vì chỉ cần dùng ở giai đoạn biên dịch -->
           <excludes>
             <exclude>
               <groupId>org.projectlombok</groupId>

@@ -32,9 +32,9 @@ export default function CreateAnnouncementScreen() {
   const loadActiveCourses = async () => {
     setIsLoadingCourses(true);
     try {
-      // Gọi dashboard giảng viên để lấy các lớp học phần
-      const res = await api.get('/lecturer/dashboard');
-      const classes = res.data?.classes || [];
+      // Gọi API danh sách lớp học phần của giảng viên
+      const res = await api.get('/class-groups');
+      const classes = Array.isArray(res.data) ? res.data : [];
 
       // Lọc các lớp học phần ở học kỳ đang hoạt động (isCurrent === true hoặc isActive === true)
       const currentSemesterClasses = classes.filter((c: any) => {
@@ -266,7 +266,7 @@ export default function CreateAnnouncementScreen() {
                       </Text>
                     </View>
                     <Text className="text-[11px] text-gray-400 mt-0.5">
-                      {course.enrolledCount || 0} sinh viên • Học kỳ hiện tại
+                      {course.studentCount ?? course.enrolledCount ?? 0} sinh viên • {course.semester || 'Học kỳ hiện tại'}
                     </Text>
                   </View>
                 </TouchableOpacity>

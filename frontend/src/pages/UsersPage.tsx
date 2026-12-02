@@ -4,60 +4,121 @@ import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { classService, NominalClassDto } from '../services/classService';
 
+// Cấu trúc dữ liệu mô tả thông tin tài khoản người dùng trong hệ thống (Tác giả: baodang96)
 interface UserData {
+  // Mã định danh duy nhất (ID) của tài khoản người dùng trong cơ sở dữ liệu
   id: string | number;
+  // Mã số sinh viên, mã giảng viên hoặc mã quản trị viên
   studentCode?: string;
+  // Họ và tên đầy đủ của người dùng
   name: string;
+  // Địa chỉ email đăng nhập hệ thống của người dùng
   email: string;
+  // Vai trò phân quyền của tài khoản ('ADMIN', 'LECTURER', 'STUDENT')
   role: string;
+  // Giới tính của người dùng ('Nam' hoặc 'Nữ')
   gender?: string;
+  // Số điện thoại liên hệ của người dùng
   phone?: string;
+  // Ngày tháng năm sinh của người dùng
   dob?: string;
+  // Mã định danh của lớp danh nghĩa (lớp sinh hoạt cố định) mà sinh viên trực thuộc
   classGroupId?: string | number;
+  // Tên hiển thị của lớp danh nghĩa mà sinh viên trực thuộc
   classGroupName?: string;
+  // Trạng thái hoạt động của tài khoản (true: đang hoạt động, false: đã vô hiệu hóa / xóa mềm)
   status?: boolean;
+  // Thời điểm khởi tạo tài khoản trong hệ thống
   createdAt?: string;
+  // Thời điểm cập nhật thông tin tài khoản lần gần nhất
   updatedAt?: string;
 }
 
+/**
+ * Component trang Quản lý người dùng hệ thống (Sinh viên, Giảng viên, Quản trị viên).
+ * Cách thức hoạt động:
+ * - Lấy thông tin tài khoản đang đăng nhập từ `AuthContext` để xác định quyền Quản trị viên (`ADMIN`).
+ * - Tải danh sách toàn bộ tài khoản người dùng cùng danh sách lớp danh nghĩa từ API khi khởi chạy trang.
+ * - Hỗ trợ lọc danh sách theo vai trò ('ALL', 'ADMIN', 'LECTURER', 'STUDENT'), theo trạng thái kích hoạt và tìm kiếm theo tên/email/mã số.
+ * - Nếu người dùng là `ADMIN`, cho phép mở modal tạo tài khoản mới, chỉnh sửa thông tin tài khoản hoặc xóa mềm (chuyển `status = false`).
+ * @author baodang96
+ */
 export default function UsersPage() {
+  // Biến lấy thông tin người dùng hiện đang đăng nhập từ ngữ cảnh xác thực AuthContext
   const { user: currentUser } = useAuth();
+  // Biến cờ kiểm tra người dùng hiện tại có quyền Quản trị viên ('ADMIN') hay không để hiển thị các nút thao tác quản trị
   const isAdmin = currentUser?.role === 'ADMIN';
 
+  // State lưu trữ danh sách toàn bộ tài khoản người dùng tải về từ máy chủ
   const [users, setUsers] = useState<UserData[]>([]);
+  // State lưu trữ danh sách các lớp danh nghĩa (lớp sinh hoạt cố định) để chọn gán cho sinh viên
   const [nominalClasses, setNominalClasses] = useState<NominalClassDto[]>([]);
+  // State quản lý trạng thái đang tải dữ liệu danh sách người dùng từ API
   const [loading, setLoading] = useState(true);
+  // State lưu giá trị tab lọc theo vai trò người dùng (mặc định là 'ALL' - tất cả vai trò)
   const [filter, setFilter] = useState<string>('ALL');
+  // State lưu giá trị bộ lọc theo trạng thái tài khoản ('ALL', 'ACTIVE', 'INACTIVE')
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  // State lưu chuỗi từ khóa tìm kiếm người dùng theo họ tên, email, mã định danh hoặc ID
   const [search, setSearch] = useState('');
 
   // Create Modal State
+  // State điều khiển trạng thái đóng/mở hộp thoại (modal) thêm người dùng mới
   const [showCreateModal, setShowCreateModal] = useState(false);
+  // State lưu mã sinh viên / giảng viên / quản trị viên nhập trong biểu mẫu tạo mới
   const [createStudentCode, setCreateStudentCode] = useState('');
+  // State lưu họ và tên người dùng nhập trong biểu mẫu tạo mới
   const [createName, setCreateName] = useState('');
+  // State lưu địa chỉ email hệ thống nhập trong biểu mẫu tạo mới
   const [createEmail, setCreateEmail] = useState('');
+  // State lưu mật khẩu khởi tạo cho tài khoản mới (giá trị mặc định là '1111')
   const [createPassword, setCreatePassword] = useState('1111');
+  // State lưu vai trò phân quyền được chọn cho tài khoản mới (mặc định là 'STUDENT')
   const [createRole, setCreateRole] = useState('STUDENT');
+  // State lưu giới tính được chọn cho tài khoản mới (mặc định là 'Nam')
   const [createGender, setCreateGender] = useState('Nam');
+  // State lưu số điện thoại liên hệ nhập trong biểu mẫu tạo mới
   const [createPhone, setCreatePhone] = useState('');
+  // State lưu ngày sinh nhập trong biểu mẫu tạo mới
   const [createDob, setCreateDob] = useState('');
+  // State lưu mã lớp danh nghĩa được chọn cho sinh viên trong biểu mẫu tạo mới
   const [createClassGroupId, setCreateClassGroupId] = useState('');
+  // State quản lý trạng thái đang gửi yêu cầu khởi tạo tài khoản mới lên máy chủ
   const [creating, setCreating] = useState(false);
 
   // Edit Modal State
+  // State điều khiển trạng thái đóng/mở hộp thoại (modal) chỉnh sửa thông tin người dùng
   const [showEditModal, setShowEditModal] = useState(false);
+  // State lưu đối tượng người dùng hiện đang được chọn để chỉnh sửa thông tin
   const [editingUser, setEditingUser] = useState<UserData | null>(null);
+  // State lưu mã sinh viên / giảng viên đang chỉnh sửa trong biểu mẫu cập nhật
   const [editStudentCode, setEditStudentCode] = useState('');
+  // State lưu họ và tên người dùng đang chỉnh sửa trong biểu mẫu cập nhật
   const [editName, setEditName] = useState('');
+  // State lưu địa chỉ email hệ thống đang chỉnh sửa trong biểu mẫu cập nhật
   const [editEmail, setEditEmail] = useState('');
+  // State lưu vai trò người dùng đang chỉnh sửa trong biểu mẫu cập nhật
   const [editRole, setEditRole] = useState('STUDENT');
+  // State lưu giới tính người dùng đang chỉnh sửa trong biểu mẫu cập nhật
   const [editGender, setEditGender] = useState('Nam');
+  // State lưu số điện thoại người dùng đang chỉnh sửa trong biểu mẫu cập nhật
   const [editPhone, setEditPhone] = useState('');
+  // State lưu ngày sinh người dùng đang chỉnh sửa trong biểu mẫu cập nhật
   const [editDob, setEditDob] = useState('');
+  // State lưu mã lớp danh nghĩa của sinh viên đang chỉnh sửa trong biểu mẫu cập nhật
   const [editClassGroupId, setEditClassGroupId] = useState('');
+  // State lưu trạng thái hoạt động của tài khoản (true: hoạt động, false: vô hiệu hóa) trong biểu mẫu cập nhật
   const [editStatus, setEditStatus] = useState(true);
+  // State quản lý trạng thái đang gửi yêu cầu cập nhật thông tin người dùng lên máy chủ
   const [updating, setUpdating] = useState(false);
 
+  /**
+   * Hàm tải danh sách toàn bộ người dùng và danh sách lớp danh nghĩa từ máy chủ.
+   * Cách thức hoạt động: Bật cờ `loading`, sử dụng `Promise.all` gọi đồng thời API `GET /admin/users`
+   * và `classService.getNominalClasses()`, cập nhật dữ liệu nhận được vào state `users` và `nominalClasses`,
+   * ghi log nếu có lỗi xảy ra và tắt `loading` sau khi hoàn tất.
+   * Tác giả: baodang96
+   */
   const fetchUsers = () => {
     setLoading(true);
     Promise.all([
@@ -72,10 +133,23 @@ export default function UsersPage() {
       .finally(() => setLoading(false));
   };
 
+  /**
+   * Hook useEffect khởi chạy một lần duy nhất khi component được gắn (mount) lên giao diện để tải dữ liệu người dùng ban đầu.
+   * Cách thức hoạt động: Gọi hàm `fetchUsers()` ngay sau lần render đầu tiên.
+   * Tác giả: baodang96
+   */
   useEffect(() => {
     fetchUsers();
   }, []);
 
+  /**
+   * Hàm xử lý sự kiện gửi biểu mẫu (submit form) khởi tạo tài khoản người dùng mới.
+   * Cách thức hoạt động:
+   * - Ngăn hành vi tải lại trang mặc định của form (`e.preventDefault()`) và kiểm tra tính hợp lệ của các trường bắt buộc (Họ tên, Email, Mã SV/GV).
+   * - Bật trạng thái `creating`, gửi yêu cầu `POST /admin/users` kèm thông tin tài khoản (nếu để trống mật khẩu sẽ dùng mặc định '1111', chỉ gán lớp danh nghĩa nếu vai trò là 'STUDENT').
+   * - Sau khi tạo thành công, hiển thị thông báo, đóng modal, đặt lại toàn bộ các state của form về mặc định và gọi `fetchUsers()` để làm mới danh sách.
+   * Tác giả: baodang96
+   */
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!createName.trim() || !createEmail.trim()) {
@@ -121,6 +195,12 @@ export default function UsersPage() {
     }
   };
 
+  /**
+   * Hàm mở hộp thoại chỉnh sửa và nạp dữ liệu hiện tại của người dùng được chọn vào các trường của biểu mẫu cập nhật.
+   * Cách thức hoạt động: Nhận đối tượng người dùng `u` (`UserData`), gán thông tin chi tiết của `u` vào `editingUser`
+   * cùng các state `edit...` tương ứng, sau đó bật `showEditModal` lên `true` để hiển thị modal.
+   * Tác giả: baodang96
+   */
   const openEditModal = (u: UserData) => {
     setEditingUser(u);
     setEditStudentCode(u.studentCode || '');
@@ -135,6 +215,14 @@ export default function UsersPage() {
     setShowEditModal(true);
   };
 
+  /**
+   * Hàm xử lý sự kiện gửi biểu mẫu (submit form) lưu thông tin chỉnh sửa của người dùng.
+   * Cách thức hoạt động:
+   * - Ngăn hành vi submit mặc định, kiểm tra sự tồn tại của `editingUser` và tính hợp lệ của Họ tên, Email.
+   * - Bật cờ `updating`, gửi yêu cầu `PUT /admin/users/${editingUser.id}` với dữ liệu đã chỉnh sửa lên máy chủ.
+   * - Khi thành công, thông báo kết quả, đóng modal chỉnh sửa, xóa `editingUser` và gọi `fetchUsers()` để cập nhật lại bảng dữ liệu.
+   * Tác giả: baodang96
+   */
   const handleUpdateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingUser) return;
@@ -169,6 +257,12 @@ export default function UsersPage() {
     }
   };
 
+  /**
+   * Hàm thực hiện xóa mềm (vô hiệu hóa) tài khoản người dùng bằng cách chuyển trạng thái `status` sang `false`.
+   * Cách thức hoạt động: Nhận đối tượng người dùng `u`, hiển thị hộp thoại xác nhận `window.confirm`; nếu quản trị viên đồng ý
+   * thì gọi API `DELETE /admin/users/${u.id}`, thông báo kết quả thành công và tải lại danh sách người dùng qua `fetchUsers()`.
+   * Tác giả: baodang96
+   */
   const handleSoftDelete = async (u: UserData) => {
     if (!window.confirm(`Bạn có chắc chắn muốn chuyển tài khoản "${u.name}" sang trạng thái Vô Hiệu / Đã Xóa (status = false)?`)) {
       return;
@@ -184,12 +278,16 @@ export default function UsersPage() {
     }
   };
 
+  // Biến lưu danh sách người dùng sau khi đã lọc kết hợp theo vai trò, trạng thái tài khoản và từ khóa tìm kiếm
   const filtered = users.filter((u) => {
+    // Biến kiểm tra vai trò của tài khoản có khớp với bộ lọc vai trò hiện tại hay không
     const matchesRole = filter === 'ALL' || u.role === filter;
+    // Biến kiểm tra trạng thái hoạt động của tài khoản có khớp với bộ lọc trạng thái đang chọn hay không
     const matchesStatus =
       statusFilter === 'ALL' ||
       (statusFilter === 'ACTIVE' && u.status !== false) ||
       (statusFilter === 'INACTIVE' && u.status === false);
+    // Biến kiểm tra họ tên, email, mã định danh hoặc ID người dùng có chứa chuỗi tìm kiếm hay không
     const matchesSearch =
       u.name.toLowerCase().includes(search.toLowerCase()) ||
       u.email.toLowerCase().includes(search.toLowerCase()) ||
@@ -243,7 +341,9 @@ export default function UsersPage() {
         <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
           <div className="flex items-center gap-1 overflow-x-auto">
             {['ALL', 'ADMIN', 'LECTURER', 'STUDENT'].map((role) => {
+              // Biến đếm tổng số tài khoản thuộc từng nhóm vai trò để hiển thị trên nút tab lọc
               const count = role === 'ALL' ? users.length : users.filter((u) => u.role === role).length;
+              // Biến xác định nhãn tiếng Việt hiển thị tương ứng với từng mã vai trò
               const label =
                 role === 'ALL' ? 'Tất cả' : role === 'ADMIN' ? 'Quản trị' : role === 'LECTURER' ? 'Giảng viên' : 'Sinh viên';
               return (
@@ -269,8 +369,8 @@ export default function UsersPage() {
             className="input-field text-xs font-bold py-1.5 px-3 bg-[#f0f4fc] border border-iuh-200 cursor-pointer rounded-xl w-auto"
           >
             <option value="ALL">Tất cả trạng thái</option>
-            <option value="ACTIVE">🟢 Đang hoạt động (Status = true)</option>
-            <option value="INACTIVE">🔴 Đã vô hiệu / xóa (Status = false)</option>
+            <option value="ACTIVE"> Đang hoạt động (Status = true)</option>
+            <option value="INACTIVE"> Đã vô hiệu / xóa (Status = false)</option>
           </select>
         </div>
 
@@ -314,6 +414,7 @@ export default function UsersPage() {
                 </tr>
               ) : (
                 filtered.map((u) => {
+                  // Biến cờ kiểm tra xem tài khoản người dùng ở dòng hiện tại có đang hoạt động (status !== false) hay không
                   const isActive = u.status !== false;
                   return (
                     <tr key={u.id} className={`hover:bg-[#f0f4fc]/60 transition-colors ${!isActive ? 'bg-slate-50 opacity-75' : ''}`}>
@@ -731,8 +832,8 @@ export default function UsersPage() {
                   onChange={(e) => setEditStatus(e.target.value === 'true')}
                   className={`input-field font-bold cursor-pointer ${editStatus ? 'bg-emerald-50 text-emerald-900 border-emerald-300' : 'bg-rose-50 text-rose-900 border-rose-300'}`}
                 >
-                  <option value="true">🟢 Hoạt động (Status = true)</option>
-                  <option value="false">🔴 Vô hiệu hóa / Đã xóa (Status = false)</option>
+                  <option value="true"> Hoạt động (Status = true)</option>
+                  <option value="false"> Vô hiệu hóa / Đã xóa (Status = false)</option>
                 </select>
               </div>
 
@@ -760,4 +861,3 @@ export default function UsersPage() {
     </div>
   );
 }
-

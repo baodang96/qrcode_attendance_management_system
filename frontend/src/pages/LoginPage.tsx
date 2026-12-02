@@ -2,14 +2,35 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 
+/**
+ * Component trang Đăng Nhập Hệ Thống (IUH Smart Campus).
+ * Cách hoạt động: Quản lý dữ liệu biểu mẫu đăng nhập gồm email và mật khẩu, xử lý gửi yêu cầu
+ * xác thực thông qua AuthContext, hiển thị thông báo lỗi nếu thông tin không hợp lệ, điều hướng
+ * người dùng về trang chủ khi thành công và cung cấp các nút đăng nhập nhanh bằng tài khoản mẫu.
+ * @author baodang96
+ */
 export default function LoginPage() {
+  // State lưu địa chỉ email tài khoản do người dùng nhập vào ô input
   const [email, setEmail] = useState('');
+  // State lưu mật khẩu đăng nhập do người dùng nhập vào ô input
   const [password, setPassword] = useState('');
+  // State lưu chuỗi thông báo lỗi hiển thị khi quá trình xác thực thất bại
   const [error, setError] = useState('');
+  // State kiểm soát trạng thái đang gửi yêu cầu đăng nhập để vô hiệu hóa nút bấm và hiển thị biểu tượng xoay
   const [isLoading, setIsLoading] = useState(false);
+  // Hàm login lấy từ AuthContext dùng để gửi thông tin xác thực lên máy chủ và lưu phiên đăng nhập
   const { login } = useAuth();
+  // Hàm điều hướng của React Router dùng để chuyển trang sau khi đăng nhập thành công
   const navigate = useNavigate();
 
+  /**
+   * Hàm xử lý sự kiện khi người dùng nhấn nút gửi biểu mẫu đăng nhập.
+   * Cách hoạt động: Nhận sự kiện `e` từ form, ngăn hành vi tải lại trang mặc định của trình duyệt,
+   * xóa thông báo lỗi cũ, bật trạng thái `isLoading`, gọi hàm `login(email, password)` để xác thực.
+   * Nếu thành công thì chuyển hướng về trang chủ `'/'`, nếu thất bại thì trích xuất thông báo lỗi từ phản hồi API
+   * để hiển thị, và cuối cùng luôn tắt trạng thái `isLoading`.
+   * @author baodang96
+   */
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -25,12 +46,24 @@ export default function LoginPage() {
     }
   };
 
+  /**
+   * Hàm hỗ trợ đăng nhập nhanh bằng các tài khoản demo có sẵn theo từng vai trò.
+   * Cách hoạt động: Nhận tham số `preset` ('admin', 'lecturer', hoặc 'student'), tra cứu thông tin
+   * email và mật khẩu mẫu tương ứng từ bảng cấu hình `accounts`, cập nhật lên giao diện form,
+   * sau đó tự động gọi hàm `login` và chuyển hướng về trang chủ `'/'` nếu xác thực thành công.
+   * @author baodang96
+   */
   const quickLogin = async (preset: string) => {
+    // Bảng ánh xạ lưu thông tin email và mật khẩu mẫu ứng với từng vai trò người dùng để test nhanh
     const accounts: Record<string, { email: string; password: string }> = {
+      // Tài khoản mẫu dành cho vai trò Quản trị viên hệ thống
       admin: { email: 'admin@attendance.com', password: 'admin123' },
+      // Tài khoản mẫu dành cho vai trò Giảng viên
       lecturer: { email: 'lecturer@attendance.com', password: 'lecturer123' },
+      // Tài khoản mẫu dành cho vai trò Sinh viên
       student: { email: 'student46@attendance.com', password: 'student123' },
     };
+    // Đối tượng thông tin tài khoản demo được lấy ra theo khóa vai trò preset truyền vào
     const account = accounts[preset];
     if (account) {
       setEmail(account.email);

@@ -360,7 +360,7 @@ export default function LecturerSessionsScreen() {
 
   const filteredSessions = (sessions || []).filter((s) => {
     if (selectedSemester !== 'ALL') {
-      const group = (classGroups || []).find((g) => g.id === s.classGroupId);
+      const group = (classGroups || []).find((g) => String(g.id) === String(s.classGroupId));
       const sem = group?.semester || (group as any)?.semesterName;
       if (sem !== selectedSemester) {
         return false;
@@ -1237,10 +1237,10 @@ export default function LecturerSessionsScreen() {
               {loadingLessonStatus
                 ? 'Đang kiểm tra khung giờ buổi học...'
                 : lessonStatus?.canCreateQr
-                ? `🟢 Đang trong giờ Buổi ${lessonStatus.currentLesson?.lessonOrder} (Tiết ${lessonStatus.currentLesson?.startPeriod}-${lessonStatus.currentLesson?.endPeriod})`
+                ? ` Đang trong giờ Buổi ${lessonStatus.currentLesson?.lessonOrder} (Tiết ${lessonStatus.currentLesson?.startPeriod}-${lessonStatus.currentLesson?.endPeriod})`
                 : lessonStatus?.hasSession
-                ? '🟡 Buổi học này đã tạo mã QR (1 mã/buổi)'
-                : '🔴 Ngoài thời gian học của lớp'}
+                ? ' Buổi học này đã tạo mã QR (1 mã/buổi)'
+                : ' Ngoài thời gian học của lớp'}
             </Text>
             {Boolean(lessonStatus?.message) && (
               <Text className="text-[11px] text-figma-subtext">{lessonStatus.message}</Text>

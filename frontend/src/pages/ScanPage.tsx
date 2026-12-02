@@ -3,19 +3,51 @@ import { useSearchParams } from 'react-router-dom';
 import { Html5Qrcode } from 'html5-qrcode';
 import { attendanceService, AttendanceResponse } from '../services/attendanceService';
 
+/**
+ * Component trang Quét Mã QR Điểm Danh dành cho sinh viên (ScanPage).
+ * Cách thức hoạt động:
+ * - Cung cấp giao diện quét mã QR trực tiếp bằng camera thiết bị thông qua thư viện `Html5Qrcode`,
+ *   hỗ trợ chuyển đổi giữa camera sau (`environment`) và camera trước (`user`).
+ * - Tự động nhận diện tham số `token` trên URL (khi sinh viên quét bằng ứng dụng camera mặc định của điện thoại)
+ *   để gửi yêu cầu điểm danh ngay lập tức.
+ * - Cung cấp phương thức dự phòng nhập mã PIN 6 chữ số hiển thị trên màn hình máy chiếu của giảng viên
+ *   với cơ chế tự động chuyển ô nhập liệu.
+ * - Khi gửi điểm danh, tự động thu thập tọa độ GPS hiện tại của thiết bị và mã định danh trình duyệt (`webDeviceId`)
+ *   lưu trong `localStorage` để gửi lên backend xác thực vị trí và chống điểm danh hộ.
+ *
+ * @author baodang96
+ */
 export default function ScanPage() {
+  // Đối tượng đọc các tham số truy vấn (query params) trên URL hiện tại, dùng để lấy mã token QR nếu có
   const [searchParams] = useSearchParams();
+  // State lưu chuỗi mã token QR thu được từ việc quét camera hoặc đọc từ tham số URL
   const [qrToken, setQrToken] = useState('');
+  // State lưu mảng 6 chữ số của mã PIN điểm danh dự phòng tương ứng với 6 ô nhập liệu
   const [pinDigits, setPinDigits] = useState(['', '', '', '', '', '']);
+  // State lưu thông tin kết quả điểm danh thành công trả về từ máy chủ
   const [result, setResult] = useState<AttendanceResponse | null>(null);
+  // State lưu thông báo lỗi hiển thị cho người dùng khi mở camera hoặc xác thực điểm danh thất bại
   const [error, setError] = useState('');
+  // State cờ đánh dấu trạng thái đang gửi yêu cầu xác thực điểm danh lên máy chủ
   const [submitting, setSubmitting] = useState(false);
+  // State cờ đánh dấu trạng thái camera đang bật và thực hiện dò tìm mã QR
   const [scanning, setScanning] = useState(false);
+  // State lưu chế độ hướng camera hiện tại ('environment': camera sau, 'user': camera trước)
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
 
+  // Ref lưu trữ thực thể bộ quét Html5Qrcode hiện hành để điều khiển dừng/xóa tài nguyên camera
   const scannerRef = useRef<Html5Qrcode | null>(null);
+  // Ref lưu mảng tham chiếu tới 6 phần tử DOM input của mã PIN để điều khiển tự động chuyển focus
   const pinInputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
+  /**
+   * Hàm bất đồng bộ dùng để dừng luồng camera đang chạy và dọn dẹp giao diện vùng đọc QR.
+   * Cách thức hoạt động:
+   * - Kiểm tra nếu `scannerRef.current` tồn tại và đang quét (`isScanning`) thì gọi `stop()`, sau đó `clear()` và đặt lại ref về `null`.
+   * - Truy cập phần tử DOM `#qr-reader` để xóa toàn bộ HTML con và thuộc tính `style` inline do thư viện sinh ra nhằm tránh vỡ bố cục.
+   * - Cập nhật state `scanning` về `false`.
+   * Tác giả: baodang96
+   */
   const stopCamera = async () => {
     if (scannerRef.current) {
       try {
@@ -29,6 +61,7 @@ export default function ScanPage() {
       scannerRef.current = null;
     }
     // Dọn dẹp DOM và inline style của html5-qrcode để tránh xung đột layout flexbox
+    // Biến cục bộ tham chiếu tới phần tử DOM chứa khung hiển thị camera quét mã QR
     const qrElement = document.getElementById('qr-reader');
     if (qrElement) {
       qrElement.innerHTML = '';
@@ -37,13 +70,28 @@ export default function ScanPage() {
     setScanning(false);
   };
 
+  /**
+   * Hook useEffect đăng ký hàm dọn dẹp (cleanup) khi người dùng rời khỏi trang (component unmount).
+   * Cách thức hoạt động:
+   * - Trả về callback gọi `stopCamera()` để đảm bảo giải phóng phần cứng camera ngay khi thoát khỏi component.
+   * Tác giả: baodang96
+   */
   useEffect(() => {
     return () => {
       stopCamera();
     };
   }, []);
 
+  /**
+   * Hook useEffect theo dõi tham số truy vấn trên URL (`searchParams`) để tự động điểm danh bằng liên kết QR.
+   * Cách thức hoạt động:
+   * - Trích xuất giá trị `token` từ URL query string.
+   * - Nếu có `urlToken` và hiện chưa có kết quả (`!result`) cũng như chưa đang gửi yêu cầu (`!submitting`),
+   *   cập nhật state `qrToken` và gọi `handleSubmit(urlToken)` để xác thực điểm danh tự động.
+   * Tác giả: baodang96
+   */
   useEffect(() => {
+    // Biến cục bộ lưu giá trị mã token lấy từ tham số 'token' trên thanh địa chỉ URL
     const urlToken = searchParams.get('token');
     if (urlToken && !result && !submitting) {
       setQrToken(urlToken);
@@ -51,6 +99,18 @@ export default function ScanPage() {
     }
   }, [searchParams]);
 
+  /**
+   * Hàm bất đồng bộ khởi tạo và bật camera để quét mã QR trực tiếp trên trình duyệt.
+   * Cách thức hoạt động:
+   * - Nhận tham số `mode` ('environment' hoặc 'user', mặc định lấy từ state `facingMode`).
+   * - Xóa thông báo lỗi và kết quả điểm danh cũ, dừng phiên quét trước đó nếu còn đang chạy, rồi bật cờ `scanning`.
+   * - Khởi tạo đối tượng `Html5Qrcode('qr-reader')` và gọi `scanner.start` với tốc độ 15 FPS và vùng quét 250x250.
+   * - Khi giải mã thành công mã QR (`decodedText`): kích hoạt rung phản hồi trên thiết bị di động (nếu hỗ trợ),
+   *   tắt camera, lưu `qrToken` và gọi `handleSubmit(decodedText)`.
+   * - Nếu xảy ra lỗi (chưa cấp quyền camera hoặc thiết bị không có camera): đặt lại state/ref, dọn dẹp DOM `#qr-reader`
+   *   và hiển thị thông báo hướng dẫn người dùng cấp quyền hoặc dùng mã PIN dự phòng.
+   * Tác giả: baodang96
+   */
   const startCamera = async (mode: 'environment' | 'user' = facingMode) => {
     setError('');
     setResult(null);
@@ -65,6 +125,7 @@ export default function ScanPage() {
     setScanning(true);
 
     try {
+      // Biến cục bộ khởi tạo thực thể bộ quét mã QR gắn vào phần tử DOM có id 'qr-reader'
       const scanner = new Html5Qrcode('qr-reader');
       scannerRef.current = scanner;
 
@@ -75,6 +136,7 @@ export default function ScanPage() {
           qrbox: { width: 250, height: 250 },
           aspectRatio: 1.0,
         },
+        // Hàm callback được gọi tự động khi camera nhận diện và giải mã thành công chuỗi nội dung mã QR (Tác giả: baodang96)
         (decodedText: string) => {
           // Rung nhẹ nếu thiết bị hỗ trợ
           if (navigator.vibrate) {
@@ -86,6 +148,7 @@ export default function ScanPage() {
           setQrToken(decodedText);
           handleSubmit(decodedText);
         },
+        // Hàm callback nhận thông báo lỗi trên từng khung hình chưa tìm thấy mã QR (bỏ qua không xử lý) (Tác giả: baodang96)
         () => {
           // Bỏ qua các frame chưa tìm thấy mã QR
         }
@@ -93,6 +156,7 @@ export default function ScanPage() {
     } catch (err: any) {
       setScanning(false);
       scannerRef.current = null;
+      // Biến cục bộ tham chiếu tới phần tử DOM '#qr-reader' để dọn sạch nội dung khi mở camera thất bại
       const qrElement = document.getElementById('qr-reader');
       if (qrElement) {
         qrElement.innerHTML = '';
@@ -106,7 +170,16 @@ export default function ScanPage() {
     }
   };
 
+  /**
+   * Hàm bất đồng bộ chuyển đổi luân phiên giữa camera trước và camera sau của thiết bị.
+   * Cách thức hoạt động:
+   * - Xác định chế độ camera tiếp theo (`nextMode`) ngược với `facingMode` hiện tại và cập nhật vào state.
+   * - Gọi `stopCamera()` để giải phóng hoàn toàn luồng camera đang chạy.
+   * - Đặt hẹn giờ 250ms rồi gọi `startCamera(nextMode)` để mở lại camera với hướng mới mượt mà trên thiết bị di động.
+   * Tác giả: baodang96
+   */
   const toggleCameraFacing = async () => {
+    // Biến cục bộ xác định hướng camera kế tiếp ('user' nếu đang là 'environment' và ngược lại)
     const nextMode = facingMode === 'environment' ? 'user' : 'environment';
     setFacingMode(nextMode);
     await stopCamera();
@@ -115,8 +188,17 @@ export default function ScanPage() {
     }, 250);
   };
 
+  /**
+   * Hàm xử lý sự kiện khi người dùng nhập hoặc thay đổi ký tự tại một ô của mã PIN 6 số dự phòng.
+   * Cách thức hoạt động:
+   * - Nhận chỉ số vị trí ô `index` (0..5) và chuỗi giá trị vừa nhập `value`.
+   * - Nếu người dùng dán/nhập nhiều hơn 1 ký tự thì chỉ cắt lấy ký tự cuối cùng, sau đó cập nhật vào mảng `pinDigits`.
+   * - Nếu ô vừa được điền ký tự và chưa phải ô cuối cùng (`index < 5`), tự động chuyển con trỏ (focus) sang ô kế tiếp.
+   * Tác giả: baodang96
+   */
   const handlePinChange = (index: number, value: string) => {
     if (value.length > 1) value = value.slice(-1);
+    // Biến cục bộ tạo bản sao mảng 6 chữ số PIN hiện tại để cập nhật chữ số mới tại vị trí index
     const newDigits = [...pinDigits];
     newDigits[index] = value;
     setPinDigits(newDigits);
@@ -126,21 +208,44 @@ export default function ScanPage() {
     }
   };
 
+  /**
+   * Hàm xử lý sự kiện nhấn phím trên từng ô nhập mã PIN để hỗ trợ xóa lùi mượt mà.
+   * Cách thức hoạt động:
+   * - Nhận chỉ số ô hiện tại `index` và đối tượng sự kiện bàn phím `e`.
+   * - Nếu người dùng nhấn phím `Backspace` trong khi ô hiện tại đang rỗng và `index > 0`,
+   *   tự động lùi con trỏ (focus) về ô liền trước (`index - 1`).
+   * Tác giả: baodang96
+   */
   const handlePinKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Backspace' && !pinDigits[index] && index > 0) {
       pinInputRefs.current[index - 1]?.focus();
     }
   };
 
+  /**
+   * Hàm bất đồng bộ thực hiện thu thập thông tin xác thực và gửi yêu cầu điểm danh lên máy chủ.
+   * Cách thức hoạt động:
+   * - Nhận tham số tùy chọn `token` (từ camera/URL); nếu không có thì dùng state `qrToken` hoặc ghép 6 chữ số PIN theo mẫu `PIN_xxxxxx`.
+   * - Làm sạch chuỗi token nếu nội dung quét được là một URL chứa `token=...` hoặc có phần neo `#`.
+   * - Kiểm tra nếu chuỗi token trống thì báo lỗi yêu cầu quét QR hoặc nhập đủ 6 số PIN.
+   * - Bật cờ `submitting`, tự động yêu cầu tọa độ GPS độ chính xác cao từ trình duyệt (timeout 6000ms).
+   * - Đọc hoặc khởi tạo mới mã định danh trình duyệt `webDeviceId` trong `localStorage` (`attendance_device_id`).
+   * - Gọi `attendanceService.submitAttendance(tokenToUse, lat, lon, webDeviceId)` để ghi nhận điểm danh;
+   *   lưu phản hồi vào `result` nếu thành công hoặc cập nhật thông báo `error` nếu thất bại, sau đó tắt `submitting`.
+   * Tác giả: baodang96
+   */
   const handleSubmit = async (token?: string) => {
+    // Biến cục bộ lưu chuỗi token sẽ dùng để gửi xác thực (ưu tiên tham số truyền vào, sau đó đến state qrToken)
     let tokenToUse = token || qrToken;
 
+    // Biến cục bộ ghép mảng 6 ô số PIN thành một chuỗi liền mạch
     const fullPin = pinDigits.join('');
     if (!tokenToUse && fullPin.length === 6) {
       tokenToUse = `PIN_${fullPin}`;
     }
 
     if (tokenToUse.includes('token=')) {
+      // Biến cục bộ lưu kết quả đối chiếu regex nhằm bóc tách giá trị tham số token từ chuỗi URL đầy đủ
       const match = tokenToUse.match(/token=([^&#]+)/);
       if (match) tokenToUse = match[1];
     }
@@ -158,9 +263,12 @@ export default function ScanPage() {
     setResult(null);
 
     // 🗺️ Tự động lấy tọa độ GPS của thiết bị nếu được cấp quyền
+    // Biến cục bộ lưu vĩ độ (latitude) hiện tại của thiết bị sinh viên
     let lat: number | undefined;
+    // Biến cục bộ lưu kinh độ (longitude) hiện tại của thiết bị sinh viên
     let lon: number | undefined;
     try {
+      // Biến cục bộ lưu đối tượng vị trí địa lý thu được từ Geolocation API của trình duyệt
       const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
         navigator.geolocation.getCurrentPosition(resolve, reject, {
           enableHighAccuracy: true,
@@ -174,10 +282,13 @@ export default function ScanPage() {
     }
 
     // 📱 Lấy hoặc khởi tạo Device ID của trình duyệt
+    // Biến cục bộ lưu mã định danh thiết bị web gửi kèm yêu cầu để kiểm soát thiết bị điểm danh
     let webDeviceId: string | undefined;
     try {
+      // Biến cục bộ đọc mã định danh thiết bị đã được lưu trữ trước đó trong localStorage
       let saved = localStorage.getItem('attendance_device_id');
       if (!saved) {
+        // Biến cục bộ sinh chuỗi định danh ngẫu nhiên UUID khi trình duyệt chưa từng lưu mã thiết bị
         const rawUuid = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2) + Date.now();
         saved = 'WEB-' + rawUuid;
         localStorage.setItem('attendance_device_id', saved);
@@ -186,9 +297,11 @@ export default function ScanPage() {
     } catch {}
 
     try {
+      // Biến cục bộ lưu kết quả phản hồi điểm danh từ API máy chủ
       const response = await attendanceService.submitAttendance(tokenToUse, lat, lon, webDeviceId);
       setResult(response);
     } catch (err: any) {
+      // Biến cục bộ trích xuất thông báo lỗi từ phản hồi API hoặc dùng câu thông báo mặc định
       const msg =
         err.response?.data?.message ||
         'Không thể điểm danh. Mã QR có thể đã hết hạn hoặc bạn nằm ngoài bán kính GPS';

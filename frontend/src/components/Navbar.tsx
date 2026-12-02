@@ -1,34 +1,69 @@
-import { useState, useRef, useEffect } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import { useAuth } from "../contexts/AuthContext";
-import notificationService, {
-  NotificationItem,
-} from "../services/notificationService";
-import { chatService } from "../services/chatService";
+/**
+ * File: Navbar.tsx
+ * Mô tả: Component thanh điều hướng trên cùng (Header/Navbar) của hệ thống Quản lý Điểm danh QR IUH Smart Campus.
+ * Tác giả: baodang96
+ */
+import { useState, useRef, useEffect } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useAuth } from '../contexts/AuthContext';
+import notificationService, { NotificationItem } from '../services/notificationService';
+import { chatService } from '../services/chatService';
 
+/**
+ * Component thanh điều hướng chính (Navbar) hiển thị logo thương hiệu, danh sách liên kết điều hướng theo vai trò,
+ * chuông thông báo kèm số lượng chưa đọc (tự động cập nhật định kỳ) và menu tài khoản người dùng.
+ * Cách hoạt động: Lấy thông tin xác thực từ AuthContext, lắng nghe thay đổi đường dẫn hiện tại để tô sáng mục đang chọn,
+ * tải định kỳ số lượng thông báo và tin nhắn chưa đọc mỗi 10 giây, đồng thời quản lý đóng/mở các menu thả xuống.
+ * @returns Phần tử JSX biểu diễn thanh Header điều hướng của ứng dụng.
+ * @author baodang96
+ */
 export default function Navbar() {
+  // Lấy thông tin người dùng đang đăng nhập (user) và hàm xử lý đăng xuất (logout) từ ngữ cảnh xác thực AuthContext
   const { user, logout } = useAuth();
+  // Biến lưu thông tin vị trí đường dẫn URL hiện tại để kiểm tra trạng thái active của các mục trên thanh điều hướng
   const location = useLocation();
+  // Hàm điều hướng chương trình dùng để chuyển trang khi người dùng nhấp vào thông báo hoặc mục trong menu
   const navigate = useNavigate();
 
+  // State quản lý trạng thái đóng/mở của menu thả xuống dành cho tài khoản cá nhân người dùng
   const [menuOpen, setMenuOpen] = useState(false);
+  // State quản lý trạng thái đóng/mở của hộp thoại thả xuống hiển thị danh sách thông báo nhanh
   const [notifOpen, setNotifOpen] = useState(false);
+  // State lưu trữ tổng số lượng thông báo chưa đọc của người dùng để hiển thị huy hiệu trên biểu tượng chuông
   const [unreadCount, setUnreadCount] = useState<number>(0);
+  // State lưu trữ tổng số lượng tin nhắn trò chuyện chưa đọc để hiển thị huy hiệu đỏ trên mục Tin nhắn
   const [unreadMessages, setUnreadMessages] = useState<number>(0);
+  // State lưu danh sách các thông báo gần nhất được tải về khi người dùng mở hộp thoại chuông thông báo
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  // State đánh dấu trạng thái đang tải dữ liệu danh sách thông báo từ máy chủ để hiển thị thông điệp chờ
   const [loadingNotifs, setLoadingNotifs] = useState(false);
 
   // Settings State
-  const [language, setLanguage] = useState<"VI" | "EN">("VI");
+  // State lưu trữ tùy chọn ngôn ngữ giao diện hiện tại ('VI' cho Tiếng Việt hoặc 'EN' cho Tiếng Anh)
+  const [language, setLanguage] = useState<'VI' | 'EN'>('VI');
+  // State lưu trữ trạng thái bật/tắt chế độ giao diện tối (Dark Mode)
   const [darkMode, setDarkMode] = useState<boolean>(false);
 
+  // Ref tham chiếu trực tiếp đến phần tử DOM bao bọc menu tài khoản để phát hiện thao tác nhấp chuột ra bên ngoài
   const menuRef = useRef<HTMLDivElement>(null);
+  // Ref tham chiếu trực tiếp đến phần tử DOM bao bọc hộp thoại thông báo để phát hiện thao tác nhấp chuột ra bên ngoài
   const notifRef = useRef<HTMLDivElement>(null);
 
   // Load unread counts & listen for click outside
+  /**
+   * Hook useEffect theo dõi thông tin người dùng (user) để tải số lượng thông báo và tin nhắn chưa đọc ngay khi đăng nhập
+   * và thiết lập bộ đếm thời gian cập nhật tự động mỗi 10 giây, dọn dẹp interval khi unmount hoặc đổi người dùng.
+   * Tác giả: baodang96
+   */
   useEffect(() => {
+    /**
+     * Hàm bất đồng bộ gọi API lấy số thông báo chưa đọc và tổng số tin nhắn chưa đọc (đối với Sinh viên/Giảng viên),
+     * sau đó cập nhật vào các state unreadCount và unreadMessages tương ứng.
+     * @author baodang96
+     */
     const loadCounts = async () => {
       try {
+        // Biến lưu số lượng thông báo chưa đọc nhận được từ API dịch vụ thông báo
         const count = await notificationService.getUnreadCount();
         setUnreadCount(count);
       } catch (err) {
@@ -37,11 +72,10 @@ export default function Navbar() {
 
       if (user?.role === "STUDENT" || user?.role === "LECTURER") {
         try {
+          // Biến lưu danh sách các cuộc trò chuyện của người dùng được tải từ dịch vụ chat
           const convs = await chatService.getConversations();
-          const totalUnreadChat = (convs || []).reduce(
-            (sum, c) => sum + (c.unreadCount || 0),
-            0,
-          );
+          // Biến cộng dồn tổng số tin nhắn chưa đọc từ tất cả các cuộc trò chuyện hiện có
+          const totalUnreadChat = (convs || []).reduce((sum, c) => sum + (c.unreadCount || 0), 0);
           setUnreadMessages(totalUnreadChat);
         } catch (err) {
           // quiet error
@@ -51,13 +85,25 @@ export default function Navbar() {
 
     if (user) {
       loadCounts();
+      // Biến lưu ID của bộ lặp thời gian gọi lại hàm loadCounts mỗi 10.000ms (10 giây) để cập nhật số lượng chưa đọc
       const interval = setInterval(loadCounts, 10000);
       return () => clearInterval(interval);
     }
   }, [user]);
 
   // Click outside to close submenu & notifications
+  /**
+   * Hook useEffect đăng ký sự kiện lắng nghe thao tác nhấn chuột (mousedown) trên toàn trang tài liệu
+   * nhằm tự động đóng menu tài khoản và hộp thoại thông báo khi người dùng nhấp ra ngoài vùng hiển thị.
+   * Tác giả: baodang96
+   */
   useEffect(() => {
+    /**
+     * Hàm xử lý sự kiện nhấn chuột trên document: kiểm tra xem phần tử đích (event.target) có nằm ngoài
+     * menuRef hoặc notifRef hay không để đóng các hộp thoại thả xuống tương ứng.
+     * @param event Đối tượng sự kiện chuột MouseEvent phát sinh khi người dùng nhấn chuột.
+     * @author baodang96
+     */
     function handleClickOutside(event: MouseEvent) {
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
         setMenuOpen(false);
@@ -73,20 +119,31 @@ export default function Navbar() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
+  /**
+   * Hàm xử lý sự kiện khi người dùng nhấn vào biểu tượng chuông thông báo:
+   * đảo trạng thái đóng/mở hộp thoại; nếu mở ra thì gọi song song API lấy 10 thông báo đầu tiên và số lượng chưa đọc,
+   * sau đó sắp xếp ưu tiên thông báo Hệ thống lên trước rồi đến thời gian mới nhất và cập nhật vào state.
+   * @author baodang96
+   */
   const handleOpenNotif = async () => {
+    // Biến xác định trạng thái đóng/mở kế tiếp của hộp thoại thông báo sau khi người dùng nhấp chuột
     const nextState = !notifOpen;
     setNotifOpen(nextState);
     if (nextState) {
       setLoadingNotifs(true);
       try {
+        // Mảng kết quả giải cấu trúc gồm danh sách 10 thông báo đầu tiên (list) và số lượng thông báo chưa đọc (count)
         const [list, count] = await Promise.all([
           notificationService.getNotifications(0, 10),
           notificationService.getUnreadCount(),
         ]);
         // Sắp xếp: Ưu tiên Hệ thống trước (tagType === 'SYSTEM' || type === 'SYSTEM'), sau đó Giảng viên, cùng cấp xếp theo thời gian mới nhất
+        // Mảng sao chép và sắp xếp lại danh sách thông báo theo độ ưu tiên loại thông báo và thời gian tạo giảm dần
         const sorted = [...list].sort((a, b) => {
-          const pA = a.tagType === "SYSTEM" || a.type === "SYSTEM" ? 1 : 2;
-          const pB = b.tagType === "SYSTEM" || b.type === "SYSTEM" ? 1 : 2;
+          // Biến trọng số ưu tiên của thông báo a (1 nếu là thông báo hệ thống, 2 nếu là loại khác)
+          const pA = a.tagType === 'SYSTEM' || a.type === 'SYSTEM' ? 1 : 2;
+          // Biến trọng số ưu tiên của thông báo b (1 nếu là thông báo hệ thống, 2 nếu là loại khác)
+          const pB = b.tagType === 'SYSTEM' || b.type === 'SYSTEM' ? 1 : 2;
           if (pA !== pB) return pA - pB;
           return (
             new Date(b.createdAt || 0).getTime() -
@@ -103,6 +160,11 @@ export default function Navbar() {
     }
   };
 
+  /**
+   * Hàm bất đồng bộ đánh dấu tất cả thông báo của người dùng thành đã đọc:
+   * gọi API markAllAsRead, cập nhật cờ isRead = true cho mọi phần tử trong state notifications và đặt unreadCount về 0.
+   * @author baodang96
+   */
   const handleMarkAllRead = async () => {
     try {
       await notificationService.markAllAsRead();
@@ -113,6 +175,12 @@ export default function Navbar() {
     }
   };
 
+  /**
+   * Hàm xử lý khi người dùng nhấp vào một mục thông báo cụ thể trong danh sách thả xuống:
+   * nếu thông báo chưa đọc thì gọi API đánh dấu đã đọc và giảm bộ đếm chưa đọc đi 1, sau đó đóng hộp thoại và chuyển sang trang /notifications.
+   * @param item Đối tượng thông báo NotificationItem mà người dùng vừa nhấp chọn.
+   * @author baodang96
+   */
   const handleNotifItemClick = async (item: NotificationItem) => {
     if (!item.isRead) {
       try {
@@ -129,19 +197,40 @@ export default function Navbar() {
     navigate("/notifications");
   };
 
+  /**
+   * Hàm tiện ích định dạng chuỗi thời gian ISO thành chuỗi ngày giờ dễ đọc theo định dạng "HH:mm DD/MM/YYYY".
+   * @param dateString Chuỗi thời gian đầu vào (có thể không xác định); trả về chuỗi rỗng nếu không có giá trị.
+   * @returns Chuỗi thời gian đã định dạng "HH:mm DD/MM/YYYY" hoặc chuỗi rỗng.
+   * @author baodang96
+   */
   const formatTimestamp = (dateString?: string) => {
-    if (!dateString) return "";
+    if (!dateString) return '';
+    // Đối tượng Date được khởi tạo từ chuỗi thời gian đầu vào để trích xuất giờ, phút, ngày, tháng, năm
     const date = new Date(dateString);
-    const hours = date.getHours().toString().padStart(2, "0");
-    const minutes = date.getMinutes().toString().padStart(2, "0");
-    const day = date.getDate().toString().padStart(2, "0");
-    const month = (date.getMonth() + 1).toString().padStart(2, "0");
+    // Chuỗi giờ trong ngày được chuẩn hóa đủ 2 chữ số (bổ sung số 0 ở đầu nếu nhỏ hơn 10)
+    const hours = date.getHours().toString().padStart(2, '0');
+    // Chuỗi phút được chuẩn hóa đủ 2 chữ số (bổ sung số 0 ở đầu nếu nhỏ hơn 10)
+    const minutes = date.getMinutes().toString().padStart(2, '0');
+    // Chuỗi ngày trong tháng được chuẩn hóa đủ 2 chữ số
+    const day = date.getDate().toString().padStart(2, '0');
+    // Chuỗi tháng trong năm (cộng 1 vì getMonth trả về từ 0 đến 11) được chuẩn hóa đủ 2 chữ số
+    const month = (date.getMonth() + 1).toString().padStart(2, '0');
+    // Số năm đầy đủ gồm 4 chữ số của mốc thời gian
     const year = date.getFullYear();
     return `${hours}:${minutes} ${day}/${month}/${year}`;
   };
 
+  /**
+   * Hàm tiện ích tạo chữ cái viết tắt (tối đa 2 ký tự in hoa) từ họ tên người dùng để hiển thị trên ảnh đại diện (Avatar).
+   * Cách hoạt động: Nếu không có tên trả về 'U'; nếu tên có từ 2 từ trở lên thì ghép chữ cái đầu của từ đầu tiên và từ cuối cùng;
+   * ngược lại lấy 2 ký tự đầu tiên của tên và chuyển thành chữ in hoa.
+   * @param name Chuỗi họ tên của người dùng.
+   * @returns Chuỗi ký tự viết tắt in hoa đại diện cho tên người dùng.
+   * @author baodang96
+   */
   const getInitials = (name?: string) => {
-    if (!name) return "U";
+    if (!name) return 'U';
+    // Mảng các từ trong họ tên sau khi loại bỏ khoảng trắng thừa ở hai đầu và tách theo khoảng trắng
     const parts = name.trim().split(/\s+/);
     if (parts.length >= 2) {
       return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
@@ -149,9 +238,22 @@ export default function Navbar() {
     return name.slice(0, 2).toUpperCase();
   };
 
+  /**
+   * Hàm kiểm tra đường dẫn truyền vào có trùng khớp với đường dẫn URL hiện tại của trình duyệt hay không.
+   * @param path Chuỗi đường dẫn cần kiểm tra (ví dụ: '/', '/classes', '/scan').
+   * @returns Giá trị boolean: true nếu đang ở đúng đường dẫn đó, ngược lại false.
+   * @author baodang96
+   */
   const isActive = (path: string) => location.pathname === path;
+  // Mảng danh sách các mục điều hướng được lọc phù hợp với vai trò (role) của người dùng hiện tại
   const navItems = getNavItems(user?.role);
 
+  /**
+   * Hàm trả về nhãn hiển thị tiếng Việt và lớp CSS màu sắc tương ứng cho huy hiệu vai trò người dùng.
+   * @param role Mã vai trò người dùng ('ADMIN', 'LECTURER', 'STUDENT' hoặc chuỗi khác).
+   * @returns Đối tượng chứa nhãn hiển thị (label) và chuỗi class Tailwind định dạng nền/chữ/viền (bg).
+   * @author baodang96
+   */
   const getRoleBadge = (role?: string) => {
     switch (role) {
       case "ADMIN":
@@ -177,8 +279,14 @@ export default function Navbar() {
     }
   };
 
+  // Biến lưu đối tượng thông tin huy hiệu (nhãn và màu sắc CSS) ứng với vai trò của người dùng đang đăng nhập
   const roleInfo = getRoleBadge(user?.role);
 
+  /**
+   * Hàm chuyển đổi qua lại giữa chế độ giao diện Tối (Dark Mode) và Sáng (Light Mode),
+   * đồng thời hiển thị thông báo xác nhận trạng thái giao diện vừa chuyển đổi.
+   * @author baodang96
+   */
   const toggleDarkMode = () => {
     setDarkMode(!darkMode);
     alert(
@@ -188,8 +296,14 @@ export default function Navbar() {
     );
   };
 
+  /**
+   * Hàm chuyển đổi ngôn ngữ giao diện giữa Tiếng Việt ('VI') và Tiếng Anh ('EN'),
+   * cập nhật state language và hiển thị hộp thoại thông báo ngôn ngữ mới được chọn.
+   * @author baodang96
+   */
   const toggleLanguage = () => {
-    const nextLang = language === "VI" ? "EN" : "VI";
+    // Biến xác định mã ngôn ngữ kế tiếp sẽ được áp dụng ('EN' nếu hiện tại là 'VI', ngược lại là 'VI')
+    const nextLang = language === 'VI' ? 'EN' : 'VI';
     setLanguage(nextLang);
     alert(
       `Đã đổi ngôn ngữ giao diện sang: ${nextLang === "VI" ? "Tiếng Việt 🇻🇳" : "English 🇬🇧"}`,
@@ -406,6 +520,7 @@ export default function Navbar() {
                   <div className="p-2 border-t border-slate-100 text-center bg-white">
                     <button
                       onClick={() => {
+                        // Đóng hộp thoại thông báo và chuyển hướng sang trang quản lý toàn bộ thông báo (Tác giả: baodang96)
                         setNotifOpen(false);
                         navigate("/notifications");
                       }}
@@ -458,30 +573,21 @@ export default function Navbar() {
                     </p>
                   </div>
 
-                  {/* Section 1: Navigation Links */}
-                  <div className="space-y-0.5 py-1">
-                    <button
-                      onClick={() => {
-                        setMenuOpen(false);
-                        navigate("/");
-                      }}
-                      className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-[#022448] hover:bg-[#f0f4fc] hover:text-[#0055c9] flex items-center gap-3 transition-colors"
-                    >
-                      <svg
-                        className="w-4 h-4 text-slate-400"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"
-                        />
-                      </svg>
-                      <span>Trang chủ</span>
-                    </button>
+                {/* Section 1: Navigation Links */}
+                <div className="space-y-0.5 py-1">
+                  <button
+                    onClick={() => {
+                      // Đóng menu tài khoản và điều hướng về trang Tổng quan (Tác giả: baodang96)
+                      setMenuOpen(false);
+                      navigate('/');
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-[#022448] hover:bg-[#f0f4fc] hover:text-[#0055c9] flex items-center gap-3 transition-colors"
+                  >
+                    <svg className="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
+                    </svg>
+                    <span>Trang chủ</span>
+                  </button>
 
                     {user?.role === "STUDENT" ? (
                       <button
@@ -539,6 +645,7 @@ export default function Navbar() {
 
                     <button
                       onClick={() => {
+                        // Đóng menu tài khoản và chuyển đến trang lịch sử điểm danh của sinh viên (Tác giả: baodang96)
                         setMenuOpen(false);
                         alert(
                           "Tài liệu Hướng dẫn sử dụng Hệ thống QR Điểm Danh IUH",
@@ -564,6 +671,7 @@ export default function Navbar() {
 
                     <button
                       onClick={() => {
+                        // Đóng menu tài khoản và chuyển đến trang chiếu QR điểm danh lớp học phần (Tác giả: baodang96)
                         setMenuOpen(false);
                         navigate("/notifications");
                       }}
@@ -586,80 +694,81 @@ export default function Navbar() {
                     </button>
                   </div>
 
-                  {/* Section 2: Account Settings & Profile Link (Matching Image 1) */}
-                  <div className="pt-2 border-t border-iuh-100 space-y-0.5">
-                    <button
-                      onClick={() => {
-                        setMenuOpen(false);
-                        navigate("/profile");
-                      }}
-                      className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-bold text-[#022448] hover:bg-[#e5eeff] hover:text-[#0055c9] flex items-center gap-3 transition-colors"
-                    >
-                      <svg
-                        className="w-4 h-4 text-slate-500"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
-                        />
-                      </svg>
-                      <span>Thông tin cá nhân</span>
-                    </button>
+                  <button
+                    onClick={() => {
+                      // Đóng menu tài khoản và hiển thị thông báo tài liệu hướng dẫn sử dụng hệ thống (Tác giả: baodang96)
+                      setMenuOpen(false);
+                      alert('Tài liệu Hướng dẫn sử dụng Hệ thống QR Điểm Danh IUH');
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-[#022448] hover:bg-[#f0f4fc] hover:text-[#0055c9] flex items-center gap-3 transition-colors"
+                  >
+                    <svg className="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+                    </svg>
+                    <span>Hướng dẫn sử dụng</span>
+                  </button>
 
-                    <button
-                      onClick={() => {
-                        setMenuOpen(false);
-                        alert("Vui lòng nhập mật khẩu mới của bạn");
-                      }}
-                      className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-bold text-[#022448] hover:bg-[#e5eeff] hover:text-[#0055c9] flex items-center gap-3 transition-colors"
-                    >
-                      <svg
-                        className="w-4 h-4 text-slate-500"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"
-                        />
-                      </svg>
-                      <span>Đổi mật khẩu</span>
-                    </button>
-                  </div>
+                  <button
+                    onClick={() => {
+                      // Đóng menu tài khoản và điều hướng tới trang danh sách thông báo (Tác giả: baodang96)
+                      setMenuOpen(false);
+                      navigate('/notifications');
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-[#022448] hover:bg-[#f0f4fc] hover:text-[#0055c9] flex items-center gap-3 transition-colors"
+                  >
+                    <svg className="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                    </svg>
+                    <span>Thông báo</span>
+                  </button>
+                </div>
 
-                  {/* Section 3: Logout Action (Red Text matching Image 1) */}
-                  <div className="pt-2 border-t border-iuh-100">
-                    <button
-                      onClick={() => {
-                        setMenuOpen(false);
-                        logout();
-                      }}
-                      className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-extrabold text-rose-600 hover:bg-rose-50 flex items-center gap-3 transition-colors"
-                    >
-                      <svg
-                        className="w-4 h-4 text-rose-600"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
-                        />
-                      </svg>
-                      <span>Đăng xuất</span>
-                    </button>
-                  </div>
+                {/* Section 2: Account Settings & Profile Link (Matching Image 1) */}
+                <div className="pt-2 border-t border-iuh-100 space-y-0.5">
+                  <button
+                    onClick={() => {
+                      // Đóng menu tài khoản và chuyển hướng tới trang hồ sơ cá nhân (Tác giả: baodang96)
+                      setMenuOpen(false);
+                      navigate('/profile');
+                    }}
+                    className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-bold text-[#022448] hover:bg-[#e5eeff] hover:text-[#0055c9] flex items-center gap-3 transition-colors"
+                  >
+                    <svg className="w-4 h-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                    </svg>
+                    <span>Thông tin cá nhân</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      // Đóng menu tài khoản và hiển thị hộp thoại nhắc nhập mật khẩu mới (Tác giả: baodang96)
+                      setMenuOpen(false);
+                      alert('Vui lòng nhập mật khẩu mới của bạn');
+                    }}
+                    className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-bold text-[#022448] hover:bg-[#e5eeff] hover:text-[#0055c9] flex items-center gap-3 transition-colors"
+                  >
+                    <svg className="w-4 h-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
+                    </svg>
+                    <span>Đổi mật khẩu</span>
+                  </button>
+                </div>
+
+                {/* Section 3: Logout Action (Red Text matching Image 1) */}
+                <div className="pt-2 border-t border-iuh-100">
+                  <button
+                    onClick={() => {
+                      // Đóng menu tài khoản và gọi hàm đăng xuất khỏi phiên làm việc hiện tại (Tác giả: baodang96)
+                      setMenuOpen(false);
+                      logout();
+                    }}
+                    className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-extrabold text-rose-600 hover:bg-rose-50 flex items-center gap-3 transition-colors"
+                  >
+                    <svg className="w-4 h-4 text-rose-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                    </svg>
+                    <span>Đăng xuất</span>
+                  </button>
                 </div>
               )}
             </div>
@@ -692,7 +801,17 @@ export default function Navbar() {
   );
 }
 
+/**
+ * Hàm xây dựng danh sách các mục điều hướng (đường dẫn, nhãn tiếng Việt và biểu tượng SVG) dựa trên vai trò của người dùng.
+ * Cách hoạt động: Khởi tạo mục mặc định 'Tổng quan' cho mọi người dùng; bổ sung các mục quản lý lớp, chiếu QR, báo cáo nếu là LECTURER hoặc ADMIN;
+ * bổ sung mục quét QR, lịch sử cá nhân, điểm chuyên cần nếu là STUDENT; bổ sung quản lý người dùng nếu là ADMIN;
+ * và bổ sung mục Tin nhắn nếu là STUDENT hoặc LECTURER.
+ * @param role Chuỗi mã vai trò của người dùng ('ADMIN' | 'LECTURER' | 'STUDENT' | undefined).
+ * @returns Mảng các đối tượng cấu hình mục điều hướng hiển thị trên thanh Navbar.
+ * @author baodang96
+ */
 function getNavItems(role?: string) {
+  // Mảng lưu danh sách các mục điều hướng trên thanh menu, khởi tạo sẵn mục Tổng quan chung cho mọi vai trò
   const items = [
     {
       path: "/",
