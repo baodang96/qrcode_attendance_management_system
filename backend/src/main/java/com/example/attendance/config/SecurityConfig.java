@@ -1,6 +1,8 @@
 package com.example.attendance.config;
 
 import com.example.attendance.security.JwtAuthenticationFilter;
+import jakarta.servlet.http.HttpServletResponse;
+import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -18,8 +20,6 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
-
-import java.util.List;
 
 /**
  * Lớp cấu hình bảo mật trung tâm của Spring Security cho toàn bộ hệ thống REST API và WebSocket.
@@ -80,8 +80,8 @@ public class SecurityConfig {
             .headers(headers -> headers.frameOptions(frame -> frame.sameOrigin()))
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
-        return http.build();
-    }
+    return http.build();
+  }
 
     /**
      * Khởi tạo nguồn cấu hình chính sách chia sẻ tài nguyên xuyên nguồn (CORS) cho phép Frontend/Mobile gọi API.

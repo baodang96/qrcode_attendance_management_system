@@ -39,7 +39,9 @@ function AppRoutes() {
   if (isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#f0f4fc]">
-        <div className="animate-pulse-soft text-[#0055c9] text-lg font-bold">Đang tải...</div>
+        <div className="animate-pulse-soft text-[#0055c9] text-lg font-bold">
+          Đang tải...
+        </div>
       </div>
     );
   }
@@ -163,6 +165,7 @@ function Layout({ children }: { children: React.ReactNode }) {
     <div className="min-h-screen bg-[#f0f4fc]">
       <Navbar />
       <main>{children}</main>
+      <AiAssistantWidget />
     </div>
   );
 }

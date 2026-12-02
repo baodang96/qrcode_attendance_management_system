@@ -70,7 +70,7 @@ export default function Navbar() {
         // quiet error
       }
 
-      if (user?.role === 'STUDENT' || user?.role === 'LECTURER') {
+      if (user?.role === "STUDENT" || user?.role === "LECTURER") {
         try {
           // Biến lưu danh sách các cuộc trò chuyện của người dùng được tải từ dịch vụ chat
           const convs = await chatService.getConversations();
@@ -108,12 +108,15 @@ export default function Navbar() {
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
         setMenuOpen(false);
       }
-      if (notifRef.current && !notifRef.current.contains(event.target as Node)) {
+      if (
+        notifRef.current &&
+        !notifRef.current.contains(event.target as Node)
+      ) {
         setNotifOpen(false);
       }
     }
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
   /**
@@ -132,7 +135,7 @@ export default function Navbar() {
         // Mảng kết quả giải cấu trúc gồm danh sách 10 thông báo đầu tiên (list) và số lượng thông báo chưa đọc (count)
         const [list, count] = await Promise.all([
           notificationService.getNotifications(0, 10),
-          notificationService.getUnreadCount()
+          notificationService.getUnreadCount(),
         ]);
         // Sắp xếp: Ưu tiên Hệ thống trước (tagType === 'SYSTEM' || type === 'SYSTEM'), sau đó Giảng viên, cùng cấp xếp theo thời gian mới nhất
         // Mảng sao chép và sắp xếp lại danh sách thông báo theo độ ưu tiên loại thông báo và thời gian tạo giảm dần
@@ -142,12 +145,15 @@ export default function Navbar() {
           // Biến trọng số ưu tiên của thông báo b (1 nếu là thông báo hệ thống, 2 nếu là loại khác)
           const pB = b.tagType === 'SYSTEM' || b.type === 'SYSTEM' ? 1 : 2;
           if (pA !== pB) return pA - pB;
-          return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+          return (
+            new Date(b.createdAt || 0).getTime() -
+            new Date(a.createdAt || 0).getTime()
+          );
         });
         setNotifications(sorted);
         setUnreadCount(count);
       } catch (err) {
-        console.error('Failed to load notifications dropdown:', err);
+        console.error("Failed to load notifications dropdown:", err);
       } finally {
         setLoadingNotifs(false);
       }
@@ -165,7 +171,7 @@ export default function Navbar() {
       setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
       setUnreadCount(0);
     } catch (err) {
-      console.error('Failed to mark all as read:', err);
+      console.error("Failed to mark all as read:", err);
     }
   };
 
@@ -180,15 +186,15 @@ export default function Navbar() {
       try {
         await notificationService.markAsRead(item.id);
         setNotifications((prev) =>
-          prev.map((n) => (n.id === item.id ? { ...n, isRead: true } : n))
+          prev.map((n) => (n.id === item.id ? { ...n, isRead: true } : n)),
         );
         setUnreadCount((prev) => Math.max(0, prev - 1));
       } catch (err) {
-        console.error('Failed to mark as read:', err);
+        console.error("Failed to mark as read:", err);
       }
     }
     setNotifOpen(false);
-    navigate('/notifications');
+    navigate("/notifications");
   };
 
   /**
@@ -250,10 +256,26 @@ export default function Navbar() {
    */
   const getRoleBadge = (role?: string) => {
     switch (role) {
-      case 'ADMIN': return { label: 'QUẢN TRỊ VIÊN', bg: 'bg-purple-100 text-purple-800 border-purple-200' };
-      case 'LECTURER': return { label: 'GIẢNG VIÊN', bg: 'bg-[#e5eeff] text-[#0055c9] border-[#adc8f5]' };
-      case 'STUDENT': return { label: 'SINH VIÊN', bg: 'bg-[#d1fae5] text-[#065f46] border-[#a7f3d0]' };
-      default: return { label: role || '', bg: 'bg-slate-100 text-slate-700 border-slate-200' };
+      case "ADMIN":
+        return {
+          label: "QUẢN TRỊ VIÊN",
+          bg: "bg-purple-100 text-purple-800 border-purple-200",
+        };
+      case "LECTURER":
+        return {
+          label: "GIẢNG VIÊN",
+          bg: "bg-[#e5eeff] text-[#0055c9] border-[#adc8f5]",
+        };
+      case "STUDENT":
+        return {
+          label: "SINH VIÊN",
+          bg: "bg-[#d1fae5] text-[#065f46] border-[#a7f3d0]",
+        };
+      default:
+        return {
+          label: role || "",
+          bg: "bg-slate-100 text-slate-700 border-slate-200",
+        };
     }
   };
 
@@ -267,7 +289,11 @@ export default function Navbar() {
    */
   const toggleDarkMode = () => {
     setDarkMode(!darkMode);
-    alert(!darkMode ? 'Đã kích hoạt chế độ Tối (Dark Mode) cho giao diện IUH Smart Campus!' : 'Đã chuyển sang chế độ Sáng (Light Mode)');
+    alert(
+      !darkMode
+        ? "Đã kích hoạt chế độ Tối (Dark Mode) cho giao diện IUH Smart Campus!"
+        : "Đã chuyển sang chế độ Sáng (Light Mode)",
+    );
   };
 
   /**
@@ -279,7 +305,9 @@ export default function Navbar() {
     // Biến xác định mã ngôn ngữ kế tiếp sẽ được áp dụng ('EN' nếu hiện tại là 'VI', ngược lại là 'VI')
     const nextLang = language === 'VI' ? 'EN' : 'VI';
     setLanguage(nextLang);
-    alert(`Đã đổi ngôn ngữ giao diện sang: ${nextLang === 'VI' ? 'Tiếng Việt 🇻🇳' : 'English 🇬🇧'}`);
+    alert(
+      `Đã đổi ngôn ngữ giao diện sang: ${nextLang === "VI" ? "Tiếng Việt 🇻🇳" : "English 🇬🇧"}`,
+    );
   };
 
   return (
@@ -290,14 +318,26 @@ export default function Navbar() {
           <div className="flex items-center gap-2.5 shrink-0">
             <Link to="/" className="flex items-center gap-2 group">
               <div className="w-9 h-9 rounded-xl bg-[#0055c9] flex items-center justify-center shadow-md shadow-iuh-500/25 group-hover:scale-105 transition-transform shrink-0">
-                <svg className="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-                    d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
+                <svg
+                  className="w-5 h-5 text-white"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"
+                  />
                 </svg>
               </div>
               <div className="flex flex-col">
                 <span className="text-sm font-black font-display tracking-tight text-[#022448] flex items-center gap-1.5 whitespace-nowrap">
-                  IUH <span className="text-[#0055c9] font-semibold text-[11px] bg-[#e5eeff] px-1.5 py-0.5 rounded border border-[#adc8f5]">Smart Campus</span>
+                  IUH{" "}
+                  <span className="text-[#0055c9] font-semibold text-[11px] bg-[#e5eeff] px-1.5 py-0.5 rounded border border-[#adc8f5]">
+                    Smart Campus
+                  </span>
                 </span>
                 <span className="text-[10px] text-slate-500 font-semibold uppercase tracking-wider hidden 2xl:block whitespace-nowrap">
                   Hệ thống Quản lý Điểm danh QR
@@ -321,15 +361,15 @@ export default function Navbar() {
                   to={item.path}
                   className={`px-2 xl:px-2.5 2xl:px-3 py-1.5 rounded-lg text-xs 2xl:text-[13px] font-extrabold transition-all duration-200 flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                     isActive(item.path)
-                      ? 'bg-[#0055c9] text-white shadow-sm'
-                      : 'text-[#43474e] hover:text-[#0055c9] hover:bg-white'
+                      ? "bg-[#0055c9] text-white shadow-sm"
+                      : "text-[#43474e] hover:text-[#0055c9] hover:bg-white"
                   }`}
                 >
                   {item.icon}
                   <span>{item.label}</span>
-                  {item.path === '/messages' && unreadMessages > 0 && (
+                  {item.path === "/messages" && unreadMessages > 0 && (
                     <span className="bg-red-500 text-white text-[10px] font-black rounded-full min-w-[18px] h-[18px] px-1 flex items-center justify-center shadow-sm -ml-0.5">
-                      {unreadMessages > 99 ? '99+' : unreadMessages}
+                      {unreadMessages > 99 ? "99+" : unreadMessages}
                     </span>
                   )}
                 </Link>
@@ -347,12 +387,22 @@ export default function Navbar() {
                 aria-label="Thông báo"
                 title="Thông báo"
               >
-                <svg className="w-5 h-5 text-slate-700" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                <svg
+                  className="w-5 h-5 text-slate-700"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={1.8}
+                    d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
+                  />
                 </svg>
                 {unreadCount > 0 && (
                   <span className="absolute -top-1 -right-1 bg-[#adc8f5] text-[#0055c9] text-[11px] font-bold rounded-full min-w-[20px] h-5 px-1 flex items-center justify-center border-2 border-white shadow-sm">
-                    {unreadCount > 99 ? '99+' : unreadCount}
+                    {unreadCount > 99 ? "99+" : unreadCount}
                   </span>
                 )}
               </button>
@@ -363,9 +413,13 @@ export default function Navbar() {
                   {/* Dropdown Header */}
                   <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
                     <div>
-                      <h3 className="font-extrabold text-sm text-[#022448]">Thông báo</h3>
+                      <h3 className="font-extrabold text-sm text-[#022448]">
+                        Thông báo
+                      </h3>
                       <p className="text-[11px] text-slate-500 font-medium">
-                        {unreadCount > 0 ? `${unreadCount} thông báo chưa đọc` : '0 thông báo chưa đọc'}
+                        {unreadCount > 0
+                          ? `${unreadCount} thông báo chưa đọc`
+                          : "0 thông báo chưa đọc"}
                       </p>
                     </div>
                     {unreadCount > 0 && (
@@ -382,16 +436,20 @@ export default function Navbar() {
                   {/* Dropdown Items List */}
                   <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
                     {loadingNotifs ? (
-                      <div className="py-8 text-center text-xs text-slate-400">Đang tải thông báo...</div>
+                      <div className="py-8 text-center text-xs text-slate-400">
+                        Đang tải thông báo...
+                      </div>
                     ) : notifications.length === 0 ? (
-                      <div className="py-8 text-center text-xs text-slate-400">Không có thông báo nào</div>
+                      <div className="py-8 text-center text-xs text-slate-400">
+                        Không có thông báo nào
+                      </div>
                     ) : (
                       notifications.map((item) => (
                         <div
                           key={item.id}
                           onClick={() => handleNotifItemClick(item)}
                           className={`p-3.5 hover:bg-slate-50 cursor-pointer transition-colors ${
-                            !item.isRead ? 'bg-blue-50/25' : ''
+                            !item.isRead ? "bg-blue-50/25" : ""
                           }`}
                         >
                           {/* Title & Tag */}
@@ -405,19 +463,39 @@ export default function Navbar() {
                               </h4>
                             </div>
 
-                            {item.tagType === 'USER' ? (
+                            {item.tagType === "USER" ? (
                               <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-[#0055c9] border border-blue-200">
-                                <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                                <svg
+                                  className="w-3 h-3"
+                                  fill="none"
+                                  viewBox="0 0 24 24"
+                                  stroke="currentColor"
+                                >
+                                  <path
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    strokeWidth={2}
+                                    d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
+                                  />
                                 </svg>
-                                <span>{item.tag || 'Giảng viên'}</span>
+                                <span>{item.tag || "Giảng viên"}</span>
                               </span>
                             ) : (
                               <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
-                                <svg className="w-3 h-3 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                                <svg
+                                  className="w-3 h-3 text-slate-500"
+                                  fill="none"
+                                  viewBox="0 0 24 24"
+                                  stroke="currentColor"
+                                >
+                                  <path
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    strokeWidth={2}
+                                    d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"
+                                  />
                                 </svg>
-                                <span>{item.tag || 'Hệ thống'}</span>
+                                <span>{item.tag || "Hệ thống"}</span>
                               </span>
                             )}
                           </div>
@@ -444,7 +522,7 @@ export default function Navbar() {
                       onClick={() => {
                         // Đóng hộp thoại thông báo và chuyển hướng sang trang quản lý toàn bộ thông báo (Tác giả: baodang96)
                         setNotifOpen(false);
-                        navigate('/notifications');
+                        navigate("/notifications");
                       }}
                       className="text-xs font-bold text-[#0055c9] hover:underline w-full py-1.5 transition-colors"
                     >
@@ -474,20 +552,26 @@ export default function Navbar() {
                   <span className="text-xs font-bold text-[#022448] group-hover:text-[#0055c9] transition-colors truncate w-full">
                     {user?.name}
                   </span>
-                  <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded border whitespace-nowrap ${roleInfo.bg}`}>
+                  <span
+                    className={`text-[9px] font-bold px-1.5 py-0.2 rounded border whitespace-nowrap ${roleInfo.bg}`}
+                  >
                     {roleInfo.label}
                   </span>
                 </div>
               </div>
 
-            {/* Account Submenu Dropdown Popover (Matching Image 1 IUH Portal style) */}
-            {menuOpen && (
-              <div className="absolute right-0 mt-3 w-80 bg-white rounded-2xl shadow-2xl border border-iuh-200 p-3 z-50 animate-fade-in space-y-2">
-                {/* Header User Summary */}
-                <div className="px-3 py-2.5 border-b border-iuh-100">
-                  <p className="font-extrabold text-sm text-[#022448]">{user?.name}</p>
-                  <p className="text-xs text-slate-400 font-mono mt-0.5 truncate">{user?.email}</p>
-                </div>
+              {/* Account Submenu Dropdown Popover (Matching Image 1 IUH Portal style) */}
+              {menuOpen && (
+                <div className="absolute right-0 mt-3 w-80 bg-white rounded-2xl shadow-2xl border border-iuh-200 p-3 z-50 animate-fade-in space-y-2">
+                  {/* Header User Summary */}
+                  <div className="px-3 py-2.5 border-b border-iuh-100">
+                    <p className="font-extrabold text-sm text-[#022448]">
+                      {user?.name}
+                    </p>
+                    <p className="text-xs text-slate-400 font-mono mt-0.5 truncate">
+                      {user?.email}
+                    </p>
+                  </div>
 
                 {/* Section 1: Navigation Links */}
                 <div className="space-y-0.5 py-1">
@@ -505,36 +589,110 @@ export default function Navbar() {
                     <span>Trang chủ</span>
                   </button>
 
-                  {user?.role === 'STUDENT' ? (
+                    {user?.role === "STUDENT" ? (
+                      <button
+                        onClick={() => {
+                          setMenuOpen(false);
+                          navigate("/attendance");
+                        }}
+                        className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-[#022448] hover:bg-[#f0f4fc] hover:text-[#0055c9] flex items-center gap-3 transition-colors"
+                      >
+                        <svg
+                          className="w-4 h-4 text-slate-400"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          stroke="currentColor"
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth={2}
+                            d="M12 14l9-5-9-5-9 5 9 5z"
+                          />
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth={2}
+                            d="M12 14l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0112 20.055a11.952 11.952 0 01-6.824-2.998 12.078 12.078 0 01.665-6.479L12 14z"
+                          />
+                        </svg>
+                        <span>Khóa thực tập & Lịch sử</span>
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => {
+                          setMenuOpen(false);
+                          navigate("/sessions");
+                        }}
+                        className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-[#022448] hover:bg-[#f0f4fc] hover:text-[#0055c9] flex items-center gap-3 transition-colors"
+                      >
+                        <svg
+                          className="w-4 h-4 text-slate-400"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          stroke="currentColor"
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth={2}
+                            d="M12 14l9-5-9-5-9 5 9 5z"
+                          />
+                        </svg>
+                        <span>Chiếu QR Lớp Học Phần</span>
+                      </button>
+                    )}
+
                     <button
                       onClick={() => {
                         // Đóng menu tài khoản và chuyển đến trang lịch sử điểm danh của sinh viên (Tác giả: baodang96)
                         setMenuOpen(false);
-                        navigate('/attendance');
+                        alert(
+                          "Tài liệu Hướng dẫn sử dụng Hệ thống QR Điểm Danh IUH",
+                        );
                       }}
                       className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-[#022448] hover:bg-[#f0f4fc] hover:text-[#0055c9] flex items-center gap-3 transition-colors"
                     >
-                      <svg className="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 14l9-5-9-5-9 5 9 5z" />
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 14l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0112 20.055a11.952 11.952 0 01-6.824-2.998 12.078 12.078 0 01.665-6.479L12 14z" />
+                      <svg
+                        className="w-4 h-4 text-slate-400"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeWidth={2}
+                          d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"
+                        />
                       </svg>
-                      <span>Khóa thực tập & Lịch sử</span>
+                      <span>Hướng dẫn sử dụng</span>
                     </button>
-                  ) : (
+
                     <button
                       onClick={() => {
                         // Đóng menu tài khoản và chuyển đến trang chiếu QR điểm danh lớp học phần (Tác giả: baodang96)
                         setMenuOpen(false);
-                        navigate('/sessions');
+                        navigate("/notifications");
                       }}
                       className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-[#022448] hover:bg-[#f0f4fc] hover:text-[#0055c9] flex items-center gap-3 transition-colors"
                     >
-                      <svg className="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 14l9-5-9-5-9 5 9 5z" />
+                      <svg
+                        className="w-4 h-4 text-slate-400"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeWidth={2}
+                          d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
+                        />
                       </svg>
-                      <span>Chiếu QR Lớp Học Phần</span>
+                      <span>Thông báo</span>
                     </button>
-                  )}
+                  </div>
 
                   <button
                     onClick={() => {
@@ -612,11 +770,10 @@ export default function Navbar() {
                     <span>Đăng xuất</span>
                   </button>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
-      </div>
 
         {/* Mobile & Tablet Nav (< 1024px) */}
         <div className="lg:hidden flex gap-1.5 pb-2.5 overflow-x-auto">
@@ -626,14 +783,14 @@ export default function Navbar() {
               to={item.path}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 ${
                 isActive(item.path)
-                  ? 'bg-[#0055c9] text-white'
-                  : 'text-[#022448] hover:bg-[#e5eeff] bg-white border border-iuh-200'
+                  ? "bg-[#0055c9] text-white"
+                  : "text-[#022448] hover:bg-[#e5eeff] bg-white border border-iuh-200"
               }`}
             >
               <span>{item.label}</span>
-              {item.path === '/messages' && unreadMessages > 0 && (
+              {item.path === "/messages" && unreadMessages > 0 && (
                 <span className="bg-red-500 text-white text-[10px] font-black rounded-full min-w-[16px] h-4 px-1 flex items-center justify-center">
-                  {unreadMessages > 99 ? '99+' : unreadMessages}
+                  {unreadMessages > 99 ? "99+" : unreadMessages}
                 </span>
               )}
             </Link>
@@ -657,98 +814,188 @@ function getNavItems(role?: string) {
   // Mảng lưu danh sách các mục điều hướng trên thanh menu, khởi tạo sẵn mục Tổng quan chung cho mọi vai trò
   const items = [
     {
-      path: '/',
-      label: 'Tổng quan',
+      path: "/",
+      label: "Tổng quan",
       icon: (
-        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+        <svg
+          className="w-4 h-4"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"
+          />
         </svg>
-      )
+      ),
     },
   ];
 
-  if (role === 'LECTURER' || role === 'ADMIN') {
+  if (role === "LECTURER" || role === "ADMIN") {
     items.push({
-      path: '/classes',
-      label: 'Quản Lý Lớp',
+      path: "/classes",
+      label: "Quản Lý Lớp",
       icon: (
-        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 01-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+        <svg
+          className="w-4 h-4"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 01-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"
+          />
         </svg>
-      )
+      ),
     });
     items.push({
-      path: '/sessions',
-      label: 'Chiếu QR Điểm Danh',
+      path: "/sessions",
+      label: "Chiếu QR Điểm Danh",
       icon: (
-        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
+        <svg
+          className="w-4 h-4"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"
+          />
         </svg>
-      )
+      ),
     });
     items.push({
-      path: '/reports',
-      label: 'Báo Cáo & Thống Kê',
+      path: "/reports",
+      label: "Báo Cáo & Thống Kê",
       icon: (
-        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+        <svg
+          className="w-4 h-4"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"
+          />
         </svg>
-      )
+      ),
     });
   }
 
-  if (role === 'STUDENT') {
+  if (role === "STUDENT") {
     items.push({
-      path: '/scan',
-      label: 'Quét QR Điểm Danh',
+      path: "/scan",
+      label: "Quét QR Điểm Danh",
       icon: (
-        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+        <svg
+          className="w-4 h-4"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"
+          />
         </svg>
-      )
+      ),
     });
     items.push({
-      path: '/attendance',
-      label: 'Lịch Sử Cá Nhân',
+      path: "/attendance",
+      label: "Lịch Sử Cá Nhân",
       icon: (
-        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+        <svg
+          className="w-4 h-4"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"
+          />
         </svg>
-      )
+      ),
     });
     items.push({
-      path: '/scores',
-      label: 'Điểm Chuyên Cần',
+      path: "/scores",
+      label: "Điểm Chuyên Cần",
       icon: (
-        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+        <svg
+          className="w-4 h-4"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"
+          />
         </svg>
-      )
+      ),
     });
   }
 
-  if (role === 'ADMIN') {
+  if (role === "ADMIN") {
     items.push({
-      path: '/users',
-      label: 'Quản Lý Người Dùng',
+      path: "/users",
+      label: "Quản Lý Người Dùng",
       icon: (
-        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+        <svg
+          className="w-4 h-4"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"
+          />
         </svg>
-      )
+      ),
     });
   }
 
   // Tin nhắn / Chat chỉ dành cho Giảng viên và Sinh viên (bỏ Quản trị viên)
-  if (role === 'STUDENT' || role === 'LECTURER') {
+  if (role === "STUDENT" || role === "LECTURER") {
     items.push({
-      path: '/messages',
-      label: 'Tin nhắn',
+      path: "/messages",
+      label: "Tin nhắn",
       icon: (
-        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+        <svg
+          className="w-4 h-4"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"
+          />
         </svg>
-      )
+      ),
     });
   }
 

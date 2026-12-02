@@ -101,6 +101,13 @@ export default function LecturerLayout() {
 
       {/* Hidden sub-screens in tab navigation */}
       <Tabs.Screen
+        name="ai-assistant"
+        options={{
+          href: null,
+          tabBarStyle: { display: 'none' },
+        }}
+      />
+      <Tabs.Screen
         name="reports"
         options={{
           href: null,
