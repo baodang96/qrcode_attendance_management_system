@@ -8,9 +8,6 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
-import java.util.List;
-import java.util.Optional;
-
 /**
  * Repository quản lý truy vấn dữ liệu cho thực thể AttendanceRecord (bản ghi lịch sử quét mã QR điểm danh của sinh viên).
  * Cung cấp các phương thức tra cứu theo buổi học, sinh viên, thiết bị và thống kê số lượt điểm danh hợp lệ.
@@ -124,4 +121,10 @@ public interface AttendanceRecordRepository extends JpaRepository<AttendanceReco
      */
     @Query("SELECT COUNT(a) FROM AttendanceRecord a WHERE a.student.id = :studentId AND a.session.course.id = :classGroupId AND (a.verificationStatus = 'VERIFIED' OR a.verificationStatus = 'EXCUSED' OR a.verificationStatus = 'LATE')")
     long countVerifiedByStudentIdAndClassGroupId(@Param("studentId") Long studentId, @Param("classGroupId") Long classGroupId);
+
+    /**
+     * Truy vấn danh sách bản ghi điểm danh của một sinh viên trong một lớp học phần cụ thể.
+     */
+    @Query("SELECT a FROM AttendanceRecord a WHERE a.student.id = :studentId AND a.session.course.id = :courseId")
+    List<AttendanceRecord> findByStudentIdAndCourseId(@Param("studentId") Long studentId, @Param("courseId") Long courseId);
 }

@@ -5,6 +5,8 @@ import { useAuth } from '../contexts/AuthContext';
 import { classService, ClassGroupDto, StudentDto, SemesterDto } from '../services/classService';
 import { NotificationModal } from '../components/NotificationModal';
 import CourseLessonsPanel from '../components/CourseLessonsPanel';
+import StudentListPreviewModal from '../components/StudentListPreviewModal';
+import { ParsedStudent } from '../utils/fileUtils';
 import api from '../services/api';
 
 /**
@@ -102,6 +104,25 @@ export default function ClassManagementPage() {
   // State đánh dấu tiến trình đang thực hiện xóa sinh viên khỏi lớp học phần
   const [deleting, setDeleting] = useState(false);
 
+  // Add Single Student & Bulk Student Import States (Admin Only)
+  const [showAddSingleStudentModal, setShowAddSingleStudentModal] = useState(false);
+  const [singleStudentForm, setSingleStudentForm] = useState({
+    studentId: '',
+    name: '',
+    email: '',
+    gender: 'Nam',
+    phone: '',
+    dob: '',
+    classGroupName: '',
+  });
+  const [singleStudentError, setSingleStudentError] = useState('');
+  const [addingSingleStudent, setAddingSingleStudent] = useState(false);
+
+  const [showImportStudentsModal, setShowImportStudentsModal] = useState(false);
+  const [importStudents, setImportStudents] = useState<ParsedStudent[]>([]);
+  const [importStudentsFileName, setImportStudentsFileName] = useState<string | undefined>(undefined);
+  const [importingStudents, setImportingStudents] = useState(false);
+
   // Biến kiểm tra xem người dùng hiện tại có quyền Quản trị viên (ADMIN) hay không
   const isAdmin = user?.role === 'ADMIN';
 
@@ -172,6 +193,124 @@ export default function ClassManagementPage() {
         setStudents([]);
       })
       .finally(() => setLoadingStudents(false));
+  };
+
+  const reloadSelectedClassStudents = async (courseId: string) => {
+    try {
+      const stData = await classService.getClassGroupStudents(courseId);
+      setStudents(stData || []);
+    } catch (err) {
+      console.error('Lỗi tải lại danh sách sinh viên lớp:', err);
+    }
+  };
+
+  const handleOpenAddSingleStudent = () => {
+    setSingleStudentForm({
+      studentId: '',
+      name: '',
+      email: '',
+      gender: 'Nam',
+      phone: '',
+      dob: '',
+      classGroupName: '',
+    });
+    setSingleStudentError('');
+    setShowAddSingleStudentModal(true);
+  };
+
+  const handleAddSingleStudentSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedClass) return;
+
+    const studentId = singleStudentForm.studentId.trim();
+    const name = singleStudentForm.name.trim();
+    const email = singleStudentForm.email.trim();
+    if (!studentId || !name || !email) {
+      setSingleStudentError('Vui lòng nhập đầy đủ MSSV, Họ & Tên và Email sinh viên.');
+      return;
+    }
+    if (!/^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(email)) {
+      setSingleStudentError('Địa chỉ email không đúng định dạng.');
+      return;
+    }
+
+    const alreadyInClass = students.some(
+      (s) =>
+        (s.studentId && s.studentId.trim().toLowerCase() === studentId.toLowerCase()) ||
+        (s.email && s.email.trim().toLowerCase() === email.toLowerCase())
+    );
+    if (alreadyInClass) {
+      setSingleStudentError('Sinh viên có MSSV hoặc Email này đã có trong lớp học phần.');
+      return;
+    }
+
+    setAddingSingleStudent(true);
+    setSingleStudentError('');
+    try {
+      const res = await classService.addStudentsToClassGroup(selectedClass.id, [
+        {
+          studentId,
+          name,
+          email,
+          gender: singleStudentForm.gender || 'Nam',
+          phone: singleStudentForm.phone.trim() || undefined,
+          dob: singleStudentForm.dob || undefined,
+          classGroupName: singleStudentForm.classGroupName.trim() || undefined,
+        },
+      ]);
+      await reloadSelectedClassStudents(selectedClass.id);
+      setActiveDetailTab('STUDENTS');
+      setShowAddSingleStudentModal(false);
+      setModalNotification({
+        isOpen: true,
+        type: 'success',
+        title: 'Thêm Sinh Viên Thành Công',
+        message: `Đã thêm sinh viên ${name} (${studentId}) vào lớp ${selectedClass.name}`,
+        subMessage: res?.importedCount ? 'Hệ thống đã tự động tạo tài khoản mới (mật khẩu mặc định: 1111).' : undefined,
+      });
+    } catch (err: any) {
+      setSingleStudentError(
+        err?.response?.data?.message || err?.message || 'Không thể thêm sinh viên vào lớp học phần.'
+      );
+    } finally {
+      setAddingSingleStudent(false);
+    }
+  };
+
+  const handleOpenImportStudentsModal = () => {
+    setImportStudents([]);
+    setImportStudentsFileName(undefined);
+    setShowImportStudentsModal(true);
+  };
+
+  const handleConfirmImportStudents = async (studentsToAdd: ParsedStudent[]) => {
+    if (!selectedClass || studentsToAdd.length === 0) return;
+    setImportingStudents(true);
+    try {
+      const res = await classService.addStudentsToClassGroup(selectedClass.id, studentsToAdd);
+      await reloadSelectedClassStudents(selectedClass.id);
+      setActiveDetailTab('STUDENTS');
+      setShowImportStudentsModal(false);
+      setImportStudents([]);
+      setImportStudentsFileName(undefined);
+      setModalNotification({
+        isOpen: true,
+        type: 'success',
+        title: 'Thêm Danh Sách Sinh Viên Thành Công',
+        message: res?.message || `Đã cập nhật danh sách sinh viên cho lớp ${selectedClass.name}`,
+        subMessage: `Đã ghi danh mới ${res?.enrolledCount ?? 0} sinh viên (tạo mới ${res?.importedCount ?? 0} tài khoản).`,
+      });
+    } catch (err: any) {
+      setModalNotification({
+        isOpen: true,
+        type: 'error',
+        title: 'Lỗi Nhập Danh Sách Sinh Viên',
+        message: 'Không thể thêm danh sách sinh viên vào lớp',
+        subMessage: err?.response?.data?.message || err?.message || 'Vui lòng kiểm tra lại dữ liệu trong file.',
+      });
+    } finally {
+      setImportingStudents(false);
+    }
   };
 
   /**
@@ -854,30 +993,51 @@ export default function ClassManagementPage() {
             </div>
           )}
 
-          {/* Tab Switcher: Danh Sách Sinh Viên vs Lịch Buổi Học */}
-          <div className="flex items-center gap-2 border-b border-iuh-200 pb-2">
-            <button
-              type="button"
-              onClick={() => setActiveDetailTab('STUDENTS')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                activeDetailTab === 'STUDENTS'
-                  ? 'bg-[#0055c9] text-white shadow-md'
-                  : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-              }`}
-            >
-              👥 Danh Sách Sinh Viên ({students.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveDetailTab('LESSONS')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                activeDetailTab === 'LESSONS'
-                  ? 'bg-[#0055c9] text-white shadow-md'
-                  : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-              }`}
-            >
-              📅 Lịch Buổi Học ({selectedClass.totalSessions || 15} buổi · {selectedClass.totalPeriods || (selectedClass.totalSessions || 15) * 3} tiết)
-            </button>
+          {/* Tab Switcher: Danh Sách Sinh Viên vs Lịch Buổi Học + Nút Thêm Sinh Viên (Admin) */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-iuh-200 pb-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setActiveDetailTab('STUDENTS')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  activeDetailTab === 'STUDENTS'
+                    ? 'bg-[#0055c9] text-white shadow-md'
+                    : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                }`}
+              >
+                👥 Danh Sách Sinh Viên ({students.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveDetailTab('LESSONS')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  activeDetailTab === 'LESSONS'
+                    ? 'bg-[#0055c9] text-white shadow-md'
+                    : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                }`}
+              >
+                📅 Lịch Buổi Học ({selectedClass.totalSessions || 15} buổi · {selectedClass.totalPeriods || (selectedClass.totalSessions || 15) * 3} tiết)
+              </button>
+            </div>
+
+            {isAdmin && selectedClass.isActive !== false && (
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={handleOpenAddSingleStudent}
+                  className="px-3.5 py-2 rounded-xl bg-white border border-[#adc8f5] text-[#0055c9] hover:bg-[#e5eeff] text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
+                >
+                  ➕ Thêm Sinh Viên
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenImportStudentsModal}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
+                >
+                  📤 Thêm Danh Sách SV
+                </button>
+              </div>
+            )}
           </div>
 
           {activeDetailTab === 'LESSONS' ? (
@@ -1419,6 +1579,162 @@ export default function ClassManagementPage() {
           </div>,
           document.body
         )}
+
+      {/* Modal: Add Single Student to Class (Admin Only) */}
+      {showAddSingleStudentModal && selectedClass &&
+        createPortal(
+          <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-[#022448]/60 backdrop-blur-sm p-4 animate-fade-in overflow-y-auto">
+            <div className="bg-white rounded-3xl p-6 w-full max-w-lg shadow-2xl border border-iuh-200 space-y-4 animate-scale-up my-auto text-[#022448]">
+              <div className="flex items-center justify-between border-b border-iuh-100 pb-3">
+                <div>
+                  <span className="text-[10px] font-extrabold text-[#0055c9] uppercase tracking-wider bg-[#e5eeff] px-2 py-0.5 rounded border border-[#adc8f5]">
+                    Lớp: {selectedClass.name}
+                  </span>
+                  <h3 className="text-lg font-black text-[#022448] mt-1">
+                    Thêm Sinh Viên Vào Lớp
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowAddSingleStudentModal(false)}
+                  className="text-slate-400 hover:text-slate-700 p-1.5 rounded-xl hover:bg-slate-100 cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+
+              {singleStudentError && (
+                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+                  ❌ {singleStudentError}
+                </div>
+              )}
+
+              <form onSubmit={handleAddSingleStudentSubmit} className="space-y-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-bold text-[#022448] mb-1">Mã Sinh Viên (MSSV) *</label>
+                    <input
+                      type="text"
+                      placeholder="VD: SV2026001"
+                      value={singleStudentForm.studentId}
+                      onChange={(e) => setSingleStudentForm((prev) => ({ ...prev, studentId: e.target.value }))}
+                      className="input-field bg-white font-mono font-bold"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[#022448] mb-1">Họ & Tên *</label>
+                    <input
+                      type="text"
+                      placeholder="VD: Nguyễn Văn An"
+                      value={singleStudentForm.name}
+                      onChange={(e) => setSingleStudentForm((prev) => ({ ...prev, name: e.target.value }))}
+                      className="input-field bg-white font-bold"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-[#022448] mb-1">Email Sinh Viên *</label>
+                  <input
+                    type="email"
+                    placeholder="VD: an.nguyen@student.iuh.edu.vn"
+                    value={singleStudentForm.email}
+                    onChange={(e) => setSingleStudentForm((prev) => ({ ...prev, email: e.target.value }))}
+                    className="input-field bg-white font-mono font-bold"
+                    required
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block font-bold text-[#022448] mb-1">Giới Tính</label>
+                    <select
+                      value={singleStudentForm.gender}
+                      onChange={(e) => setSingleStudentForm((prev) => ({ ...prev, gender: e.target.value }))}
+                      className="input-field bg-white font-bold cursor-pointer"
+                    >
+                      <option value="Nam">Nam</option>
+                      <option value="Nữ">Nữ</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[#022448] mb-1">Số Điện Thoại</label>
+                    <input
+                      type="text"
+                      placeholder="090xxxxxxx"
+                      value={singleStudentForm.phone}
+                      onChange={(e) => setSingleStudentForm((prev) => ({ ...prev, phone: e.target.value }))}
+                      className="input-field bg-white font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[#022448] mb-1">Ngày Sinh</label>
+                    <input
+                      type="date"
+                      value={singleStudentForm.dob}
+                      onChange={(e) => setSingleStudentForm((prev) => ({ ...prev, dob: e.target.value }))}
+                      className="input-field bg-white font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-[#022448] mb-1">Lớp Danh Nghĩa (tùy chọn)</label>
+                  <input
+                    type="text"
+                    placeholder="VD: DHKTPM18A"
+                    value={singleStudentForm.classGroupName}
+                    onChange={(e) => setSingleStudentForm((prev) => ({ ...prev, classGroupName: e.target.value }))}
+                    className="input-field bg-white font-bold"
+                  />
+                </div>
+
+                <p className="text-[11px] text-slate-500">
+                  Nếu sinh viên chưa có tài khoản, hệ thống sẽ tự tạo tài khoản mới với mật khẩu mặc định <code className="font-mono font-bold">1111</code>.
+                </p>
+
+                <div className="flex gap-2.5 pt-2 border-t border-iuh-100">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddSingleStudentModal(false)}
+                    disabled={addingSingleStudent}
+                    className="btn-secondary flex-1 py-2.5 text-xs font-bold cursor-pointer"
+                  >
+                    Hủy Bỏ
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={addingSingleStudent}
+                    className="btn-primary flex-1 py-2.5 text-xs font-bold cursor-pointer"
+                  >
+                    {addingSingleStudent ? 'Đang Thêm...' : 'Thêm Vào Lớp'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Modal: Bulk Import Students into Selected Class (Admin Only) */}
+      <StudentListPreviewModal
+        isOpen={showImportStudentsModal && Boolean(selectedClass)}
+        classNameLabel={selectedClass?.name || ''}
+        students={importStudents}
+        fileName={importStudentsFileName}
+        onChange={(nextStudents, nextFileName) => {
+          setImportStudents(nextStudents);
+          setImportStudentsFileName(nextFileName);
+        }}
+        onClose={() => !importingStudents && setShowImportStudentsModal(false)}
+        confirmLabel="Thêm Vào Lớp"
+        onConfirm={handleConfirmImportStudents}
+        confirmLoading={importingStudents}
+        requireExistingAccounts={true}
+        existingClassStudents={students}
+      />
 
       {/* Reusable Notification Modal for System Actions */}
       <NotificationModal

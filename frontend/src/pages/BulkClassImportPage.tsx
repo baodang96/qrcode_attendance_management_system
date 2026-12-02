@@ -4,6 +4,7 @@ import ClassScheduleModal from '../components/ClassScheduleModal';
 import StudentListPreviewModal from '../components/StudentListPreviewModal';
 import {
   classService,
+  ClassGroupDto,
   SemesterDto,
   SubjectDto,
 } from '../services/classService';
@@ -26,6 +27,10 @@ import {
   sortLessonsChronologically,
 } from '../utils/scheduleUtils';
 
+function studentIdentityKey(st: { studentId?: string; email?: string }): string {
+  return `${(st.email || '').trim().toLowerCase()}|${(st.studentId || '').trim().toLowerCase()}`;
+}
+
 /**
  * Trang Quản trị viên nhập hàng loạt Danh Sách Lớp Học Phần từ Excel/CSV.
  * Hỗ trợ chỉnh sửa trực tiếp từng lớp, tải lên và xem chi tiết lịch học (bắt buộc) + danh sách sinh viên (tùy chọn)
@@ -37,6 +42,7 @@ export default function BulkClassImportPage() {
   const [subjects, setSubjects] = useState<SubjectDto[]>([]);
   const [semesters, setSemesters] = useState<SemesterDto[]>([]);
   const [lecturers, setLecturers] = useState<Array<{ id: string; name: string; email: string }>>([]);
+  const [existingClasses, setExistingClasses] = useState<ClassGroupDto[]>([]);
   const [selectedSemesterId, setSelectedSemesterId] = useState<string>('');
   const [loadingMeta, setLoadingMeta] = useState(true);
 
@@ -54,6 +60,9 @@ export default function BulkClassImportPage() {
   const classListInputRef = useRef<HTMLInputElement>(null);
   const rowScheduleInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const rowStudentInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const studentCheckSeqRef = useRef<Record<string, number>>({});
+  const rowsRef = useRef<DraftClassRow[]>(rows);
+  rowsRef.current = rows;
 
   useEffect(() => {
     let cancelled = false;
@@ -62,12 +71,14 @@ export default function BulkClassImportPage() {
       classService.getSubjects().catch(() => []),
       classService.getSemesters(true).catch(() => []),
       classService.getLecturers().catch(() => []),
+      classService.getClassGroups(true).catch(() => []),
     ])
-      .then(([sbjs, sems, lecs]) => {
+      .then(([sbjs, sems, lecs, classesData]) => {
         if (cancelled) return;
         setSubjects(sbjs);
         setSemesters(sems);
         setLecturers(lecs);
+        setExistingClasses(classesData);
 
         const todayStr = getLocalTodayISO();
         const currentSem = sems.find((s) => s.isCurrent);
@@ -95,8 +106,8 @@ export default function BulkClassImportPage() {
   );
 
   const validation = useMemo(
-    () => validateClassRows(rows, { subjects, lecturers, semester: activeSemester }),
-    [rows, subjects, lecturers, activeSemester]
+    () => validateClassRows(rows, { subjects, lecturers, semester: activeSemester, existingClasses }),
+    [rows, subjects, lecturers, activeSemester, existingClasses]
   );
 
   const scheduleModalRow = useMemo(
@@ -207,6 +218,80 @@ export default function BulkClassImportPage() {
     }
   };
 
+  const checkRowStudentsExistence = async (rowKey: string, studentList: ParsedStudent[]) => {
+    const seq = (studentCheckSeqRef.current[rowKey] || 0) + 1;
+    studentCheckSeqRef.current[rowKey] = seq;
+
+    if (studentList.length === 0) {
+      setRows((prev) =>
+        prev.map((r) =>
+          r.key === rowKey
+            ? {
+                ...r,
+                checkingStudentExistence: false,
+                nonExistentStudentCount: 0,
+                studentExistenceError: undefined,
+              }
+            : r
+        )
+      );
+      return;
+    }
+
+    setRows((prev) =>
+      prev.map((r) =>
+        r.key === rowKey
+          ? {
+              ...r,
+              checkingStudentExistence: true,
+              studentExistenceError: undefined,
+            }
+          : r
+      )
+    );
+
+    try {
+      const res = await classService.checkStudentsExistence(studentList);
+      if (studentCheckSeqRef.current[rowKey] !== seq) return;
+
+      const nonExistentKeys = new Set<string>(
+        (res.nonExistent || []).map((item: { studentId?: string; email?: string }) =>
+          studentIdentityKey(item)
+        )
+      );
+      const nonExistentCount = studentList.filter((st) =>
+        nonExistentKeys.has(studentIdentityKey(st))
+      ).length;
+
+      setRows((prev) =>
+        prev.map((r) =>
+          r.key === rowKey
+            ? {
+                ...r,
+                checkingStudentExistence: false,
+                nonExistentStudentCount: nonExistentCount,
+                studentExistenceError: undefined,
+              }
+            : r
+        )
+      );
+    } catch (err) {
+      if (studentCheckSeqRef.current[rowKey] !== seq) return;
+      console.error('Lỗi kiểm tra sinh viên tồn tại:', err);
+      setRows((prev) =>
+        prev.map((r) =>
+          r.key === rowKey
+            ? {
+                ...r,
+                checkingStudentExistence: false,
+                studentExistenceError: 'Không thể kiểm tra danh sách sinh viên với máy chủ.',
+              }
+            : r
+        )
+      );
+    }
+  };
+
   const handleRowStudentsUpload = async (rowKey: string, e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     const inputEl = rowStudentInputRefs.current[rowKey];
@@ -216,7 +301,14 @@ export default function BulkClassImportPage() {
       if (parsed.length === 0) {
         alert('File danh sách sinh viên không có dữ liệu hợp lệ!');
       } else {
-        updateRow(rowKey, { students: parsed, studentsFileName: file.name });
+        updateRow(rowKey, {
+          students: parsed,
+          studentsFileName: file.name,
+          checkingStudentExistence: true,
+          nonExistentStudentCount: 0,
+          studentExistenceError: undefined,
+        });
+        void checkRowStudentsExistence(rowKey, parsed);
       }
     } catch (err: any) {
       console.error('Lỗi đọc file sinh viên:', err);
@@ -236,7 +328,38 @@ export default function BulkClassImportPage() {
 
   const handleUpdateStudentsModal = (students: ParsedStudent[], fileName?: string) => {
     if (!studentModalRowKey) return;
-    updateRow(studentModalRowKey, { students, studentsFileName: fileName });
+    if (students.length === 0) {
+      studentCheckSeqRef.current[studentModalRowKey] =
+        (studentCheckSeqRef.current[studentModalRowKey] || 0) + 1;
+      updateRow(studentModalRowKey, {
+        students: [],
+        studentsFileName: undefined,
+        checkingStudentExistence: false,
+        nonExistentStudentCount: 0,
+        studentExistenceError: undefined,
+      });
+      return;
+    }
+    updateRow(studentModalRowKey, {
+      students,
+      studentsFileName: fileName,
+      checkingStudentExistence: true,
+      studentExistenceError: undefined,
+    });
+  };
+
+  const handleCloseStudentModal = () => {
+    const closingKey = studentModalRowKey;
+    setStudentModalRowKey(null);
+    if (!closingKey) return;
+    const targetRow = rowsRef.current.find((r) => r.key === closingKey);
+    if (
+      targetRow &&
+      targetRow.students.length > 0 &&
+      (targetRow.checkingStudentExistence || targetRow.nonExistentStudentCount === undefined)
+    ) {
+      void checkRowStudentsExistence(targetRow.key, targetRow.students);
+    }
   };
 
   const handleSubmitAll = async () => {
@@ -466,6 +589,7 @@ export default function BulkClassImportPage() {
               <tbody className="divide-y divide-slate-100">
                 {rows.map((row, idx) => {
                   const errs = validation.rowErrors[idx] || [];
+                  const dupNameErr = validation.duplicateNameErrors[idx];
                   const schedVal = validation.scheduleValidations[idx];
                   const stuVal = validation.studentValidations[idx];
                   const hasRowErr = errs.length > 0;
@@ -496,7 +620,7 @@ export default function BulkClassImportPage() {
                             });
                           }}
                           className={`w-full px-2 py-1.5 rounded-lg border text-xs font-bold bg-white cursor-pointer focus:outline-none focus:border-[#0055c9] ${
-                            missingSubject ? 'border-rose-400 bg-rose-50 text-rose-700' : 'border-slate-200'
+                            missingSubject || dupNameErr ? 'border-rose-400 bg-rose-50 text-rose-700' : 'border-slate-200'
                           }`}
                         >
                           <option value="">-- Chọn môn học --</option>
@@ -514,16 +638,23 @@ export default function BulkClassImportPage() {
                       </td>
 
                       {/* Tên lớp học phần */}
-                      <td className="px-2 py-2.5 align-top">
+                      <td className="px-2 py-2.5 align-top space-y-1">
                         <input
                           type="text"
                           placeholder="VD: DHKTPM18A - Nhóm 1"
                           value={row.name}
                           onChange={(e) => updateRow(row.key, { name: e.target.value })}
                           className={`w-full px-2 py-1.5 rounded-lg border text-xs font-bold bg-white focus:outline-none focus:border-[#0055c9] ${
-                            emptyName || row.serverError ? 'border-rose-400' : 'border-slate-200'
+                            emptyName || dupNameErr || row.serverError
+                              ? 'border-rose-400 bg-rose-50 text-rose-700'
+                              : 'border-slate-200'
                           }`}
                         />
+                        {dupNameErr && (
+                          <div className="text-[10px] text-rose-600 font-semibold leading-tight">
+                            {dupNameErr}
+                          </div>
+                        )}
                       </td>
 
                       {/* Giảng viên */}
@@ -607,13 +738,15 @@ export default function BulkClassImportPage() {
                           >
                             📤 {row.lessons.length > 0 ? 'Tải lại' : 'Tải lịch'}
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setScheduleModalRowKey(row.key)}
-                            className="px-2 py-1 rounded-lg bg-[#e5eeff] hover:bg-blue-200/70 text-[#0055c9] text-[11px] font-bold border border-[#adc8f5] cursor-pointer whitespace-nowrap"
-                          >
-                            👁 Xem chi tiết
-                          </button>
+                          {row.lessons.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setScheduleModalRowKey(row.key)}
+                              className="px-2 py-1 rounded-lg bg-[#e5eeff] hover:bg-blue-200/70 text-[#0055c9] text-[11px] font-bold border border-[#adc8f5] cursor-pointer whitespace-nowrap"
+                            >
+                              👁 Xem chi tiết
+                            </button>
+                          )}
                         </div>
                         <div>
                           {row.lessons.length === 0 ? (
@@ -640,50 +773,90 @@ export default function BulkClassImportPage() {
 
                       {/* Danh sách sinh viên */}
                       <td className="px-2 py-2.5 align-top space-y-1">
-                        <div className="flex items-center gap-1 flex-wrap">
-                          <input
-                            ref={(el) => {
-                              rowStudentInputRefs.current[row.key] = el;
-                            }}
-                            type="file"
-                            accept=".csv,.xlsx,.xls"
-                            onChange={(e) => handleRowStudentsUpload(row.key, e)}
-                            className="hidden"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => rowStudentInputRefs.current[row.key]?.click()}
-                            className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#022448] text-[11px] font-bold border border-slate-200 cursor-pointer whitespace-nowrap"
-                          >
-                            📤 {row.students.length > 0 ? 'Đổi SV' : 'Tải DS SV'}
-                          </button>
-                          {row.students.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => setStudentModalRowKey(row.key)}
-                              className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-bold border border-emerald-200 cursor-pointer whitespace-nowrap"
-                            >
-                              👁 {row.students.length} SV
-                            </button>
-                          )}
-                        </div>
-                        {row.students.length > 0 && (
-                          <div>
-                            {!stuVal?.isValid ? (
-                              <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-700">
-                                ❌ Lỗi email SV
-                              </span>
-                            ) : stuVal.warnings.length > 0 ? (
-                              <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">
-                                ⚠ Trùng MSSV/Email
-                              </span>
-                            ) : (
-                              <span className="inline-block text-[10px] font-mono text-slate-500 truncate max-w-[115px]">
-                                {row.studentsFileName || `${row.students.length} sinh viên`}
-                              </span>
-                            )}
-                          </div>
-                        )}
+                        {(() => {
+                          const nonExistentCount = row.nonExistentStudentCount ?? 0;
+                          return (
+                            <>
+                              <div className="flex items-center gap-1 flex-wrap">
+                                <input
+                                  ref={(el) => {
+                                    rowStudentInputRefs.current[row.key] = el;
+                                  }}
+                                  type="file"
+                                  accept=".csv,.xlsx,.xls"
+                                  onChange={(e) => handleRowStudentsUpload(row.key, e)}
+                                  className="hidden"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => rowStudentInputRefs.current[row.key]?.click()}
+                                  className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#022448] text-[11px] font-bold border border-slate-200 cursor-pointer whitespace-nowrap"
+                                >
+                                  📤 {row.students.length > 0 ? 'Đổi SV' : 'Tải DS SV'}
+                                </button>
+                                {row.students.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setStudentModalRowKey(row.key)}
+                                    className={`px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer whitespace-nowrap ${
+                                      nonExistentCount > 0
+                                        ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300'
+                                        : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
+                                    }`}
+                                  >
+                                    👁 {row.students.length} SV
+                                  </button>
+                                )}
+                              </div>
+                              {row.students.length > 0 && (
+                                <div className="flex flex-col items-start gap-1">
+                                  {row.checkingStudentExistence ? (
+                                    <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-blue-50 text-[#0055c9] animate-pulse">
+                                      Đang kiểm tra SV...
+                                    </span>
+                                  ) : row.studentExistenceError ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => void checkRowStudentsExistence(row.key, row.students)}
+                                      title={`${row.studentExistenceError} (Bấm để thử lại)`}
+                                      className="inline-block text-left text-[10px] font-bold px-2 py-0.5 rounded bg-rose-100 hover:bg-rose-200 text-rose-700 cursor-pointer"
+                                    >
+                                      ❌ Lỗi kiểm tra SV
+                                    </button>
+                                  ) : nonExistentCount > 0 ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => setStudentModalRowKey(row.key)}
+                                      title="Bấm để xem và thêm các sinh viên chưa tồn tại vào hệ thống"
+                                      className="inline-block text-left text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200/80 text-amber-800 border border-amber-300 cursor-pointer transition-colors"
+                                    >
+                                      ⚠ {nonExistentCount} SV chưa tồn tại
+                                    </button>
+                                  ) : null}
+
+                                  {!stuVal?.isValid ? (
+                                    <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-700">
+                                      ❌ Lỗi email SV
+                                    </span>
+                                  ) : !row.checkingStudentExistence &&
+                                    !row.studentExistenceError &&
+                                    nonExistentCount === 0 &&
+                                    stuVal.warnings.length > 0 ? (
+                                    <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">
+                                      ⚠ Trùng MSSV/Email
+                                    </span>
+                                  ) : !row.checkingStudentExistence &&
+                                    !row.studentExistenceError &&
+                                    nonExistentCount === 0 ? (
+                                    <span className="inline-block text-[10px] font-mono text-slate-500 truncate max-w-[115px]">
+                                      {row.studentsFileName || `${row.students.length} sinh viên`}
+                                    </span>
+                                  ) : null}
+                                </div>
+                              )}
+                            </>
+                          );
+                        })()}
                       </td>
 
                       {/* Xóa lớp */}
@@ -827,8 +1000,37 @@ export default function BulkClassImportPage() {
         classNameLabel={studentModalRow?.name || ''}
         students={studentModalRow?.students || []}
         fileName={studentModalRow?.studentsFileName}
+        requireExistingAccounts={true}
         onChange={handleUpdateStudentsModal}
-        onClose={() => setStudentModalRowKey(null)}
+        onExistenceStatusChange={(status) => {
+          if (!studentModalRowKey) return;
+          if (!status.checking) {
+            studentCheckSeqRef.current[studentModalRowKey] =
+              (studentCheckSeqRef.current[studentModalRowKey] || 0) + 1;
+          }
+          setRows((prev) =>
+            prev.map((r) =>
+              r.key === studentModalRowKey
+                ? {
+                    ...r,
+                    checkingStudentExistence: status.checking,
+                    studentExistenceError: status.error,
+                    ...(!status.checking && !status.error
+                      ? { nonExistentStudentCount: status.nonExistentCount }
+                      : {}),
+                  }
+                : r
+            )
+          );
+        }}
+        onAccountsRegistered={() => {
+          rowsRef.current.forEach((r) => {
+            if (r.students.length > 0 && r.key !== studentModalRowKey) {
+              void checkRowStudentsExistence(r.key, r.students);
+            }
+          });
+        }}
+        onClose={handleCloseStudentModal}
       />
     </div>
   );
