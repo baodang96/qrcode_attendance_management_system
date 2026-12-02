@@ -126,10 +126,11 @@ export default function CreateCourseModal({
         setLecturersList(lecs);
 
         if (depts.length > 0) {
-          setSelectedDepartmentId(depts[0].id);
+          const firstDeptId = String(depts[0].id);
+          setSelectedDepartmentId(firstDeptId);
           // Danh sách các môn học trực thuộc khoa đầu tiên để gán giá trị mặc định ban đầu
-          const filteredSubs = sbjs.filter((s) => s.departmentId === depts[0].id);
-          setSelectedSubjectId(filteredSubs.length > 0 ? filteredSubs[0].id : '__NEW__');
+          const filteredSubs = sbjs.filter((s) => String(s.departmentId) === firstDeptId);
+          setSelectedSubjectId(filteredSubs.length > 0 ? String(filteredSubs[0].id) : '__NEW__');
         } else {
           setSelectedDepartmentId('__NEW__');
           setSelectedSubjectId('__NEW__');
@@ -211,7 +212,7 @@ export default function CreateCourseModal({
         }
         // Dữ liệu Khoa mới vừa được khởi tạo thành công từ API
         const createdDept = await classService.createDepartment(newDepartmentCode.trim(), newDepartmentName.trim());
-        targetDeptId = createdDept.id;
+        targetDeptId = String(createdDept.id);
       }
 
       // Mã ID Môn học cuối cùng sẽ dùng để tạo lớp học phần (Môn có sẵn hoặc Môn vừa tạo mới)
@@ -229,7 +230,7 @@ export default function CreateCourseModal({
           targetDeptId,
           newSubjectCredits || 3
         );
-        targetSubjectId = createdSub.id;
+        targetSubjectId = String(createdSub.id);
       }
 
       // Mã ID Học kỳ cuối cùng sẽ gắn với lớp học phần (Học kỳ có sẵn hoặc Học kỳ vừa tạo mới)
@@ -344,23 +345,23 @@ export default function CreateCourseModal({
                 if (deptId === '__NEW__') {
                   if (subjectsList.length > 0) {
                     // Cờ kiểm tra xem môn học đang chọn hiện tại có nằm trong danh sách môn học hay không
-                    const exists = subjectsList.some((s) => s.id === selectedSubjectId);
+                    const exists = subjectsList.some((s) => String(s.id) === String(selectedSubjectId));
                     if (!exists && selectedSubjectId !== '__NEW__') {
-                      setSelectedSubjectId(subjectsList[0].id);
+                      setSelectedSubjectId(String(subjectsList[0].id));
                     }
                   } else {
                     setSelectedSubjectId('__NEW__');
                   }
                 } else {
                   // Danh sách các môn học thuộc Khoa vừa được chọn
-                  const subs = subjectsList.filter((s) => s.departmentId === deptId);
-                  setSelectedSubjectId(subs.length > 0 ? subs[0].id : '__NEW__');
+                  const subs = subjectsList.filter((s) => String(s.departmentId) === String(deptId));
+                  setSelectedSubjectId(subs.length > 0 ? String(subs[0].id) : '__NEW__');
                 }
               }}
               className="input-field font-bold bg-[#f0f4fc] cursor-pointer"
             >
               {departmentsList.map((dept) => (
-                <option key={dept.id} value={dept.id}>
+                <option key={dept.id} value={String(dept.id)}>
                   🏛️ {dept.name} ({dept.code})
                 </option>
               ))}
@@ -409,9 +410,9 @@ export default function CreateCourseModal({
               className="input-field font-bold bg-[#f0f4fc] cursor-pointer"
             >
               {subjectsList
-                .filter((s) => selectedDepartmentId === '__NEW__' || s.departmentId === selectedDepartmentId)
+                .filter((s) => selectedDepartmentId === '__NEW__' || String(s.departmentId) === String(selectedDepartmentId))
                 .map((sbj) => (
-                  <option key={sbj.id} value={sbj.id}>
+                  <option key={sbj.id} value={String(sbj.id)}>
                     📘 {sbj.code} - {sbj.name} ({sbj.credits} tín chỉ)
                   </option>
                 ))}

@@ -13,10 +13,12 @@ com\example\attendance\controller\DeviceTokenController.class
 com\example\attendance\exception\DuplicateAttendanceException.class
 com\example\attendance\service\SessionService.class
 com\example\attendance\repository\AttendanceScoreRepository.class
+com\example\attendance\repository\StudyPeriodRepository.class
 com\example\attendance\repository\NotificationLogRepository.class
 com\example\attendance\dto\CreateSessionRequest.class
 com\example\attendance\controller\NotificationController.class
 com\example\attendance\config\WebSocketConfig.class
+com\example\attendance\repository\CourseLessonRepository.class
 com\example\attendance\controller\UserController.class
 com\example\attendance\dto\SendMessageRequest.class
 com\example\attendance\service\AttendanceService.class
@@ -29,6 +31,8 @@ com\example\attendance\controller\SessionController.class
 com\example\attendance\dto\AnnouncementResponse.class
 com\example\attendance\entity\DeviceToken.class
 com\example\attendance\entity\Semester.class
+com\example\attendance\service\CourseLessonService.class
+com\example\attendance\entity\StudyPeriod.class
 com\example\attendance\dto\SessionResponse.class
 com\example\attendance\repository\ClassSessionRepository.class
 com\example\attendance\controller\ChatWebSocketController.class
@@ -81,12 +85,14 @@ com\example\attendance\entity\SessionStatus.class
 com\example\attendance\dto\NotificationResponse.class
 com\example\attendance\repository\MessageRepository.class
 com\example\attendance\entity\Role.class
+com\example\attendance\controller\CourseLessonController.class
 com\example\attendance\service\NotificationService.class
 com\example\attendance\security\CustomUserDetailsService.class
 com\example\attendance\controller\AttendanceScoreController.class
 com\example\attendance\entity\ClassSession.class
 com\example\attendance\repository\DeviceTokenRepository.class
 com\example\attendance\controller\ReportController.class
+com\example\attendance\entity\CourseLesson.class
 com\example\attendance\exception\GlobalExceptionHandler.class
 com\example\attendance\repository\ClassGroupRepository.class
 com\example\attendance\exception\SessionExpiredException.class
@@ -95,6 +101,7 @@ com\example\attendance\repository\AnnouncementRepository.class
 com\example\attendance\repository\SubjectRepository.class
 com\example\attendance\service\AttendanceScoreService.class
 com\example\attendance\dto\ScoreConfigResponse.class
+com\example\attendance\dto\CourseLessonDto.class
 com\example\attendance\controller\SemesterController.class
 com\example\attendance\dto\ConversationDTO.class
 com\example\attendance\config\SecurityConfig.class

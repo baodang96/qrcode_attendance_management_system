@@ -410,9 +410,13 @@ export const classService = {
   async getLecturers(): Promise<Array<{ id: string; name: string; email: string }>> {
     try {
       // Biến cục bộ lưu phản hồi HTTP chứa danh sách giảng viên từ endpoint /lecturers
-      const res = await api.get<Array<{ id: string; name: string; email: string }>>('/lecturers');
+      const res = await api.get<Array<{ id: string | number; name: string; email: string }>>('/lecturers');
       if (res.data && res.data.length > 0) {
-        return res.data;
+        return res.data.map((l) => ({
+          id: String(l.id),
+          name: l.name,
+          email: l.email,
+        }));
       }
     } catch (e) {
       console.warn('Backend lecturers endpoint unavailable, using system defaults', e);
@@ -457,6 +461,40 @@ export const classService = {
   }): Promise<ClassGroupDto> {
     // Biến cục bộ lưu phản hồi HTTP khi tạo lớp học phần kèm lịch học chi tiết
     const res = await api.post<ClassGroupDto>('/admin/class-groups', data);
+    return res.data;
+  },
+
+  /**
+   * Khởi tạo hàng loạt nhiều lớp học phần trong cùng một học kỳ (chỉ dành cho ADMIN, all-or-nothing).
+   */
+  async createCourseSectionsBulk(payload: {
+    semesterId: number;
+    classes: Array<{
+      name: string;
+      subjectId: number;
+      lecturerId: number;
+      totalSessions: number;
+      totalPeriods: number;
+      lessons: Array<{ lessonDate: string; startPeriod: number; numPeriods: number }>;
+      students?: Array<{
+        studentId?: string;
+        name: string;
+        email: string;
+        gender?: string;
+        phone?: string;
+        dob?: string;
+        classGroupName?: string;
+      }>;
+    }>;
+  }): Promise<{
+    createdCount: number;
+    totalLessons: number;
+    totalStudentsEnrolled: number;
+    totalAccountsCreated: number;
+    message: string;
+    classes: ClassGroupDto[];
+  }> {
+    const res = await api.post('/admin/class-groups/bulk', payload);
     return res.data;
   },
 

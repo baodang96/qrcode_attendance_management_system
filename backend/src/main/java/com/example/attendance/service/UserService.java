@@ -1,15 +1,20 @@
 package com.example.attendance.service;
 
+import com.example.attendance.dto.BulkClassItemDto;
+import com.example.attendance.dto.BulkCreateClassRequest;
 import com.example.attendance.dto.StudentImportDto;
 import com.example.attendance.entity.*;
+import com.example.attendance.exception.BulkClassValidationException;
 import com.example.attendance.exception.ResourceNotFoundException;
 import com.example.attendance.repository.*;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.*;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -20,6 +25,25 @@ import java.util.stream.Collectors;
  */
 @Service
 public class UserService {
+
+    private static final Pattern EMAIL_PATTERN =
+            Pattern.compile("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
+    private static final Pattern PHONE_PATTERN =
+            Pattern.compile("^\\d{10}$");
+    public static final int MAX_BULK_CLASSES = 200;
+    public static final int MAX_LESSONS_PER_CLASS = 100;
+    public static final int MAX_STUDENTS_PER_CLASS = 500;
+    public static final int MAX_TOTAL_BULK_STUDENTS = 5000;
+
+    /**
+     * Kết quả tổng hợp sau khi khởi tạo hàng loạt lớp học phần thành công.
+     */
+    public record BulkCreateResult(
+            List<Course> courses,
+            int totalLessons,
+            int totalStudentsEnrolled,
+            int totalAccountsCreated
+    ) {}
 
     // Repository thao tác dữ liệu bảng người dùng (User) trong cơ sở dữ liệu
     private final UserRepository userRepository;
@@ -170,6 +194,27 @@ public class UserService {
      *
      * @author baodang96
      */
+    /**
+     * Đổi mật khẩu cho người dùng đang đăng nhập sau khi xác thực mật khẩu hiện tại.
+     * Kiểm tra mật khẩu cũ khớp với passwordHash hiện lưu trong CSDL và mật khẩu mới tối thiểu 4 ký tự,
+     * sau đó mã hóa mật khẩu mới và lưu lại.
+     */
+    @Transactional
+    public void changePassword(String userId, String oldPassword, String newPassword) {
+        if (oldPassword == null || oldPassword.isBlank()) {
+            throw new IllegalArgumentException("Vui lòng nhập mật khẩu hiện tại!");
+        }
+        if (newPassword == null || newPassword.length() < 4) {
+            throw new IllegalArgumentException("Mật khẩu mới phải có ít nhất 4 ký tự!");
+        }
+        User user = getUserById(userId);
+        if (!passwordEncoder.matches(oldPassword, user.getPasswordHash())) {
+            throw new IllegalArgumentException("Mật khẩu hiện tại không đúng!");
+        }
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        userRepository.save(user);
+    }
+
     public User createUser(String name, String email, String password, Role role, String gender, String phone, java.time.LocalDate dob) {
         return createUser(name, email, password, role, gender, phone, dob, null, null);
     }
@@ -192,7 +237,17 @@ public class UserService {
      *
      * @author baodang96
      */
+    private boolean isValidEmail(String email) {
+        return email != null && EMAIL_PATTERN.matcher(email.trim()).matches();
+    }
+
     public User createUser(String name, String email, String password, Role role, String gender, String phone, java.time.LocalDate dob, String classGroupId, String studentCode) {
+        if (name == null || name.isBlank()) {
+            throw new IllegalArgumentException("Họ tên không được để trống!");
+        }
+        if (email == null || email.isBlank() || !isValidEmail(email)) {
+            throw new IllegalArgumentException("Email không đúng định dạng!");
+        }
         if (userRepository.existsByEmail(email)) {
             throw new IllegalArgumentException("Email already registered: " + email);
         }
@@ -272,7 +327,11 @@ public class UserService {
             user.setEmail(email);
         }
         if (studentCode != null && !studentCode.isBlank()) {
-            user.setStudentCode(studentCode.trim());
+            String trimmedCode = studentCode.trim();
+            if (!trimmedCode.equals(user.getStudentCode()) && userRepository.existsByStudentCode(trimmedCode)) {
+                throw new IllegalArgumentException("Mã sinh viên / giảng viên đã tồn tại: " + trimmedCode);
+            }
+            user.setStudentCode(trimmedCode);
         }
         if (role != null) user.setRole(role);
         if (gender != null && !gender.isBlank()) user.setGender(gender);
@@ -305,8 +364,21 @@ public class UserService {
      * @author baodang96
      */
     public User softDeleteUser(String id) {
+        return softDeleteUser(id, null);
+    }
+
+    public User softDeleteUser(String id, String currentUserId) {
         // Đối tượng người dùng cần vô hiệu hóa được truy vấn theo định danh id
         User user = getUserById(id);
+        if (currentUserId != null && !currentUserId.isBlank()) {
+            User currentUser = null;
+            try {
+                currentUser = getUserById(currentUserId);
+            } catch (ResourceNotFoundException ignored) {}
+            if (currentUser != null && Objects.equals(user.getId(), currentUser.getId())) {
+                throw new IllegalArgumentException("Quản trị viên không thể tự khóa tài khoản của chính mình!");
+            }
+        }
         user.setStatus(false);
         return userRepository.save(user);
     }
@@ -405,6 +477,9 @@ public class UserService {
         // Duyệt qua từng bản ghi dữ liệu sinh viên dto trong danh sách import
         for (StudentImportDto dto : dtos) {
             if (dto.getEmail() == null || dto.getEmail().isBlank()) continue;
+            if (!isValidEmail(dto.getEmail())) {
+                throw new IllegalArgumentException("Email không hợp lệ: " + dto.getEmail().trim());
+            }
 
             // Ngày sinh kiểu LocalDate sau khi phân tích từ chuỗi ngày sinh trong DTO
             LocalDate parsedDob = parseDob(dto.getDob());
@@ -510,6 +585,9 @@ public class UserService {
         // Duyệt qua từng DTO thông tin sinh viên cần thêm vào lớp học phần
         for (StudentImportDto dto : dtos) {
             if (dto.getEmail() == null || dto.getEmail().isBlank()) continue;
+            if (!isValidEmail(dto.getEmail())) {
+                throw new IllegalArgumentException("Email không hợp lệ: " + dto.getEmail().trim());
+            }
 
             // Giá trị ngày sinh kiểu LocalDate được chuyển đổi từ chuỗi ngày sinh của DTO
             LocalDate parsedDob = parseDob(dto.getDob());
@@ -656,25 +734,350 @@ public class UserService {
         String courseCode = (code != null && !code.isBlank()) ? code.trim() : null;
         if (courseCode == null) {
             // Số lượng lớp học phần hiện có của cùng môn học dùng để đánh số thứ tự tự động cho mã lớp mới
-            long count = courseRepository.countBySubjectId(subject.getId());
-            courseCode = String.format("%s-%02d", subject.getCode(), count + 1);
+            long seq = courseRepository.countBySubjectId(subject.getId()) + 1;
+            courseCode = String.format("%s-%02d", subject.getCode(), seq);
+            while (courseRepository.existsByCode(courseCode)) {
+                seq++;
+                courseCode = String.format("%s-%02d", subject.getCode(), seq);
+            }
         }
 
-        // Tổng số buổi học chính thức của lớp học phần (mặc định là 15 buổi nếu không truyền hoặc không hợp lệ)
-        int resolvedSessions = (totalSessions != null && totalSessions > 0) ? totalSessions : 15;
+        if (totalSessions != null && totalSessions <= 0) {
+            throw new IllegalArgumentException("Tổng số buổi học phải lớn hơn 0!");
+        }
+        // Tổng số buổi học chính thức của lớp học phần (mặc định là 15 buổi nếu không truyền)
+        int resolvedSessions = (totalSessions != null) ? totalSessions : 15;
         // Tổng số tiết học của lớp học phần (mặc định bằng số buổi nhân 3 tiết mỗi buổi nếu không truyền)
         int resolvedPeriods = (totalPeriods != null && totalPeriods > 0) ? totalPeriods : (resolvedSessions * 3);
 
         // Thực thể lớp học phần mới được khởi tạo và lưu xuống cơ sở dữ liệu
         Course course = new Course(subject, name.trim(), courseCode, semester, lecturer, resolvedSessions);
         course.setTotalPeriods(resolvedPeriods);
-        course = courseRepository.save(course);
+        course = courseRepository.saveAndFlush(course);
 
         if (lessons != null && !lessons.isEmpty()) {
             courseLessonService.createLessonsForCourse(course, lessons);
         }
 
         return course;
+    }
+
+    /**
+     * Khởi tạo hàng loạt nhiều lớp học phần trong cùng một học kỳ theo cơ chế all-or-nothing.
+     * Pre-validate toàn bộ danh sách lớp (môn học, giảng viên đúng vai trò LECTURER, trùng tên trong lô và trong DB,
+     * lịch học chi tiết, giới hạn kích thước, mã lớp tùy chỉnh và danh sách sinh viên nếu có), sau đó tạo lớp, buổi học
+     * và ghi danh sinh viên trong một transaction duy nhất.
+     * Nếu bất kỳ lớp nào phát sinh lỗi, toàn bộ giao dịch sẽ rollback và ném BulkClassValidationException kèm chỉ số hàng lỗi.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public BulkCreateResult createCourseSectionsBulk(BulkCreateClassRequest request) {
+        if (request == null || request.getClasses() == null || request.getClasses().isEmpty()) {
+            throw new IllegalArgumentException("Danh sách lớp học không được để trống!");
+        }
+        List<BulkClassItemDto> items = request.getClasses();
+        if (items.size() > MAX_BULK_CLASSES) {
+            throw new IllegalArgumentException("Chỉ cho phép tạo tối đa " + MAX_BULK_CLASSES + " lớp học trong một lần!");
+        }
+        if (request.getSemesterId() == null) {
+            throw new IllegalArgumentException("Vui lòng chọn học kỳ áp dụng!");
+        }
+
+        Semester semester = semesterRepository.findById(request.getSemesterId())
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy học kỳ với ID: " + request.getSemesterId()));
+
+        boolean semesterEnded = semester.getEndDate() != null
+                && semester.getEndDate().isBefore(LocalDate.now(CourseLessonService.VN_ZONE));
+
+        // Batch-load dữ liệu tham chiếu để tránh N+1 queries khi kiểm tra
+        Set<Long> requestedSubjectIds = items.stream()
+                .filter(Objects::nonNull)
+                .map(BulkClassItemDto::getSubjectId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<Long, Subject> subjectMap = new HashMap<>();
+        if (!requestedSubjectIds.isEmpty()) {
+            subjectRepository.findAllById(requestedSubjectIds).forEach(s -> subjectMap.put(s.getId(), s));
+        }
+
+        Set<Long> requestedLecturerIds = items.stream()
+                .filter(Objects::nonNull)
+                .map(BulkClassItemDto::getLecturerId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<Long, User> lecturerMap = new HashMap<>();
+        if (!requestedLecturerIds.isEmpty()) {
+            userRepository.findAllById(requestedLecturerIds).forEach(u -> lecturerMap.put(u.getId(), u));
+        }
+
+        Set<String> existingCourseKeysInSemester = new HashSet<>();
+        for (Course existing : courseRepository.findBySemesterId(semester.getId())) {
+            if (existing.getSubject() != null && existing.getName() != null) {
+                existingCourseKeysInSemester.add(
+                        existing.getSubject().getId() + "|" + existing.getName().trim().toLowerCase(Locale.ROOT));
+            }
+        }
+
+        List<BulkClassValidationException.RowError> rowErrors = new ArrayList<>();
+        Set<String> seenBatchKeys = new HashSet<>();
+        Set<String> seenCustomCodes = new HashSet<>();
+        int totalStudentsCount = 0;
+
+        for (int i = 0; i < items.size(); i++) {
+            BulkClassItemDto item = items.get(i);
+            List<String> errs = new ArrayList<>();
+            if (item == null) {
+                rowErrors.add(new BulkClassValidationException.RowError(i, "Dữ liệu lớp học không hợp lệ"));
+                continue;
+            }
+
+            Subject subject = item.getSubjectId() != null ? subjectMap.get(item.getSubjectId()) : null;
+            if (subject == null) {
+                errs.add("Môn học không tồn tại hoặc chưa được chọn");
+            }
+
+            String trimmedName = item.getName() != null ? item.getName().trim() : "";
+            if (trimmedName.isEmpty()) {
+                errs.add("Tên lớp học phần không được để trống");
+            }
+
+            if (item.getCode() != null && !item.getCode().isBlank()) {
+                String trimmedCode = item.getCode().trim();
+                if (!seenCustomCodes.add(trimmedCode.toLowerCase(Locale.ROOT)) || courseRepository.existsByCode(trimmedCode)) {
+                    errs.add("Mã lớp học phần bị trùng: " + trimmedCode);
+                }
+            }
+
+            User lecturer = item.getLecturerId() != null ? lecturerMap.get(item.getLecturerId()) : null;
+            if (item.getLecturerId() == null) {
+                errs.add("Chưa chọn giảng viên phụ trách");
+            } else if (lecturer == null || lecturer.getRole() != Role.LECTURER) {
+                errs.add("Giảng viên phụ trách không tồn tại hoặc không có vai trò LECTURER");
+            }
+
+            Integer totalSessions = item.getTotalSessions();
+            Integer totalPeriods = item.getTotalPeriods();
+            if (totalSessions == null || totalSessions <= 0 || totalSessions > MAX_LESSONS_PER_CLASS) {
+                errs.add("Tổng số buổi học phải từ 1 đến " + MAX_LESSONS_PER_CLASS);
+            }
+            if (totalPeriods == null || totalPeriods <= 0 || totalPeriods > 500) {
+                errs.add("Tổng số tiết học phải từ 1 đến 500");
+            }
+            if (item.getLessons() == null || item.getLessons().isEmpty()) {
+                errs.add("Chưa có lịch các buổi học");
+            } else if (item.getLessons().size() > MAX_LESSONS_PER_CLASS) {
+                errs.add("Số buổi học vượt quá giới hạn tối đa " + MAX_LESSONS_PER_CLASS + " buổi/lớp");
+            } else if (totalSessions != null && totalSessions > 0 && totalPeriods != null && totalPeriods > 0) {
+                try {
+                    courseLessonService.validateLessonDtos(totalSessions, totalPeriods, item.getLessons());
+                } catch (IllegalArgumentException ex) {
+                    errs.add(ex.getMessage());
+                }
+            }
+
+            if (subject != null && !trimmedName.isEmpty()) {
+                String batchKey = subject.getId() + "|" + trimmedName.toLowerCase(Locale.ROOT);
+                if (!seenBatchKeys.add(batchKey)) {
+                    errs.add("Trùng tên lớp học phần trong cùng môn học trong danh sách tải lên");
+                } else if (existingCourseKeysInSemester.contains(batchKey)) {
+                    errs.add("Lớp học phần đã tồn tại trong học kỳ và môn học này");
+                }
+            }
+
+            if (item.getStudents() != null && !item.getStudents().isEmpty()) {
+                if (item.getStudents().size() > MAX_STUDENTS_PER_CLASS) {
+                    errs.add("Mỗi lớp chỉ cho phép tối đa " + MAX_STUDENTS_PER_CLASS + " sinh viên khi import hàng loạt");
+                }
+                totalStudentsCount += item.getStudents().size();
+                if (semesterEnded) {
+                    errs.add("Học kỳ đã kết thúc, không thể ghi danh sinh viên vào lớp");
+                }
+                for (StudentImportDto studentDto : item.getStudents()) {
+                    if (studentDto == null || studentDto.getEmail() == null || studentDto.getEmail().isBlank()) {
+                        errs.add("Danh sách sinh viên có dòng thiếu email");
+                        break;
+                    }
+                    if (!isValidEmail(studentDto.getEmail())) {
+                        errs.add("Email sinh viên không hợp lệ: " + studentDto.getEmail().trim());
+                        break;
+                    }
+                }
+            }
+
+            if (!errs.isEmpty()) {
+                rowErrors.add(new BulkClassValidationException.RowError(i, String.join("; ", errs)));
+            }
+        }
+
+        if (totalStudentsCount > MAX_TOTAL_BULK_STUDENTS) {
+            throw new IllegalArgumentException("Tổng số sinh viên trong một lần import hàng loạt không được vượt quá " + MAX_TOTAL_BULK_STUDENTS + "!");
+        }
+
+        if (!rowErrors.isEmpty()) {
+            throw new BulkClassValidationException(
+                    "Có " + rowErrors.size() + " lớp học chưa hợp lệ, vui lòng kiểm tra lại.",
+                    rowErrors
+            );
+        }
+
+        // Cache cục bộ trong transaction để giảm truy vấn trùng lặp
+        Map<Long, Long> subjectCodeSeqMap = new HashMap<>();
+        Map<String, ClassGroup> classGroupCache = new HashMap<>();
+        Map<String, User> bulkStudentCache = new HashMap<>();
+        String encodedDefaultStudentPassword = totalStudentsCount > 0 ? passwordEncoder.encode("1111") : null;
+
+        List<Course> createdCourses = new ArrayList<>();
+        int totalLessons = 0;
+        int totalStudentsEnrolled = 0;
+        int totalAccountsCreated = 0;
+
+        for (int i = 0; i < items.size(); i++) {
+            BulkClassItemDto item = items.get(i);
+            try {
+                Subject subject = subjectMap.get(item.getSubjectId());
+                User lecturer = lecturerMap.get(item.getLecturerId());
+                String courseCode = (item.getCode() != null && !item.getCode().isBlank()) ? item.getCode().trim() : null;
+                if (courseCode == null) {
+                    long seq = subjectCodeSeqMap.computeIfAbsent(
+                            subject.getId(),
+                            id -> courseRepository.countBySubjectId(id) + 1
+                    );
+                    courseCode = String.format("%s-%02d", subject.getCode(), seq);
+                    while (courseRepository.existsByCode(courseCode)) {
+                        seq++;
+                        courseCode = String.format("%s-%02d", subject.getCode(), seq);
+                    }
+                    subjectCodeSeqMap.put(subject.getId(), seq + 1);
+                }
+
+                Course course = new Course(subject, item.getName().trim(), courseCode, semester, lecturer, item.getTotalSessions());
+                course.setTotalPeriods(item.getTotalPeriods());
+                course = courseRepository.save(course);
+                courseLessonService.createLessonsForCourse(course, item.getLessons());
+
+                createdCourses.add(course);
+                totalLessons += item.getLessons().size();
+
+                if (item.getStudents() != null && !item.getStudents().isEmpty()) {
+                    int[] counts = enrollStudentsForBulkCourse(
+                            course, item.getStudents(), encodedDefaultStudentPassword, classGroupCache, bulkStudentCache
+                    );
+                    totalAccountsCreated += counts[0];
+                    totalStudentsEnrolled += counts[1];
+                }
+            } catch (IllegalArgumentException | ResourceNotFoundException | DataIntegrityViolationException ex) {
+                throw new BulkClassValidationException(
+                        "Lỗi ở lớp thứ " + (i + 1) + " (" + item.getName() + "): " + ex.getMessage(),
+                        List.of(new BulkClassValidationException.RowError(i, ex.getMessage()))
+                );
+            }
+        }
+
+        return new BulkCreateResult(createdCourses, totalLessons, totalStudentsEnrolled, totalAccountsCreated);
+    }
+
+    /**
+     * Ghi danh danh sách sinh viên cho một lớp học phần trong luồng bulk import.
+     * Chỉ tra cứu theo email chuẩn hóa hoặc studentCode (không tra cứu theo ID số để tránh ghi đè tài khoản Admin/Lecturer),
+     * từ chối nếu tài khoản trùng không mang vai trò STUDENT, và dùng chung password hash đã mã hóa một lần cho tài khoản mới.
+     */
+    private int[] enrollStudentsForBulkCourse(
+            Course course,
+            List<StudentImportDto> dtos,
+            String encodedDefaultPassword,
+            Map<String, ClassGroup> classGroupCache,
+            Map<String, User> bulkStudentCache
+    ) {
+        int importedCount = 0;
+        int enrolledCount = 0;
+        Set<Long> enrolledStudentIdsInCourse = new HashSet<>();
+
+        for (StudentImportDto dto : dtos) {
+            if (dto == null || dto.getEmail() == null || dto.getEmail().isBlank()) {
+                throw new IllegalArgumentException("Email sinh viên không được để trống!");
+            }
+            String emailTrimmed = dto.getEmail().trim();
+            String emailKey = emailTrimmed.toLowerCase(Locale.ROOT);
+            if (!isValidEmail(emailTrimmed)) {
+                throw new IllegalArgumentException("Email sinh viên không hợp lệ: " + emailTrimmed);
+            }
+
+            String sid = (dto.getStudentId() != null && !dto.getStudentId().isBlank()) ? dto.getStudentId().trim() : null;
+            User student = bulkStudentCache.get(emailKey);
+            if (student == null) {
+                student = userRepository.findByEmail(emailTrimmed)
+                        .or(() -> userRepository.findByEmail(emailKey))
+                        .orElse(null);
+            }
+            if (student == null && sid != null) {
+                student = userRepository.findByStudentCode(sid).orElse(null);
+            }
+
+            if (student != null) {
+                if (student.getRole() != Role.STUDENT) {
+                    throw new IllegalArgumentException(
+                            "Email hoặc mã sinh viên thuộc về tài khoản " + student.getRole() + ", không thể ghi danh làm sinh viên: " + emailTrimmed);
+                }
+                // Chỉ bổ sung thông tin còn trống trên hồ sơ sinh viên có sẵn, không ghi đè dữ liệu hiện tại
+                boolean updated = false;
+                if ((student.getStudentCode() == null || student.getStudentCode().isBlank()) && sid != null) {
+                    student.setStudentCode(sid);
+                    updated = true;
+                }
+                if ((student.getPhone() == null || student.getPhone().isBlank()) && dto.getPhone() != null && !dto.getPhone().isBlank()) {
+                    student.setPhone(dto.getPhone().trim());
+                    updated = true;
+                }
+                LocalDate parsedDob = parseDob(dto.getDob());
+                if (student.getDob() == null && parsedDob != null) {
+                    student.setDob(parsedDob);
+                    updated = true;
+                }
+                if (student.getClassGroup() == null && dto.getClassGroupName() != null && !dto.getClassGroupName().isBlank()) {
+                    ClassGroup nominal = resolveNominalClassCached(dto.getClassGroupName().trim(), classGroupCache);
+                    student.setClassGroup(nominal);
+                    updated = true;
+                }
+                if (updated) {
+                    student = userRepository.save(student);
+                }
+            } else {
+                student = new User(
+                        dto.getName() != null && !dto.getName().isBlank() ? dto.getName().trim() : emailTrimmed,
+                        emailTrimmed,
+                        encodedDefaultPassword,
+                        Role.STUDENT,
+                        dto.getGender() != null && !dto.getGender().isBlank() ? dto.getGender().trim() : "Nam"
+                );
+                if (sid != null) {
+                    student.setStudentCode(sid);
+                }
+                if (dto.getPhone() != null && !dto.getPhone().isBlank()) {
+                    student.setPhone(dto.getPhone().trim());
+                }
+                student.setDob(parseDob(dto.getDob()));
+                student.setStatus(true);
+                if (dto.getClassGroupName() != null && !dto.getClassGroupName().isBlank()) {
+                    student.setClassGroup(resolveNominalClassCached(dto.getClassGroupName().trim(), classGroupCache));
+                }
+                student = userRepository.save(student);
+                importedCount++;
+            }
+
+            bulkStudentCache.put(student.getEmail().trim().toLowerCase(Locale.ROOT), student);
+
+            if (enrolledStudentIdsInCourse.add(student.getId())
+                    && !studentEnrollmentRepository.existsByCourseIdAndStudentId(course.getId(), student.getId())) {
+                studentEnrollmentRepository.save(new StudentEnrollment(course, student));
+                enrolledCount++;
+            }
+        }
+
+        return new int[]{importedCount, enrolledCount};
+    }
+
+    private ClassGroup resolveNominalClassCached(String groupName, Map<String, ClassGroup> cache) {
+        return cache.computeIfAbsent(groupName, name ->
+                classGroupRepository.findByName(name).orElseGet(() -> classGroupRepository.save(new ClassGroup(name))));
     }
 
     /**
@@ -855,13 +1258,28 @@ public class UserService {
         // Thực thể người dùng cần cập nhật hồ sơ cá nhân được truy vấn theo userId
         User user = getUserById(userId);
         if (name != null && !name.isBlank()) {
-            user.setName(name.trim());
+            String trimmedName = name.trim();
+            if (trimmedName.length() < 2) {
+                throw new IllegalArgumentException("Họ và tên phải từ 2 đến 100 ký tự!");
+            }
+            if (trimmedName.length() > 100) {
+                throw new IllegalArgumentException("Họ và tên không được vượt quá 100 ký tự!");
+            }
+            user.setName(trimmedName);
         }
         if (gender != null && !gender.isBlank()) {
             user.setGender(gender.trim());
         }
         if (phone != null) {
-            user.setPhone(phone.isBlank() ? null : phone.trim());
+            String trimmedPhone = phone.trim();
+            if (trimmedPhone.isEmpty()) {
+                user.setPhone(null);
+            } else {
+                if (!PHONE_PATTERN.matcher(trimmedPhone).matches()) {
+                    throw new IllegalArgumentException("Số điện thoại không hợp lệ (phải gồm đúng 10 chữ số)!");
+                }
+                user.setPhone(trimmedPhone);
+            }
         }
         if (dob != null) {
             user.setDob(dob);

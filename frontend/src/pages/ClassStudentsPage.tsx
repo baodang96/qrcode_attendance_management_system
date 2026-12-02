@@ -68,7 +68,7 @@ export default function ClassStudentsPage() {
 
     setLoading(true);
     Promise.all([
-      classService.getClassGroups().then((groups) => groups.find((g) => g.id === classGroupId) || null),
+      classService.getClassGroups().then((groups) => groups.find((g) => String(g.id) === String(classGroupId)) || null),
       classService.getClassGroupStudents(classGroupId).catch(() => []),
     ])
       .then(([groupData, studentData]) => {

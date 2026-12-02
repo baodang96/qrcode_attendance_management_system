@@ -234,7 +234,7 @@ export default function SessionsPage() {
         setFilterSemester(latest);
       }
 
-      if (g.length > 0) setSelectedGroupId(g[0].id);
+      if (g.length > 0) setSelectedGroupId(String(g[0].id));
 
       // Dữ liệu state truyền kèm qua điều hướng Router để tự động mở màn chiếu QR hoặc modal mở lại phiên
       const navState = location.state as { autoOpenSessionId?: string; autoReopenSessionId?: string } | null;
@@ -295,9 +295,9 @@ export default function SessionsPage() {
   useEffect(() => {
     if (filteredClassGroupsForModal.length > 0) {
       // Cờ kiểm tra lớp học phần đang chọn có còn tồn tại trong danh sách lớp đã lọc theo học kỳ mới hay không
-      const exists = filteredClassGroupsForModal.some(g => g.id === selectedGroupId);
+      const exists = filteredClassGroupsForModal.some(g => String(g.id) === String(selectedGroupId));
       if (!exists) {
-        setSelectedGroupId(filteredClassGroupsForModal[0].id);
+        setSelectedGroupId(String(filteredClassGroupsForModal[0].id));
       }
     } else {
       setSelectedGroupId('');

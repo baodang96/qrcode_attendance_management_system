@@ -360,7 +360,7 @@ export default function LecturerSessionsScreen() {
 
   const filteredSessions = (sessions || []).filter((s) => {
     if (selectedSemester !== 'ALL') {
-      const group = (classGroups || []).find((g) => g.id === s.classGroupId);
+      const group = (classGroups || []).find((g) => String(g.id) === String(s.classGroupId));
       const sem = group?.semester || (group as any)?.semesterName;
       if (sem !== selectedSemester) {
         return false;

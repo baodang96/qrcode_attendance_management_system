@@ -1,8 +1,11 @@
 /**
- * Bộ tiện ích xử lý tệp CSV phục vụ tải tệp mẫu danh sách sinh viên, phân tích dữ liệu sinh viên nhập vào,
+ * Bộ tiện ích xử lý tệp CSV/Excel phục vụ tải tệp mẫu danh sách sinh viên, phân tích dữ liệu sinh viên nhập vào,
  * xuất báo cáo thống kê chuyên cần, xuất kết quả điểm danh theo phiên và sinh dữ liệu sinh viên giả lập.
  * Tác giả: baodang96
  */
+import * as XLSX from 'xlsx';
+
+export const MAX_STUDENT_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5MB
 
 // Cấu trúc dữ liệu một sinh viên sau khi được bóc tách từ tệp CSV/Excel nhập danh sách
 export interface ParsedStudent {
@@ -109,40 +112,40 @@ export function downloadStudentTemplate() {
   URL.revokeObjectURL(url);
 }
 
+function normalizeStudentDob(raw: string): string {
+  const str = raw.trim();
+  if (!str) return '';
+  if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(str)) {
+    const [y, m, d] = str.split('-').map(Number);
+    return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  }
+  if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(str)) {
+    const [d, m, y] = str.split('/').map(Number);
+    return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  }
+  if (/^\d{1,2}-\d{1,2}-\d{4}$/.test(str)) {
+    const [d, m, y] = str.split('-').map(Number);
+    return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  }
+  return str;
+}
+
 /**
- * Phân tích nội dung văn bản CSV danh sách sinh viên thành mảng đối tượng `ParsedStudent` chuẩn hóa.
- * Cách hoạt động: Nhận chuỗi `csvText`, tách thành từng dòng không rỗng, đọc dòng tiêu đề đầu tiên để tự động
- * dò vị trí cột (Mã SV, Họ tên, Email, Giới tính, SĐT, Ngày sinh, Lớp) kèm chỉ số dự phòng nếu tên cột khác biệt;
- * sau đó duyệt từng dòng dữ liệu, làm sạch dấu nháy, tự sinh email học vụ nếu thiếu, chuẩn hóa giới tính về
- * `'Nam'`/`'Nữ'` và trả về mảng kết quả `ParsedStudent[]`.
- * @author baodang96
+ * Chuyển đổi mảng 2 chiều thô (dòng đầu là tiêu đề cột) thành danh sách `ParsedStudent[]`.
  */
-export function parseStudentCSV(csvText: string): ParsedStudent[] {
-  // Mảng các dòng văn bản đã loại bỏ dòng trống từ nội dung tệp CSV đầu vào
-  const lines = csvText.split(/\r?\n/).filter((line) => line.trim() !== '');
-  if (lines.length <= 1) return [];
+function parseStudentTableRows(rawRows: unknown[][]): ParsedStudent[] {
+  if (rawRows.length <= 1) return [];
 
-  // Chuỗi dòng tiêu đề đầu tiên sau khi đã xóa ký tự đánh dấu BOM UTF-8 và khoảng trắng thừa
-  const headerLine = lines[0].replace(/^\uFEFF/, '').trim();
-  // Mảng các tên cột tiêu đề đã chuyển về chữ thường để dò tìm vị trí linh hoạt
-  const headers = headerLine.split(',').map((h) => h.trim().toLowerCase());
+  const headers = rawRows[0].map((h) => String(h ?? '').replace(/^\uFEFF/, '').trim().toLowerCase());
 
-  // Vị trí chỉ số cột chứa Mã sinh viên trong dòng tiêu đề
   let studentIdIdx = headers.findIndex((h) => h.includes('mã sinh viên') || h.includes('mssv') || h.includes('student id') || h.includes('mã sv'));
-  // Vị trí chỉ số cột chứa Họ và tên sinh viên
   let nameIdx = headers.findIndex((h) => h.includes('họ và tên') || h.includes('họ tên') || h.includes('name'));
-  // Vị trí chỉ số cột chứa địa chỉ Email
   let emailIdx = headers.findIndex((h) => h.includes('email'));
-  // Vị trí chỉ số cột chứa Giới tính
   let genderIdx = headers.findIndex((h) => h.includes('giới tính') || h.includes('gender'));
-  // Vị trí chỉ số cột chứa Số điện thoại
   let phoneIdx = headers.findIndex((h) => h.includes('số điện thoại') || h.includes('sđt') || h.includes('phone') || h.includes('điện thoại'));
-  // Vị trí chỉ số cột chứa Ngày sinh
   let dobIdx = headers.findIndex((h) => h.includes('ngày sinh') || h.includes('dob') || h.includes('birth'));
-  // Vị trí chỉ số cột chứa Tên lớp danh nghĩa hoặc lớp học phần
   let classIdx = headers.findIndex((h) => h.includes('lớp danh nghĩa') || h.includes('lớp học phần') || h.includes('lớp') || h.includes('class'));
 
-  // Fallback indices if header names differ slightly - Gán vị trí cột mặc định nếu không nhận diện được tên cột
   if (studentIdIdx === -1) studentIdIdx = 1;
   if (nameIdx === -1) nameIdx = 2;
   if (emailIdx === -1) emailIdx = 3;
@@ -151,32 +154,23 @@ export function parseStudentCSV(csvText: string): ParsedStudent[] {
   if (dobIdx === -1) dobIdx = 6;
   if (classIdx === -1) classIdx = 7;
 
-  // Mảng tích lũy danh sách các đối tượng sinh viên hợp lệ sau khi bóc tách
   const results: ParsedStudent[] = [];
 
-  // Duyệt qua từng dòng dữ liệu sinh viên bắt đầu từ sau dòng tiêu đề (biến đếm i lưu chỉ số dòng hiện tại)
-  for (let i = 1; i < lines.length; i++) {
-    // Mảng giá trị các ô trên dòng thứ i sau khi cắt khoảng trắng và xóa dấu nháy bao quanh
-    const cols = lines[i].split(',').map((c) => c.trim().replace(/^["']|["']$/g, ''));
-    if (cols.length < 3) continue;
+  for (let i = 1; i < rawRows.length; i++) {
+    const row = rawRows[i];
+    if (!row) continue;
+    const cols = row.map((c) => String(c ?? '').trim().replace(/^["']|["']$/g, ''));
+    if (cols.length < 3 || cols.every((c) => c === '')) continue;
 
-    // Mã sinh viên đọc từ cột tương ứng (tự sinh mã tạm theo số thứ tự dòng nếu bị trống)
     const studentId = cols[studentIdIdx] || `SV${i}`;
-    // Họ và tên sinh viên đọc từ cột tương ứng (gán tên mặc định nếu bị trống)
     const name = cols[nameIdx] || `Sinh Viên ${i}`;
-    // Địa chỉ email của sinh viên (nếu trống sẽ tự ghép theo mã sinh viên với tên miền @student.iuh.edu.vn)
     const email = cols[emailIdx] || (cols[studentIdIdx] ? `${cols[studentIdIdx].toLowerCase()}@student.iuh.edu.vn` : '');
     if (!email) continue;
 
-    // Giá trị chuỗi giới tính thô đọc trực tiếp từ cột giới tính
     const rawGender = cols[genderIdx] || 'Nam';
-    // Giá trị giới tính đã được chuẩn hóa về 'Nữ' hoặc 'Nam'
     const gender = (rawGender.toLowerCase().includes('nữ') || rawGender.toLowerCase() === 'female' || rawGender.toLowerCase() === 'nu') ? 'Nữ' : 'Nam';
-    // Số điện thoại liên lạc của sinh viên
     const phone = cols[phoneIdx] || '';
-    // Chuỗi ngày sinh của sinh viên
-    const dob = cols[dobIdx] || '';
-    // Tên lớp danh nghĩa của sinh viên
+    const dob = normalizeStudentDob(cols[dobIdx] || '');
     const classGroupName = cols[classIdx] || '';
 
     results.push({
@@ -191,6 +185,52 @@ export function parseStudentCSV(csvText: string): ParsedStudent[] {
   }
 
   return results;
+}
+
+/**
+ * Phân tích nội dung văn bản CSV danh sách sinh viên thành mảng đối tượng `ParsedStudent` chuẩn hóa.
+ * @author baodang96
+ */
+export function parseStudentCSV(csvText: string): ParsedStudent[] {
+  const cleaned = csvText.replace(/^\uFEFF/, '');
+  if (!cleaned.trim()) return [];
+  const workbook = XLSX.read(cleaned, { type: 'string' });
+  const firstSheetName = workbook.SheetNames[0];
+  if (!firstSheetName) return [];
+  const sheet = workbook.Sheets[firstSheetName];
+  const rawRows: unknown[][] = XLSX.utils.sheet_to_json(sheet, {
+    header: 1,
+    raw: false,
+    dateNF: 'yyyy-mm-dd',
+    defval: '',
+  });
+  return parseStudentTableRows(rawRows);
+}
+
+/**
+ * Đọc và phân tích tệp danh sách sinh viên (.csv, .xlsx, .xls) thành mảng `ParsedStudent[]`.
+ */
+export async function parseStudentFile(file: File): Promise<ParsedStudent[]> {
+  if (file.size > MAX_STUDENT_FILE_SIZE_BYTES) {
+    throw new Error('Dung lượng tệp vượt quá giới hạn cho phép (tối đa 5MB).');
+  }
+  const lowerName = file.name.toLowerCase();
+  if (lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls')) {
+    const buffer = await file.arrayBuffer();
+    const workbook = XLSX.read(buffer, { type: 'array' });
+    const firstSheetName = workbook.SheetNames[0];
+    if (!firstSheetName) return [];
+    const sheet = workbook.Sheets[firstSheetName];
+    const rawRows: unknown[][] = XLSX.utils.sheet_to_json(sheet, {
+      header: 1,
+      raw: false,
+      dateNF: 'yyyy-mm-dd',
+      defval: '',
+    });
+    return parseStudentTableRows(rawRows);
+  }
+  const text = await file.text();
+  return parseStudentCSV(text);
 }
 
 /**

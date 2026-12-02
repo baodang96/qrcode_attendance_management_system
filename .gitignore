@@ -4,6 +4,7 @@
 /skills/
 /.agents/
 /diagrams/
+/docs/
 
 # Environment & Secret / Key files
 .env

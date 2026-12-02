@@ -133,6 +133,17 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Bắt và xử lý ngoại lệ BulkClassValidationException khi tạo hàng loạt lớp học phần có dữ liệu chưa hợp lệ.
+     * Trả về HTTP 400 kèm danh sách lỗi theo chỉ số hàng (rowErrors) để giao diện đánh dấu đúng dòng cần sửa.
+     */
+    @ExceptionHandler(BulkClassValidationException.class)
+    public ResponseEntity<Map<String, Object>> handleBulkClassValidation(BulkClassValidationException ex) {
+        Map<String, Object> body = buildBody(HttpStatus.BAD_REQUEST, ex.getMessage());
+        body.put("rowErrors", ex.getRowErrors());
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
+    }
+
+    /**
      * Bắt và xử lý các lỗi chuyển đổi định dạng ngày tháng (DateTimeParseException) hoặc kiểu số (NumberFormatException).
      * Trả về câu thông báo tiếng Việt thân thiện hướng dẫn đúng chuẩn định dạng ngày YYYY-MM-DD với mã HTTP 400 (Bad Request).
      *
@@ -209,13 +220,16 @@ public class GlobalExceptionHandler {
      * @return Đối tượng ResponseEntity mang mã trạng thái status và phần thân JSON đã định dạng
      * @author baodang96
      */
-    private ResponseEntity<Map<String, Object>> buildResponse(HttpStatus status, String message) {
-        // Bản đồ chứa các thuộc tính chuẩn của thân phản hồi lỗi JSON (timestamp, status, error, message)
+    private Map<String, Object> buildBody(HttpStatus status, String message) {
         Map<String, Object> body = new HashMap<>();
         body.put("timestamp", Instant.now().toString());
         body.put("status", status.value());
         body.put("error", status.getReasonPhrase());
         body.put("message", message);
-        return ResponseEntity.status(status).body(body);
+        return body;
+    }
+
+    private ResponseEntity<Map<String, Object>> buildResponse(HttpStatus status, String message) {
+        return ResponseEntity.status(status).body(buildBody(status, message));
     }
 }

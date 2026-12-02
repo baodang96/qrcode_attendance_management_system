@@ -392,44 +392,36 @@ public class CourseLessonService {
      *
      * @author baodang96
      */
-    @Transactional
-    public List<CourseLesson> createLessonsForCourse(Course course, List<CourseLessonDto> lessonDtos) {
+    /**
+     * Kiểm tra tính hợp lệ của danh sách buổi học (không ghi DB) và trả về danh sách đã chuẩn hóa endPeriod, sắp xếp theo thời gian.
+     */
+    public List<CourseLessonDto> validateLessonDtos(int expectedSessions, int expectedPeriods, List<CourseLessonDto> lessonDtos) {
         if (lessonDtos == null || lessonDtos.isEmpty()) {
             throw new IllegalArgumentException("Danh sách lịch các buổi học không được để trống!");
         }
-
-        // Tổng số buổi học dự kiến được cấu hình trên lớp học phần dùng để đối chiếu với số dòng lịch học
-        int expectedSessions = course.getTotalSessions();
-        // Tổng số tiết học dự kiến được cấu hình trên lớp học phần dùng để đối chiếu với tổng số tiết của các buổi
-        int expectedPeriods = course.getTotalPeriods();
-
         if (lessonDtos.size() != expectedSessions) {
             throw new IllegalArgumentException(String.format(
                     "Số lượng buổi học trong file (%d buổi) không khớp với Tổng số buổi học của lớp (%d buổi)!",
                     lessonDtos.size(), expectedSessions));
         }
 
-        // Biến cộng dồn tổng số tiết học của tất cả các buổi trong danh sách đầu vào
         int sumPeriods = 0;
-        // Bản sao danh sách DTO buổi học dùng để chuẩn hóa dữ liệu và sắp xếp theo trình tự thời gian
         List<CourseLessonDto> sorted = new ArrayList<>(lessonDtos);
-        // Duyệt qua từng phần tử theo chỉ số i để kiểm tra tính hợp lệ của ngày học, ca học và cộng dồn tổng số tiết
         for (int i = 0; i < sorted.size(); i++) {
-            // Đối tượng DTO của buổi học tại vị trí thứ i đang được kiểm tra
             CourseLessonDto dto = sorted.get(i);
-            // Số thứ tự dòng (bắt đầu từ 1) dùng để hiển thị thông báo lỗi thân thiện cho người dùng
             int rowNum = i + 1;
-            if (dto.getLessonDate() == null) {
+            if (dto == null || dto.getLessonDate() == null) {
                 throw new IllegalArgumentException("Dòng " + rowNum + ": Ngày học không được để trống!");
             }
-            // Tiết kết thúc hợp lệ của buổi học sau khi kiểm tra ràng buộc nằm trong cùng 1 ca học
+            int startPeriod = dto.getStartPeriod() != null ? dto.getStartPeriod() : 0;
+            int numPeriods = dto.getNumPeriods() != null ? dto.getNumPeriods() : 0;
             int endPeriod = validateSingleShiftAndGetEndPeriod(
-                    dto.getStartPeriod(),
-                    dto.getNumPeriods(),
+                    startPeriod,
+                    numPeriods,
                     "Dòng " + rowNum + " (Ngày " + dto.getLessonDate().format(DATE_FMT) + ")"
             );
             dto.setEndPeriod(endPeriod);
-            sumPeriods += dto.getNumPeriods();
+            sumPeriods += numPeriods;
         }
 
         if (sumPeriods != expectedPeriods) {
@@ -438,15 +430,11 @@ public class CourseLessonService {
                     sumPeriods, expectedPeriods));
         }
 
-        // Sắp xếp tăng dần theo ngày học & tiết bắt đầu
         sorted.sort(Comparator.comparing(CourseLessonDto::getLessonDate)
                 .thenComparing(CourseLessonDto::getStartPeriod));
 
-        // Kiểm tra trùng tiết trong cùng ngày giữa hai buổi học liền kề sau khi sắp xếp
         for (int i = 1; i < sorted.size(); i++) {
-            // Buổi học đứng liền trước trong danh sách đã sắp xếp theo thời gian
             CourseLessonDto prev = sorted.get(i - 1);
-            // Buổi học hiện tại đang xét để so sánh xem có giao khung tiết với buổi liền trước hay không
             CourseLessonDto curr = sorted.get(i);
             if (prev.getLessonDate().equals(curr.getLessonDate()) && curr.getStartPeriod() <= prev.getEndPeriod()) {
                 throw new IllegalArgumentException(String.format(
@@ -456,6 +444,16 @@ public class CourseLessonService {
                         curr.getStartPeriod(), curr.getEndPeriod()));
             }
         }
+        return sorted;
+    }
+
+    @Transactional
+    public List<CourseLesson> createLessonsForCourse(Course course, List<CourseLessonDto> lessonDtos) {
+        List<CourseLessonDto> sorted = validateLessonDtos(
+                course.getTotalSessions(),
+                course.getTotalPeriods(),
+                lessonDtos
+        );
 
         // Danh sách các thực thể CourseLesson hoàn chỉnh chuẩn bị lưu xuống cơ sở dữ liệu
         List<CourseLesson> entities = new ArrayList<>();
@@ -584,6 +582,78 @@ public class CourseLessonService {
         }
         lessonRepository.save(target);
         lessonRepository.flush();
+
+        return getLessonsForCourse(courseId);
+    }
+
+    /**
+     * Cho phép quản trị viên xóa lẻ một buổi học chưa diễn ra và chưa có phiên điểm danh QR của lớp học phần.
+     * Tự động đánh lại thứ tự lessonOrder 1..N cho các buổi còn lại và cập nhật lại totalSessions, totalPeriods của lớp học phần.
+     */
+    @Transactional
+    public List<CourseLessonDto> deleteLesson(Long courseId, Long lessonId) {
+        Course course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học phần: " + courseId));
+
+        CourseLesson target = lessonRepository.findById(lessonId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy buổi học: " + lessonId));
+
+        if (!target.getCourse().getId().equals(course.getId())) {
+            throw new IllegalArgumentException("Buổi học không thuộc lớp học phần này!");
+        }
+
+        if (!course.calculateIsActive()) {
+            throw new IllegalStateException("Lớp học phần đã kết thúc, không thể xóa buổi học!");
+        }
+
+        Instant now = nowInstant();
+        if (isLessonStartedOrPassed(target, now) || sessionRepository.existsByLessonId(target.getId())) {
+            throw new IllegalStateException("Buổi học này đã diễn ra hoặc đã có phiên điểm danh, không thể xóa!");
+        }
+
+        lessonRepository.delete(target);
+        lessonRepository.flush();
+
+        List<CourseLesson> remaining = lessonRepository.findByCourseIdOrderByLessonDateAscStartPeriodAsc(courseId);
+
+        List<CourseLesson> changedOrder = new ArrayList<>();
+        for (int i = 0; i < remaining.size(); i++) {
+            CourseLesson l = remaining.get(i);
+            int desiredOrder = i + 1;
+            if (!Objects.equals(l.getLessonOrder(), desiredOrder)) {
+                changedOrder.add(l);
+            }
+        }
+
+        if (!changedOrder.isEmpty()) {
+            for (int i = 0; i < changedOrder.size(); i++) {
+                changedOrder.get(i).setLessonOrder(-(i + 1));
+            }
+            lessonRepository.saveAll(changedOrder);
+            lessonRepository.flush();
+
+            for (int i = 0; i < remaining.size(); i++) {
+                CourseLesson l = remaining.get(i);
+                int desiredOrder = i + 1;
+                if (!Objects.equals(l.getLessonOrder(), desiredOrder)) {
+                    l.setLessonOrder(desiredOrder);
+                }
+            }
+            lessonRepository.saveAll(changedOrder);
+            lessonRepository.flush();
+        }
+
+        if (!remaining.isEmpty()) {
+            int newTotalSessions = remaining.size();
+            int newTotalPeriods = remaining.stream()
+                    .mapToInt(l -> l.getNumPeriods() != null ? l.getNumPeriods() : 0)
+                    .sum();
+            course.setTotalSessions(newTotalSessions);
+            if (newTotalPeriods > 0) {
+                course.setTotalPeriods(newTotalPeriods);
+            }
+            courseRepository.save(course);
+        }
 
         return getLessonsForCourse(courseId);
     }

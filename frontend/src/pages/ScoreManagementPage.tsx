@@ -85,7 +85,7 @@ export default function ScoreManagementPage() {
       // Danh sách tất cả các nhóm lớp học phần lấy từ API để tra cứu thông tin lớp hiện tại
       const groups = await classService.getClassGroups();
       // Thông tin nhóm lớp học phần khớp với mã `classGroupId` trên URL
-      const group = groups.find((g) => g.id === classGroupId);
+      const group = groups.find((g) => String(g.id) === String(classGroupId));
       if (group) setClassInfo(group);
 
       // Get config

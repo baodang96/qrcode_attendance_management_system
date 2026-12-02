@@ -1,0 +1,835 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import ClassScheduleModal from '../components/ClassScheduleModal';
+import StudentListPreviewModal from '../components/StudentListPreviewModal';
+import {
+  classService,
+  SemesterDto,
+  SubjectDto,
+} from '../services/classService';
+import {
+  DraftClassRow,
+  createDraftRowKey,
+  downloadClassListTemplate,
+  parseClassListFile,
+  validateClassRows,
+} from '../utils/classListUtils';
+import {
+  ParsedStudent,
+  downloadStudentTemplate,
+  parseStudentFile,
+} from '../utils/fileUtils';
+import {
+  ParsedLessonRow,
+  getLocalTodayISO,
+  parseScheduleFile,
+  sortLessonsChronologically,
+} from '../utils/scheduleUtils';
+
+/**
+ * Trang Quản trị viên nhập hàng loạt Danh Sách Lớp Học Phần từ Excel/CSV.
+ * Hỗ trợ chỉnh sửa trực tiếp từng lớp, tải lên và xem chi tiết lịch học (bắt buộc) + danh sách sinh viên (tùy chọn)
+ * cho từng hàng, sau đó khởi tạo toàn bộ theo cơ chế all-or-nothing.
+ */
+export default function BulkClassImportPage() {
+  const navigate = useNavigate();
+
+  const [subjects, setSubjects] = useState<SubjectDto[]>([]);
+  const [semesters, setSemesters] = useState<SemesterDto[]>([]);
+  const [lecturers, setLecturers] = useState<Array<{ id: string; name: string; email: string }>>([]);
+  const [selectedSemesterId, setSelectedSemesterId] = useState<string>('');
+  const [loadingMeta, setLoadingMeta] = useState(true);
+
+  const [rows, setRows] = useState<DraftClassRow[]>([]);
+  const [classListFileName, setClassListFileName] = useState<string>('');
+  const [parsingClassList, setParsingClassList] = useState(false);
+  const [isDraggingClassFile, setIsDraggingClassFile] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [serverBannerError, setServerBannerError] = useState<string>('');
+
+  // Modal state cho lịch học và danh sách sinh viên của từng hàng
+  const [scheduleModalRowKey, setScheduleModalRowKey] = useState<string | null>(null);
+  const [studentModalRowKey, setStudentModalRowKey] = useState<string | null>(null);
+
+  const classListInputRef = useRef<HTMLInputElement>(null);
+  const rowScheduleInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const rowStudentInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoadingMeta(true);
+    Promise.all([
+      classService.getSubjects().catch(() => []),
+      classService.getSemesters(true).catch(() => []),
+      classService.getLecturers().catch(() => []),
+    ])
+      .then(([sbjs, sems, lecs]) => {
+        if (cancelled) return;
+        setSubjects(sbjs);
+        setSemesters(sems);
+        setLecturers(lecs);
+
+        const todayStr = getLocalTodayISO();
+        const currentSem = sems.find((s) => s.isCurrent);
+        const futureSem = sems.find((s) => s.startDate && s.startDate > todayStr);
+        if (currentSem) {
+          setSelectedSemesterId(String(currentSem.id));
+        } else if (futureSem) {
+          setSelectedSemesterId(String(futureSem.id));
+        } else if (sems.length > 0) {
+          setSelectedSemesterId(String(sems[0].id));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingMeta(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const activeSemester = useMemo(
+    () => semesters.find((s) => String(s.id) === String(selectedSemesterId)),
+    [semesters, selectedSemesterId]
+  );
+
+  const validation = useMemo(
+    () => validateClassRows(rows, { subjects, lecturers, semester: activeSemester }),
+    [rows, subjects, lecturers, activeSemester]
+  );
+
+  const scheduleModalRow = useMemo(
+    () => rows.find((r) => r.key === scheduleModalRowKey) || null,
+    [rows, scheduleModalRowKey]
+  );
+
+  const studentModalRow = useMemo(
+    () => rows.find((r) => r.key === studentModalRowKey) || null,
+    [rows, studentModalRowKey]
+  );
+
+  const processClassListFile = async (file: File) => {
+    const lowerName = file.name.toLowerCase();
+    if (!lowerName.endsWith('.xlsx') && !lowerName.endsWith('.xls') && !lowerName.endsWith('.csv')) {
+      alert('Vui lòng chọn tệp định dạng .xlsx, .xls hoặc .csv!');
+      return;
+    }
+    if (rows.length > 0 && !window.confirm('Tải file mới sẽ thay thế toàn bộ danh sách lớp đang có trên bảng. Tiếp tục?')) {
+      return;
+    }
+
+    setParsingClassList(true);
+    setServerBannerError('');
+    try {
+      const parsed = await parseClassListFile(file, subjects, lecturers);
+      if (parsed.length === 0) {
+        alert('Tệp không có dữ liệu lớp học hợp lệ! Vui lòng tải file mẫu để xem đúng định dạng.');
+      } else {
+        setClassListFileName(file.name);
+        setRows(parsed);
+      }
+    } catch (err: any) {
+      console.error('Lỗi đọc file danh sách lớp:', err);
+      alert(err?.message || 'Không thể đọc tệp Excel/CSV danh sách lớp học!');
+    } finally {
+      setParsingClassList(false);
+    }
+  };
+
+  const handleClassListFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      await processClassListFile(file);
+    } finally {
+      if (classListInputRef.current) classListInputRef.current.value = '';
+    }
+  };
+
+  const handleClassListDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDraggingClassFile(false);
+    if (loadingMeta || parsingClassList) return;
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      await processClassListFile(file);
+    }
+  };
+
+  const handleAddEmptyRow = () => {
+    setServerBannerError('');
+    setRows((prev) => [
+      ...prev,
+      {
+        key: createDraftRowKey(),
+        subjectCode: subjects[0]?.code || '',
+        subjectId: subjects[0] ? String(subjects[0].id) : '',
+        name: '',
+        lecturerEmail: lecturers[0]?.email || '',
+        lecturerId: lecturers[0] ? String(lecturers[0].id) : '',
+        totalSessions: 15,
+        totalPeriods: 45,
+        lessons: [],
+        students: [],
+      },
+    ]);
+  };
+
+  const handleRemoveRow = (rowKey: string) => {
+    setServerBannerError('');
+    setRows((prev) => prev.filter((r) => r.key !== rowKey));
+  };
+
+  const updateRow = (rowKey: string, patch: Partial<DraftClassRow>) => {
+    setServerBannerError('');
+    setRows((prev) =>
+      prev.map((r) => (r.key === rowKey ? { ...r, ...patch, serverError: undefined } : r))
+    );
+  };
+
+  const handleRowScheduleUpload = async (rowKey: string, e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const inputEl = rowScheduleInputRefs.current[rowKey];
+    if (!file) return;
+    try {
+      const parsed = await parseScheduleFile(file);
+      if (parsed.length === 0) {
+        alert('File lịch học không có dữ liệu hợp lệ! Vui lòng tải file mẫu để kiểm tra lại.');
+      } else {
+        updateRow(rowKey, { lessons: parsed, scheduleFileName: file.name });
+      }
+    } catch (err: any) {
+      console.error('Lỗi đọc file lịch học:', err);
+      alert(err?.message || 'Không thể đọc file lịch học!');
+    } finally {
+      if (inputEl) inputEl.value = '';
+    }
+  };
+
+  const handleRowStudentsUpload = async (rowKey: string, e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const inputEl = rowStudentInputRefs.current[rowKey];
+    if (!file) return;
+    try {
+      const parsed = await parseStudentFile(file);
+      if (parsed.length === 0) {
+        alert('File danh sách sinh viên không có dữ liệu hợp lệ!');
+      } else {
+        updateRow(rowKey, { students: parsed, studentsFileName: file.name });
+      }
+    } catch (err: any) {
+      console.error('Lỗi đọc file sinh viên:', err);
+      alert(err?.message || 'Không thể đọc file danh sách sinh viên!');
+    } finally {
+      if (inputEl) inputEl.value = '';
+    }
+  };
+
+  const handleSaveScheduleModal = (lessons: ParsedLessonRow[], fileName?: string) => {
+    if (!scheduleModalRowKey) return;
+    updateRow(scheduleModalRowKey, {
+      lessons: sortLessonsChronologically(lessons),
+      scheduleFileName: fileName,
+    });
+  };
+
+  const handleUpdateStudentsModal = (students: ParsedStudent[], fileName?: string) => {
+    if (!studentModalRowKey) return;
+    updateRow(studentModalRowKey, { students, studentsFileName: fileName });
+  };
+
+  const handleSubmitAll = async () => {
+    if (!selectedSemesterId) {
+      alert('Vui lòng chọn học kỳ áp dụng!');
+      return;
+    }
+    if (!validation.isAllValid) {
+      alert('Vui lòng hoàn tất và sửa các lỗi trên bảng trước khi khởi tạo toàn bộ lớp học!');
+      return;
+    }
+
+    setSubmitting(true);
+    setServerBannerError('');
+    try {
+      const payload = {
+        semesterId: Number(selectedSemesterId),
+        classes: rows.map((r) => ({
+          name: r.name.trim(),
+          subjectId: Number(r.subjectId),
+          lecturerId: Number(r.lecturerId),
+          totalSessions: r.totalSessions,
+          totalPeriods: r.totalPeriods,
+          lessons: sortLessonsChronologically(r.lessons),
+          students: r.students.length > 0 ? r.students : undefined,
+        })),
+      };
+
+      const res = await classService.createCourseSectionsBulk(payload);
+      const stuSummary =
+        res.totalStudentsEnrolled > 0
+          ? `\n- Đã ghi danh ${res.totalStudentsEnrolled} lượt sinh viên (tạo mới ${res.totalAccountsCreated} tài khoản).`
+          : '';
+      alert(
+        `Khởi tạo thành công ${res.createdCount} lớp học phần (${res.totalLessons} buổi học)!${stuSummary}`
+      );
+      navigate('/');
+    } catch (err: any) {
+      console.error('Lỗi khởi tạo hàng loạt lớp học:', err);
+      const data = err?.response?.data;
+      const rowErrs: Array<{ index: number; message: string }> | undefined = data?.rowErrors;
+      if (Array.isArray(rowErrs) && rowErrs.length > 0) {
+        const errByIndex = new Map<number, string>();
+        rowErrs.forEach((re) => errByIndex.set(re.index, re.message));
+        setRows((prev) =>
+          prev.map((r, idx) => ({
+            ...r,
+            serverError: errByIndex.get(idx),
+          }))
+        );
+      }
+      setServerBannerError(
+        data?.message || 'Không thể khởi tạo danh sách lớp học. Toàn bộ thao tác đã được hoàn tác.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const todayStr = getLocalTodayISO();
+  const totalStudentsAttached = useMemo(
+    () => rows.reduce((sum, r) => sum + r.students.length, 0),
+    [rows]
+  );
+  const invalidRowNumbers = useMemo(
+    () =>
+      Object.keys(validation.rowErrors)
+        .map((k) => Number(k) + 1)
+        .sort((a, b) => a - b),
+    [validation.rowErrors]
+  );
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 text-[#022448]">
+      {/* Page Header */}
+      <div className="bg-white p-6 rounded-2xl shadow-sm border border-iuh-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="text-xs font-extrabold text-[#0055c9] hover:underline flex items-center gap-1 mb-2 cursor-pointer"
+          >
+            ← Quay lại Tổng quan
+          </button>
+          <span className="text-[10px] font-extrabold text-[#0055c9] uppercase tracking-wider bg-[#e5eeff] px-2 py-0.5 rounded border border-[#adc8f5]">
+            Quản Trị Viên · Nhập Hàng Loạt
+          </span>
+          <h1 className="text-2xl font-black text-[#022448] mt-1">
+            Thêm Danh Sách Lớp Học Phần
+          </h1>
+          <p className="text-xs text-[#43474e] mt-1 font-medium">
+            Bước 1: Chọn học kỳ & tải file Excel/CSV danh sách lớp · Bước 2: Tải lịch học (bắt buộc) & DS sinh viên (tùy chọn) cho từng lớp · Bước 3: Kiểm tra và khởi tạo toàn bộ.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() => downloadClassListTemplate(subjects, lecturers)}
+            disabled={loadingMeta}
+            className="px-3.5 py-2 rounded-xl bg-white border border-emerald-300 text-emerald-700 hover:bg-emerald-50 text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
+          >
+            ⬇ Tải File Mẫu Lớp Học (.xlsx)
+          </button>
+          <button
+            type="button"
+            onClick={() => downloadStudentTemplate()}
+            className="px-3.5 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
+          >
+            ⬇ File Mẫu DS Sinh Viên (.csv)
+          </button>
+          <input
+            ref={classListInputRef}
+            type="file"
+            accept=".xlsx,.xls,.csv"
+            onChange={handleClassListFileChange}
+            className="hidden"
+          />
+        </div>
+      </div>
+
+      {/* Semester + Summary Bar */}
+      <div className="bg-white p-4 rounded-2xl shadow-sm border border-iuh-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+          <label className="text-xs font-extrabold uppercase tracking-wider text-[#022448] whitespace-nowrap">
+            Học Kỳ Áp Dụng:
+          </label>
+          <select
+            value={selectedSemesterId}
+            onChange={(e) => {
+              setSelectedSemesterId(e.target.value);
+              setServerBannerError('');
+              setRows((prev) => prev.map((r) => (r.serverError ? { ...r, serverError: undefined } : r)));
+            }}
+            disabled={loadingMeta}
+            className="text-xs font-bold bg-[#f0f4fc] border border-[#adc8f5] rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#0055c9] cursor-pointer"
+          >
+            {semesters.map((sem) => {
+              const isFuture = sem.startDate && sem.startDate > todayStr;
+              return (
+                <option key={sem.id} value={String(sem.id)}>
+                  📅 {sem.name} {sem.startDate ? `(${sem.startDate} → ${sem.endDate || '...'})` : ''}{' '}
+                  {sem.isCurrent ? '[Hiện tại]' : isFuture ? '(Chưa diễn ra)' : ''}
+                </option>
+              );
+            })}
+          </select>
+          {classListFileName && (
+            <span className="text-[11px] font-mono font-bold text-[#0055c9] bg-[#e5eeff] px-2.5 py-1 rounded-lg">
+              📄 {classListFileName}
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-3 flex-wrap text-xs">
+          <span className="px-2.5 py-1 rounded-lg bg-slate-100 font-bold text-[#022448]">
+            Tổng lớp: {rows.length}
+          </span>
+          <span
+            className={`px-2.5 py-1 rounded-lg font-bold ${
+              rows.length > 0 && validation.validScheduleCount === rows.length
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                : 'bg-amber-50 text-amber-800 border border-amber-200'
+            }`}
+          >
+            Đủ lịch hợp lệ: {validation.validScheduleCount}/{rows.length}
+          </span>
+          <span className="px-2.5 py-1 rounded-lg bg-blue-50 text-[#0055c9] font-bold border border-blue-200">
+            Sinh viên đính kèm: {totalStudentsAttached}
+          </span>
+          {validation.errorRowCount > 0 && (
+            <span className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 font-bold border border-rose-200">
+              Cần sửa: {validation.errorRowCount} lớp
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={handleAddEmptyRow}
+            disabled={loadingMeta}
+            className="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#0055c9] font-extrabold border border-blue-200 cursor-pointer"
+          >
+            + Thêm lớp
+          </button>
+        </div>
+      </div>
+
+      {/* Global Validation Errors (e.g. > 200 classes) */}
+      {validation.globalErrors.length > 0 && (
+        <div className="p-4 rounded-2xl bg-rose-50 border border-rose-300 text-rose-800 text-xs font-bold space-y-1">
+          {validation.globalErrors.map((err, i) => (
+            <div key={i}>❌ {err}</div>
+          ))}
+        </div>
+      )}
+
+      {/* Server Error Banner */}
+      {serverBannerError && (
+        <div className="p-4 rounded-2xl bg-rose-50 border border-rose-300 text-rose-800 text-xs font-bold flex items-start gap-2">
+          <span>❌</span>
+          <div>
+            <div>{serverBannerError}</div>
+            <div className="text-[11px] font-medium text-rose-600 mt-0.5">
+              Vui lòng kiểm tra các dòng được tô đỏ bên dưới rồi thử lại.
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Editable Classes Table */}
+      <div className="bg-white rounded-2xl shadow-sm border border-iuh-200 overflow-hidden">
+        {rows.length > 0 ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead className="bg-[#f0f4fc] text-[#022448] font-extrabold border-b border-slate-200">
+                <tr>
+                  <th className="px-2 py-2.5 text-center w-10">STT</th>
+                  <th className="px-2 py-2.5 min-w-[165px]">Môn học</th>
+                  <th className="px-2 py-2.5 min-w-[135px]">Tên lớp học phần</th>
+                  <th className="px-2 py-2.5 min-w-[165px]">Giảng viên</th>
+                  <th className="px-1.5 py-2.5 w-[74px] min-w-[74px] text-center whitespace-nowrap">Số buổi</th>
+                  <th className="px-1.5 py-2.5 w-[74px] min-w-[74px] text-center whitespace-nowrap">Số tiết</th>
+                  <th className="px-2 py-2.5 min-w-[155px] w-[165px]">Lịch học (Bắt buộc)</th>
+                  <th className="px-2 py-2.5 min-w-[120px] w-[130px]">Danh sách SV (Tùy chọn)</th>
+                  <th className="px-1.5 py-2.5 w-10 text-center">Xóa</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {rows.map((row, idx) => {
+                  const errs = validation.rowErrors[idx] || [];
+                  const schedVal = validation.scheduleValidations[idx];
+                  const stuVal = validation.studentValidations[idx];
+                  const hasRowErr = errs.length > 0;
+                  const missingSubject = !row.subjectId;
+                  const missingLecturer = !row.lecturerId;
+                  const emptyName = !row.name.trim();
+
+                  return (
+                    <tr
+                      key={row.key}
+                      title={hasRowErr ? errs.join('\n') : undefined}
+                      className={hasRowErr ? 'bg-rose-50/40' : 'hover:bg-slate-50/70'}
+                    >
+                      <td className="px-2 py-2.5 text-center font-black text-[#0055c9] align-top">
+                        {idx + 1}
+                      </td>
+
+                      {/* Môn học */}
+                      <td className="px-2 py-2.5 align-top space-y-1">
+                        <select
+                          value={row.subjectId}
+                          onChange={(e) => {
+                            const newSubId = e.target.value;
+                            const subObj = subjects.find((s) => String(s.id) === newSubId);
+                            updateRow(row.key, {
+                              subjectId: newSubId,
+                              subjectCode: newSubId ? (subObj?.code || row.subjectCode) : '',
+                            });
+                          }}
+                          className={`w-full px-2 py-1.5 rounded-lg border text-xs font-bold bg-white cursor-pointer focus:outline-none focus:border-[#0055c9] ${
+                            missingSubject ? 'border-rose-400 bg-rose-50 text-rose-700' : 'border-slate-200'
+                          }`}
+                        >
+                          <option value="">-- Chọn môn học --</option>
+                          {subjects.map((s) => (
+                            <option key={s.id} value={String(s.id)}>
+                              {s.code} - {s.name}
+                            </option>
+                          ))}
+                        </select>
+                        {missingSubject && row.subjectCode && (
+                          <div className="text-[10px] text-rose-600 font-semibold">
+                            Mã trong file: "{row.subjectCode}"
+                          </div>
+                        )}
+                      </td>
+
+                      {/* Tên lớp học phần */}
+                      <td className="px-2 py-2.5 align-top">
+                        <input
+                          type="text"
+                          placeholder="VD: DHKTPM18A - Nhóm 1"
+                          value={row.name}
+                          onChange={(e) => updateRow(row.key, { name: e.target.value })}
+                          className={`w-full px-2 py-1.5 rounded-lg border text-xs font-bold bg-white focus:outline-none focus:border-[#0055c9] ${
+                            emptyName || row.serverError ? 'border-rose-400' : 'border-slate-200'
+                          }`}
+                        />
+                      </td>
+
+                      {/* Giảng viên */}
+                      <td className="px-2 py-2.5 align-top space-y-1">
+                        <select
+                          value={row.lecturerId}
+                          onChange={(e) => {
+                            const newLecId = e.target.value;
+                            const lecObj = lecturers.find((l) => String(l.id) === newLecId);
+                            updateRow(row.key, {
+                              lecturerId: newLecId,
+                              lecturerEmail: newLecId ? (lecObj?.email || row.lecturerEmail) : '',
+                            });
+                          }}
+                          className={`w-full px-2 py-1.5 rounded-lg border text-xs font-bold bg-white cursor-pointer focus:outline-none focus:border-[#0055c9] ${
+                            missingLecturer ? 'border-rose-400 bg-rose-50 text-rose-700' : 'border-slate-200'
+                          }`}
+                        >
+                          <option value="">-- Chọn giảng viên --</option>
+                          {lecturers.map((l) => (
+                            <option key={l.id} value={String(l.id)}>
+                              {l.name} ({l.email})
+                            </option>
+                          ))}
+                        </select>
+                        {missingLecturer && row.lecturerEmail && (
+                          <div className="text-[10px] text-rose-600 font-semibold">
+                            Email trong file: "{row.lecturerEmail}"
+                          </div>
+                        )}
+                      </td>
+
+                      {/* Số buổi */}
+                      <td className="px-1.5 py-2.5 align-top text-center">
+                        <input
+                          type="number"
+                          min={1}
+                          max={100}
+                          value={row.totalSessions}
+                          onChange={(e) => {
+                            const val = Math.max(1, Number(e.target.value) || 1);
+                            updateRow(row.key, {
+                              totalSessions: val,
+                              ...(row.lessons.length === 0 ? { totalPeriods: val * 3 } : {}),
+                            });
+                          }}
+                          className="w-16 min-w-[60px] px-1.5 py-1.5 rounded-lg border border-slate-200 bg-white text-center font-bold focus:outline-none focus:border-[#0055c9]"
+                        />
+                      </td>
+
+                      {/* Số tiết */}
+                      <td className="px-1.5 py-2.5 align-top text-center">
+                        <input
+                          type="number"
+                          min={1}
+                          max={500}
+                          value={row.totalPeriods}
+                          onChange={(e) =>
+                            updateRow(row.key, { totalPeriods: Math.max(1, Number(e.target.value) || 1) })
+                          }
+                          className="w-16 min-w-[60px] px-1.5 py-1.5 rounded-lg border border-slate-200 bg-white text-center font-bold focus:outline-none focus:border-[#0055c9]"
+                        />
+                      </td>
+
+                      {/* Lịch các buổi học */}
+                      <td className="px-2 py-2.5 align-top space-y-1">
+                        <div className="flex items-center gap-1 flex-wrap">
+                          <input
+                            ref={(el) => {
+                              rowScheduleInputRefs.current[row.key] = el;
+                            }}
+                            type="file"
+                            accept=".xlsx,.xls,.csv"
+                            onChange={(e) => handleRowScheduleUpload(row.key, e)}
+                            className="hidden"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => rowScheduleInputRefs.current[row.key]?.click()}
+                            className="px-2 py-1 rounded-lg bg-[#0055c9] hover:bg-blue-700 text-white text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                          >
+                            📤 {row.lessons.length > 0 ? 'Tải lại' : 'Tải lịch'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setScheduleModalRowKey(row.key)}
+                            className="px-2 py-1 rounded-lg bg-[#e5eeff] hover:bg-blue-200/70 text-[#0055c9] text-[11px] font-bold border border-[#adc8f5] cursor-pointer whitespace-nowrap"
+                          >
+                            👁 Xem chi tiết
+                          </button>
+                        </div>
+                        <div>
+                          {row.lessons.length === 0 ? (
+                            <span
+                              title={hasRowErr ? errs.join('\n') : undefined}
+                              className="inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-700"
+                            >
+                              Chưa có lịch học
+                            </span>
+                          ) : schedVal?.isValid ? (
+                            <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-700">
+                              ✓ {schedVal.totalRows}/{row.totalSessions} buổi · {schedVal.sumPeriods}/{row.totalPeriods} tiết
+                            </span>
+                          ) : (
+                            <span
+                              title={hasRowErr ? errs.join('\n') : undefined}
+                              className="inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-700"
+                            >
+                              ⚠ Lỗi ({schedVal?.totalRows || 0}/{row.totalSessions}B · {schedVal?.sumPeriods || 0}/{row.totalPeriods}T)
+                            </span>
+                          )}
+                        </div>
+                      </td>
+
+                      {/* Danh sách sinh viên */}
+                      <td className="px-2 py-2.5 align-top space-y-1">
+                        <div className="flex items-center gap-1 flex-wrap">
+                          <input
+                            ref={(el) => {
+                              rowStudentInputRefs.current[row.key] = el;
+                            }}
+                            type="file"
+                            accept=".csv,.xlsx,.xls"
+                            onChange={(e) => handleRowStudentsUpload(row.key, e)}
+                            className="hidden"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => rowStudentInputRefs.current[row.key]?.click()}
+                            className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#022448] text-[11px] font-bold border border-slate-200 cursor-pointer whitespace-nowrap"
+                          >
+                            📤 {row.students.length > 0 ? 'Đổi SV' : 'Tải DS SV'}
+                          </button>
+                          {row.students.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setStudentModalRowKey(row.key)}
+                              className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-bold border border-emerald-200 cursor-pointer whitespace-nowrap"
+                            >
+                              👁 {row.students.length} SV
+                            </button>
+                          )}
+                        </div>
+                        {row.students.length > 0 && (
+                          <div>
+                            {!stuVal?.isValid ? (
+                              <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-700">
+                                ❌ Lỗi email SV
+                              </span>
+                            ) : stuVal.warnings.length > 0 ? (
+                              <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">
+                                ⚠ Trùng MSSV/Email
+                              </span>
+                            ) : (
+                              <span className="inline-block text-[10px] font-mono text-slate-500 truncate max-w-[115px]">
+                                {row.studentsFileName || `${row.students.length} sinh viên`}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </td>
+
+                      {/* Xóa lớp */}
+                      <td className="px-1.5 py-2.5 text-center align-top">
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveRow(row.key)}
+                          className="p-1.5 text-rose-500 hover:bg-rose-100 rounded-lg cursor-pointer font-bold"
+                          title="Xóa lớp này khỏi danh sách"
+                        >
+                          ✕
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="p-6">
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => {
+                if (!loadingMeta && !parsingClassList) {
+                  classListInputRef.current?.click();
+                }
+              }}
+              onKeyDown={(e) => {
+                if ((e.key === 'Enter' || e.key === ' ') && !loadingMeta && !parsingClassList) {
+                  e.preventDefault();
+                  classListInputRef.current?.click();
+                }
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                if (!loadingMeta && !parsingClassList) setIsDraggingClassFile(true);
+              }}
+              onDragLeave={() => setIsDraggingClassFile(false)}
+              onDrop={handleClassListDrop}
+              className={`border-2 border-dashed rounded-2xl py-12 px-6 text-center transition-all duration-200 cursor-pointer select-none ${
+                isDraggingClassFile
+                  ? 'border-[#0055c9] bg-[#e5eeff] scale-[1.005]'
+                  : 'border-[#adc8f5] bg-[#f8fbff] hover:border-[#0055c9] hover:bg-[#f0f4fc]'
+              } ${loadingMeta || parsingClassList ? 'opacity-60 cursor-wait' : ''}`}
+            >
+              <div className="w-14 h-14 mx-auto mb-3 rounded-2xl bg-[#e5eeff] border border-[#adc8f5] text-[#0055c9] flex items-center justify-center">
+                <svg className="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"
+                  />
+                </svg>
+              </div>
+              <p className="text-sm font-black text-[#022448]">
+                {parsingClassList
+                  ? 'Đang đọc và phân tích file danh sách lớp...'
+                  : 'Kéo & thả file danh sách lớp vào đây hoặc bấm để chọn file'}
+              </p>
+              <p className="text-xs text-slate-500 mt-1.5 max-w-xl mx-auto">
+                Hỗ trợ <strong className="text-[#022448]">.xlsx, .xls, .csv</strong> (tối đa 5MB) gồm Mã môn học, Tên lớp HP, Email giảng viên, Tổng số buổi, Tổng số tiết. Hoặc nhấn <strong>"+ Thêm lớp"</strong> ở trên để nhập thủ công.
+              </p>
+              <div className="mt-4">
+                <span className="inline-flex items-center gap-1.5 btn-primary px-5 py-2 text-xs font-bold shadow-sm">
+                  📤 Chọn File Từ Máy Tính
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Footer Submit Bar */}
+      <div className="bg-white p-4 rounded-2xl shadow-sm border border-iuh-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="text-xs font-medium text-slate-600">
+          {rows.length === 0 ? (
+            'Hãy tải lên file danh sách lớp hoặc thêm lớp mới để bắt đầu.'
+          ) : validation.isAllValid ? (
+            <span className="text-emerald-700 font-bold">
+              ✓ Tất cả {rows.length} lớp học đã đủ lịch hợp lệ và sẵn sàng khởi tạo!
+            </span>
+          ) : (
+            <span className="text-rose-600 font-bold">
+              {invalidRowNumbers.length > 0
+                ? `Còn lớp thứ ${invalidRowNumbers.join(', ')} chưa hợp lệ.`
+                : validation.globalErrors[0] || 'Danh sách lớp học chưa hợp lệ.'}
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-3">
+          {rows.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm('Xóa toàn bộ bảng danh sách lớp hiện tại?')) {
+                  setRows([]);
+                  setClassListFileName('');
+                  setServerBannerError('');
+                }
+              }}
+              disabled={submitting}
+              className="btn-secondary px-4 py-2.5 text-xs font-bold cursor-pointer"
+            >
+              Xóa Bảng
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleSubmitAll}
+            disabled={submitting || rows.length === 0 || !validation.isAllValid || !selectedSemesterId}
+            className="btn-primary px-6 py-2.5 text-xs font-extrabold shadow-md disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+          >
+            {submitting
+              ? 'Đang Khởi Tạo Toàn Bộ...'
+              : `Thêm Toàn Bộ Lớp Học (${rows.length})`}
+          </button>
+        </div>
+      </div>
+
+      {/* Modal Xem Chi Tiết & Chỉnh Sửa Lịch Học */}
+      <ClassScheduleModal
+        isOpen={Boolean(scheduleModalRow)}
+        classNameLabel={scheduleModalRow?.name || ''}
+        lessons={scheduleModalRow?.lessons || []}
+        fileName={scheduleModalRow?.scheduleFileName}
+        totalSessions={scheduleModalRow?.totalSessions || 15}
+        totalPeriods={scheduleModalRow?.totalPeriods || 45}
+        semesterStartDate={activeSemester?.startDate}
+        semesterEndDate={activeSemester?.endDate}
+        onSave={handleSaveScheduleModal}
+        onClose={() => setScheduleModalRowKey(null)}
+      />
+
+      {/* Modal Xem Trước Danh Sách Sinh Viên */}
+      <StudentListPreviewModal
+        isOpen={Boolean(studentModalRow)}
+        classNameLabel={studentModalRow?.name || ''}
+        students={studentModalRow?.students || []}
+        fileName={studentModalRow?.studentsFileName}
+        onChange={handleUpdateStudentsModal}
+        onClose={() => setStudentModalRowKey(null)}
+      />
+    </div>
+  );
+}

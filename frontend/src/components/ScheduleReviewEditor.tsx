@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   STUDY_PERIODS,
   ParsedLessonRow,
@@ -25,6 +25,12 @@ interface ScheduleReviewEditorProps {
   semesterStartDate?: string;
   // Ngày kết thúc học kỳ (định dạng ISO YYYY-MM-DD, tùy chọn) để kiểm tra phạm vi ngày học
   semesterEndDate?: string;
+  // Tiêu đề tùy chỉnh (mặc định giữ nguyên tiêu đề Mục 7 trong modal tạo 1 lớp)
+  title?: string;
+  // Tên file ban đầu nếu đã tải lên từ bên ngoài
+  initialFileName?: string;
+  // Callback thông báo khi người dùng tải lên file lịch mới trong editor
+  onFileNameChange?: (fileName: string) => void;
 }
 
 /**
@@ -43,13 +49,20 @@ export default function ScheduleReviewEditor({
   totalPeriods,
   semesterStartDate,
   semesterEndDate,
+  title = '7. File Lịch Các Buổi Học (Excel / CSV) — Xem Trước & Chỉnh Sửa Trực Tiếp',
+  initialFileName = '',
+  onFileNameChange,
 }: ScheduleReviewEditorProps) {
   // Tham chiếu DOM tới thẻ input chọn tệp ẩn để kích hoạt hộp thoại chọn file khi nhấn nút tải lên
   const fileInputRef = useRef<HTMLInputElement>(null);
   // State lưu tên tệp Excel/CSV lịch học vừa được người dùng tải lên thành công
-  const [uploadedFileName, setUploadedFileName] = useState<string>('');
+  const [uploadedFileName, setUploadedFileName] = useState<string>(initialFileName);
   // State đánh dấu trạng thái đang phân tích cú pháp dữ liệu từ tệp lịch học tải lên
   const [parsing, setParsing] = useState(false);
+
+  useEffect(() => {
+    setUploadedFileName(initialFileName || '');
+  }, [initialFileName]);
 
   // Biến ghi nhớ (memoized) kết quả kiểm tra tính hợp lệ, danh sách lỗi và cảnh báo của toàn bộ các buổi học
   const validation = useMemo(
@@ -79,6 +92,7 @@ export default function ScheduleReviewEditor({
         alert('Tệp không có dữ liệu lịch học hợp lệ! Vui lòng tải file mẫu để xem đúng định dạng.');
       } else {
         setUploadedFileName(file.name);
+        onFileNameChange?.(file.name);
         onChange(parsed);
       }
     } catch (err) {
@@ -159,7 +173,7 @@ export default function ScheduleReviewEditor({
         <div>
           <h4 className="text-xs font-extrabold text-[#022448] uppercase tracking-wider flex items-center gap-1.5">
             <span>📅</span>
-            7. File Lịch Các Buổi Học (Excel / CSV) — Xem Trước & Chỉnh Sửa Trực Tiếp
+            {title}
           </h4>
           <p className="text-[11px] text-slate-500 font-medium mt-0.5">
             Tải lên file lịch học cấu hình sẵn ({totalSessions} buổi · {totalPeriods} tiết), kiểm tra và chỉnh sửa trực tiếp trước khi lưu.

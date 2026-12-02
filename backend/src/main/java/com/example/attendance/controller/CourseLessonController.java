@@ -156,6 +156,18 @@ public class CourseLessonController {
     }
 
     /**
+     * API dành cho Quản trị viên xóa lẻ một buổi học chưa diễn ra và chưa có phiên điểm danh của lớp học phần.
+     */
+    @DeleteMapping({"/admin/courses/{courseId}/lessons/{lessonId}", "/admin/class-groups/{courseId}/lessons/{lessonId}"})
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<List<CourseLessonDto>> deleteLesson(
+            @PathVariable Long courseId,
+            @PathVariable Long lessonId) {
+        List<CourseLessonDto> remaining = courseLessonService.deleteLesson(courseId, lessonId);
+        return ResponseEntity.ok(remaining);
+    }
+
+    /**
      * Phương thức nội bộ kiểm tra quyền truy cập của người dùng hiện tại đối với một lớp học phần cụ thể.
      * Cho phép đi tiếp ngay nếu người dùng có quyền ROLE_ADMIN; ngược lại tìm lớp học phần trong DB,
      * kiểm tra nếu là ROLE_LECTURER thì phải đúng giảng viên phụ trách lớp, hoặc nếu bật cờ allowEnrolledStudent

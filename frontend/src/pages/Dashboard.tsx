@@ -5,7 +5,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { sessionService, SessionResponse } from '../services/sessionService';
 import { classService, ClassGroupDto, StudentDto, SemesterDto, CourseLessonDto } from '../services/classService';
 import { scoreService, ScoreConfig, ClassScoreStatistics } from '../services/scoreService';
-import { downloadStudentTemplate, parseStudentCSV } from '../utils/fileUtils';
+import { downloadStudentTemplate, parseStudentFile } from '../utils/fileUtils';
 import CourseLessonsPanel from '../components/CourseLessonsPanel';
 import CreateCourseModal from '../components/CreateCourseModal';
 import WeeklyTimetableGrid from '../components/WeeklyTimetableGrid';
@@ -294,7 +294,7 @@ function AdminDashboard() {
   // 2. Fetch Selected Class Group Detail Data whenever selectedClassId changes
   // Hook hiệu ứng theo dõi `selectedClassId`: mỗi khi chọn lớp khác sẽ tải lại danh sách sinh viên, phiên QR và thống kê điểm
   useEffect(() => {
-    if (!selectedClassId) {
+    if (isAdmin || !selectedClassId) {
       setSelectedClassStudents([]);
       setSelectedClassSessions([]);
       setScoreConfig(null);
@@ -320,12 +320,12 @@ function AdminDashboard() {
         setScoreStats(statsData);
       })
       .finally(() => setLoadingClassDetail(false));
-  }, [selectedClassId]);
+  }, [selectedClassId, isAdmin]);
 
   // 30-second periodic check for active sessions expiration on Dashboard
   // Hook hiệu ứng thiết lập chu kỳ 30 giây kiểm tra các phiên đang mở của lớp được chọn để tự động chuyển trạng thái khi hết hạn QR
   useEffect(() => {
-    if (!selectedClassId) return;
+    if (isAdmin || !selectedClassId) return;
 
     /**
      * Hàm kiểm tra định kỳ các phiên điểm danh đang hoạt động (`ACTIVE` hoặc `REOPENED`) của lớp hiện tại.
@@ -356,7 +356,7 @@ function AdminDashboard() {
     // Biến lưu ID bộ đếm lặp lại mỗi 30 giây để kiểm tra hạn phiên điểm danh và hủy bỏ khi đổi lớp hoặc unmount
     const interval30s = setInterval(checkExpiry30s, 30000);
     return () => clearInterval(interval30s);
-  }, [selectedClassId]);
+  }, [selectedClassId, isAdmin]);
 
   /**
    * Hàm xử lý sự kiện khi người dùng thay đổi học kỳ trên thanh chọn (dropdown).
@@ -441,10 +441,8 @@ function AdminDashboard() {
     setUploading(true);
 
     try {
-      // Biến chuỗi lưu toàn bộ nội dung văn bản thô đọc được từ tệp sinh viên đã chọn
-      const text = await selectedFile.text();
-      // Biến mảng lưu danh sách các bản ghi sinh viên sau khi phân tích cú pháp từ nội dung CSV
-      const parsedStudents = parseStudentCSV(text);
+      // Biến mảng lưu danh sách các bản ghi sinh viên sau khi phân tích cú pháp từ tệp CSV/Excel
+      const parsedStudents = await parseStudentFile(selectedFile);
 
       if (parsedStudents.length === 0) {
         alert('Tệp không có dữ liệu hợp lệ hoặc không đúng định dạng mẫu!');
@@ -492,7 +490,7 @@ function AdminDashboard() {
   );
 
   // Biến lưu đối tượng thông tin chi tiết của lớp học phần đang được người dùng chọn hiện tại
-  const selectedClassGroup = classGroups.find((cg) => cg.id === selectedClassId);
+  const selectedClassGroup = classGroups.find((cg) => String(cg.id) === String(selectedClassId));
 
   // Statistics calculation for selected class
   // Biến lưu tổng sĩ số sinh viên đã đăng ký trong lớp học phần đang được chọn
@@ -560,7 +558,9 @@ function AdminDashboard() {
           </div>
           <h1 className="page-title text-2xl font-black text-[#022448]">Tổng Quan Lớp Học Phần & Điểm Danh</h1>
           <p className="text-[#43474e] text-sm mt-1 font-medium">
-            Chọn học kỳ và lớp học phần để xem chỉ số thống kê, sĩ số sinh viên, điểm chuyên cần và lịch sử phiên điểm danh.
+            {isAdmin
+              ? 'Theo dõi lịch học toàn trường theo tuần, khởi tạo lớp học phần mới hoặc nhập danh sách lớp hàng loạt.'
+              : 'Chọn học kỳ và lớp học phần để xem chỉ số thống kê, sĩ số sinh viên, điểm chuyên cần và lịch sử phiên điểm danh.'}
           </p>
         </div>
 
@@ -576,6 +576,16 @@ function AdminDashboard() {
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
                 </svg>
                 Tạo Lớp Học Mới
+              </button>
+
+              <button
+                onClick={() => navigate('/classes/bulk-import')}
+                className="btn-secondary text-xs py-2.5 px-3.5 flex items-center gap-1.5 border-[#adc8f5] text-[#0055c9] hover:bg-[#e5eeff]"
+              >
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                </svg>
+                Thêm Danh Sách Lớp Học
               </button>
 
               <button
@@ -606,14 +616,15 @@ function AdminDashboard() {
       <WeeklyTimetableGrid
         role={isAdmin ? 'ADMIN' : 'LECTURER'}
         lessons={scheduleLessons}
-        selectedCourseId={selectedClassId}
-        selectedCourseName={selectedClassGroup?.name}
-        selectedSemester={selectedSemester}
+        selectedCourseId={isAdmin ? null : selectedClassId}
+        selectedCourseName={isAdmin ? undefined : selectedClassGroup?.name}
+        selectedSemester={isAdmin ? 'ALL' : selectedSemester}
         loading={loadingSchedule}
         onLessonClick={(lesson) => setSelectedScheduleLesson(lesson)}
       />
 
-      {/* Main Grid: Left Column (Semester Dropdown & Class Search List) + Right Section (Stats Cards & Sessions List) */}
+      {/* Main Grid (ẩn với Quản trị viên để giao diện Tổng quan chỉ tập trung vào lịch học và thao tác tạo lớp): Left Column (Semester Dropdown & Class Search List) + Right Section (Stats Cards & Sessions List) */}
+      {!isAdmin && (
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
         {/* COLUMN 1: Semester Selector & Class List Sidebar */}
         <div className="space-y-4">
@@ -689,7 +700,7 @@ function AdminDashboard() {
             ) : (
               filteredClassGroups.map((cg) => {
                 // Biến boolean kiểm tra xem thẻ lớp học phần hiện tại có đang được người dùng chọn hay không
-                const isSelected = cg.id === selectedClassId;
+                const isSelected = String(cg.id) === String(selectedClassId);
 
                 return (
                   <button
@@ -1123,6 +1134,7 @@ function AdminDashboard() {
           )}
         </div>
       </div>
+      )}
 
       {/* ADMIN MODAL: TẠO LỚP HỌC PHẦN MỚI (Shared Component) */}
       <CreateCourseModal

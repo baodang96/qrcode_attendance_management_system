@@ -270,10 +270,9 @@ export async function parseScheduleFile(file: File): Promise<ParsedLessonRow[]> 
   if (file.size > MAX_SCHEDULE_FILE_SIZE_BYTES) {
     throw new Error('Dung lượng tệp vượt quá giới hạn cho phép (tối đa 5MB).');
   }
-  // Bộ đệm nhị phân ArrayBuffer đọc toàn bộ nội dung tệp người dùng tải lên
-  const buffer = await file.arrayBuffer();
-  // Đối tượng Workbook Excel được giải mã từ bộ đệm nhị phân
-  const workbook = XLSX.read(buffer, { type: 'array' });
+  const workbook = file.name.toLowerCase().endsWith('.csv')
+    ? XLSX.read(await file.text(), { type: 'string' })
+    : XLSX.read(await file.arrayBuffer(), { type: 'array' });
   // Tên của trang tính (Sheet) đầu tiên bên trong tệp Excel
   const firstSheetName = workbook.SheetNames[0];
   if (!firstSheetName) return [];

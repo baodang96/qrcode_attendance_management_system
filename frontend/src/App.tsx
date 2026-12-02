@@ -19,6 +19,7 @@ import ProfilePage from './pages/ProfilePage';
 import ImportReviewPage from './pages/ImportReviewPage';
 import ClassStudentsPage from './pages/ClassStudentsPage';
 import ClassManagementPage from './pages/ClassManagementPage';
+import BulkClassImportPage from './pages/BulkClassImportPage';
 import ScoreManagementPage from './pages/ScoreManagementPage';
 import StudentScorePage from './pages/StudentScorePage';
 import NotificationsPage from './pages/NotificationsPage';
@@ -59,6 +60,12 @@ function AppRoutes() {
       <Route path="/classes" element={
         <ProtectedRoute allowedRoles={['LECTURER', 'ADMIN']}>
           <Layout><ClassManagementPage /></Layout>
+        </ProtectedRoute>
+      } />
+      {/* Trang nhập hàng loạt danh sách lớp học phần dành riêng cho Quản trị viên */}
+      <Route path="/classes/bulk-import" element={
+        <ProtectedRoute allowedRoles={['ADMIN']}>
+          <Layout><BulkClassImportPage /></Layout>
         </ProtectedRoute>
       } />
       {/* Trang phê duyệt yêu cầu nhập danh sách sinh viên dành riêng cho Quản trị viên */}

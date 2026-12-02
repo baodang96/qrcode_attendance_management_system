@@ -1,5 +1,6 @@
 package com.example.attendance.controller;
 
+import com.example.attendance.dto.BulkCreateClassRequest;
 import com.example.attendance.dto.StudentImportDto;
 import com.example.attendance.entity.*;
 import com.example.attendance.repository.*;
@@ -123,6 +124,22 @@ public class UserController {
     }
 
     /**
+     * API đổi mật khẩu cho người dùng đang đăng nhập.
+     * Nhận mật khẩu hiện tại (oldPassword) và mật khẩu mới (newPassword) từ body request,
+     * xác thực và cập nhật mật khẩu đã mã hóa qua UserService.
+     */
+    @PutMapping("/users/profile/password")
+    public ResponseEntity<Map<String, String>> changePassword(
+            Authentication authentication,
+            @RequestBody Map<String, Object> body) {
+        String userId = authentication.getName();
+        String oldPassword = getString(body, "oldPassword");
+        String newPassword = getString(body, "newPassword");
+        userService.changePassword(userId, oldPassword, newPassword);
+        return ResponseEntity.ok(Map.of("message", "Đổi mật khẩu thành công!"));
+    }
+
+    /**
      * API lấy danh sách toàn bộ người dùng trong hệ thống (dành cho ADMIN và LECTURER).
      * Gọi UserService để lấy tất cả bản ghi User, ánh xạ từng thực thể sang Map thông qua hàm toUserMap
      * và trả về danh sách kết quả trong phản hồi HTTP 200 OK.
@@ -237,9 +254,10 @@ public class UserController {
      */
     @DeleteMapping("/admin/users/{id}")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<Map<String, Object>> deleteUser(@PathVariable String id) {
+    public ResponseEntity<Map<String, Object>> deleteUser(@PathVariable String id, Authentication authentication) {
+        String currentUserId = authentication != null ? authentication.getName() : null;
         // Thực thể người dùng sau khi đã được đánh dấu xóa mềm trong hệ thống
-        User deleted = userService.softDeleteUser(id);
+        User deleted = userService.softDeleteUser(id, currentUserId);
         return ResponseEntity.ok(toUserMap(deleted));
     }
 
@@ -589,12 +607,17 @@ public class UserController {
             semesterId = semesterRepository.findAll().stream().findFirst().map(Semester::getId).orElse(null);
         }
 
-        // Tổng số buổi học của lớp học phần (mặc định là 15 buổi)
+        // Tổng số buổi học của lớp học phần (mặc định là 15 buổi nếu không truyền)
         Integer totalSessions = 15;
         if (totalSessionsObj != null && !totalSessionsObj.toString().isBlank()) {
             try {
-                totalSessions = Integer.parseInt(totalSessionsObj.toString());
-            } catch (Exception ignored) {}
+                totalSessions = Integer.parseInt(totalSessionsObj.toString().trim());
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException("Tổng số buổi học phải là số nguyên dương!");
+            }
+            if (totalSessions <= 0) {
+                throw new IllegalArgumentException("Tổng số buổi học phải lớn hơn 0!");
+            }
         }
 
         // Tổng số tiết học của lớp học phần (mặc định bằng tổng số buổi nhân 3 tiết/buổi)
@@ -641,6 +664,28 @@ public class UserController {
         // Thực thể lớp học phần vừa được khởi tạo và lưu trữ thông qua UserService
         Course created = userService.createCourseSection(subject.getId(), name, code, semesterId, lecId, totalSessions, totalPeriods, lessonDtos);
         return ResponseEntity.ok(toCourseMap(created));
+    }
+
+    /**
+     * API khởi tạo hàng loạt nhiều lớp học phần kèm lịch học và danh sách sinh viên tùy chọn (chỉ dành cho ADMIN).
+     * Thực thi all-or-nothing trong một transaction duy nhất thông qua UserService.createCourseSectionsBulk.
+     */
+    @PostMapping({"/admin/class-groups/bulk", "/courses/bulk"})
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Map<String, Object>> createClassGroupsBulk(@RequestBody BulkCreateClassRequest request) {
+        UserService.BulkCreateResult result = userService.createCourseSectionsBulk(request);
+        List<Map<String, Object>> classMaps = result.courses().stream()
+                .map(this::toCourseMap)
+                .collect(Collectors.toList());
+
+        Map<String, Object> response = new HashMap<>();
+        response.put("createdCount", classMaps.size());
+        response.put("totalLessons", result.totalLessons());
+        response.put("totalStudentsEnrolled", result.totalStudentsEnrolled());
+        response.put("totalAccountsCreated", result.totalAccountsCreated());
+        response.put("message", "Khởi tạo thành công " + classMaps.size() + " lớp học phần!");
+        response.put("classes", classMaps);
+        return ResponseEntity.ok(response);
     }
 
     /**
@@ -899,6 +944,7 @@ public class UserController {
         map.put("email", user.getEmail());
         map.put("gender", user.getGender() != null ? user.getGender() : "Nam");
         map.put("phone", user.getPhone() != null ? user.getPhone() : "");
+        map.put("dob", user.getDob() != null ? user.getDob().toString() : "");
         // Cờ kiểm tra người dùng có phải là sinh viên hay không để hiển thị thông tin lớp danh nghĩa
         boolean isStudent = user.getRole() == Role.STUDENT;
         map.put("classGroupId", (isStudent && user.getClassGroup() != null) ? user.getClassGroup().getId() : null);
