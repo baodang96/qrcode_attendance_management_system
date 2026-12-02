@@ -209,13 +209,12 @@ export default function AiAssistantPage() {
           {!messages.length && (
             <div className="mx-auto mt-20 max-w-md text-center text-slate-500">
               <p className="font-semibold text-slate-700">Bạn cần hỗ trợ điều gì?</p>
-              <p className="mt-2 text-sm">Hãy hỏi về cách điểm danh QR, PIN, GPS hoặc dữ liệu chuyên cần.</p>
             </div>
           )}
           {messages.map((message) => (
             <div key={message.id} className={`mb-4 flex ${message.role === "USER" ? "justify-end" : "justify-start"}`}>
               <div className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm ${message.role === "USER" ? "bg-[#0055c9] text-white" : "border bg-white text-slate-800"}`}>
-                {message.content}
+                {message.role === "ASSISTANT" ? message.content.replace(/\*\*/g, "") : message.content}
                 <div className={`mt-1 text-[10px] ${message.role === "USER" ? "text-blue-100" : "text-slate-400"}`}>{new Date(message.createdAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}</div>
               </div>
             </div>

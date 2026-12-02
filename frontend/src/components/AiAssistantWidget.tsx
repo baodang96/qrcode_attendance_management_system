@@ -221,12 +221,11 @@ export default function AiAssistantWidget() {
               <div className="py-8 text-center">
                 <span className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-blue-100 text-[#0055c9]"><RobotIcon className="h-7 w-7" /></span>
                 <p className="font-semibold text-slate-800">Xin chào! Tôi có thể giúp gì cho bạn?</p>
-                <p className="mt-1 text-xs leading-5 text-slate-500">Hãy hỏi về QR, PIN, GPS hoặc dữ liệu chuyên cần.</p>
               </div>
             )}
             {messages.map((message) => (
               <div key={message.id} className={`mb-3 flex ${message.role === "USER" ? "justify-end" : "justify-start"}`}>
-                <div className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 text-sm leading-5 ${message.role === "USER" ? "rounded-br-md bg-[#0055c9] text-white" : "rounded-bl-md border border-slate-200 bg-white text-slate-800"}`}>{message.content}</div>
+                <div className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 text-sm leading-5 ${message.role === "USER" ? "rounded-br-md bg-[#0055c9] text-white" : "rounded-bl-md border border-slate-200 bg-white text-slate-800"}`}>{message.role === "ASSISTANT" ? message.content.replace(/\*\*/g, "") : message.content}</div>
               </div>
             ))}
             {isProcessing(runStatus) && (

@@ -315,7 +315,6 @@ export default function AiAssistantScreen() {
                     <Ionicons name="sparkles" size={30} color="#0055c9" />
                   </View>
                   <Text className="mt-4 text-center text-lg font-extrabold text-[#022448]">Tôi có thể giúp gì cho bạn?</Text>
-                  <Text className="mt-2 text-center text-sm leading-5 text-slate-500">Hỏi về QR, PIN, GPS, số buổi nghỉ, điểm chuyên cần hoặc trạng thái cấm thi.</Text>
                 </>
               )}
             </View>
@@ -323,7 +322,7 @@ export default function AiAssistantScreen() {
           renderItem={({ item }) => (
             <View className={`mb-3 ${item.role === 'USER' ? 'items-end' : 'items-start'}`}>
               <View className={`max-w-[86%] rounded-2xl px-4 py-3 ${item.role === 'USER' ? 'rounded-br-md bg-[#0055c9]' : 'rounded-bl-md border border-slate-200 bg-white'}`}>
-                <Text className={`text-sm leading-5 ${item.role === 'USER' ? 'text-white' : 'text-slate-800'}`}>{item.content}</Text>
+                <Text className={`text-sm leading-5 ${item.role === 'USER' ? 'text-white' : 'text-slate-800'}`}>{item.role === 'ASSISTANT' ? item.content.replace(/\*\*/g, '') : item.content}</Text>
                 <Text className={`mt-1 text-[10px] ${item.role === 'USER' ? 'text-blue-100' : 'text-slate-400'}`}>
                   {new Date(item.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
                 </Text>
