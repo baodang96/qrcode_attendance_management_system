@@ -9,9 +9,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -45,6 +49,20 @@ public class NotificationService {
     // Đối tượng ObjectMapper của Jackson dùng để tuần tự hóa (serialize) dữ liệu đính kèm Map sang chuỗi JSON
     private final ObjectMapper objectMapper;
 
+    // Template phát bản tin WebSocket STOMP tới hàng đợi thông báo theo thời gian thực (tùy chọn)
+    private final SimpMessagingTemplate messagingTemplate;
+
+    /**
+     * Hàm khởi tạo dịch vụ NotificationService tương thích ngược 5 tham số.
+     */
+    public NotificationService(NotificationLogRepository notificationLogRepository,
+                               DeviceTokenService deviceTokenService,
+                               FCMService fcmService,
+                               UserRepository userRepository,
+                               ObjectMapper objectMapper) {
+        this(notificationLogRepository, deviceTokenService, fcmService, userRepository, objectMapper, null);
+    }
+
     /**
      * Hàm khởi tạo dịch vụ NotificationService với các dependency cần thiết thông qua Constructor Injection.
      *
@@ -53,18 +71,22 @@ public class NotificationService {
      * @param fcmService dịch vụ gửi thông báo đẩy qua FCM
      * @param userRepository repository truy vấn người dùng
      * @param objectMapper bộ chuyển đổi dữ liệu đối tượng sang JSON
+     * @param messagingTemplate template gửi sự kiện thông báo thời gian thực qua WebSocket
      * @author baodang96
      */
+    @Autowired
     public NotificationService(NotificationLogRepository notificationLogRepository,
                                DeviceTokenService deviceTokenService,
                                FCMService fcmService,
                                UserRepository userRepository,
-                               ObjectMapper objectMapper) {
+                               ObjectMapper objectMapper,
+                               @Autowired(required = false) SimpMessagingTemplate messagingTemplate) {
         this.notificationLogRepository = notificationLogRepository;
         this.deviceTokenService = deviceTokenService;
         this.fcmService = fcmService;
         this.userRepository = userRepository;
         this.objectMapper = objectMapper;
+        this.messagingTemplate = messagingTemplate;
     }
 
     /**
@@ -136,13 +158,13 @@ public class NotificationService {
 
         // Thực thể lịch sử thông báo khởi tạo cho người dùng để lưu xuống cơ sở dữ liệu
         NotificationLog notificationLog = new NotificationLog(user, type, title, body, dataJson);
-        notificationLogRepository.save(notificationLog);
+        notificationLog = notificationLogRepository.save(notificationLog);
+        NotificationResponse dto = new NotificationResponse(notificationLog);
 
-        // Danh sách các FCM token thiết bị đang hoạt động của người dùng để gửi thông báo đẩy
-        List<String> tokens = deviceTokenService.getActiveTokensForUser(userId);
-        if (!tokens.isEmpty()) {
-            fcmService.sendMulticastNotification(tokens, title, body, data);
-        }
+        runAfterCommit(() -> {
+            broadcastRealtimeNotification(userId, dto);
+            sendPushOnlyToUser(userId, title, body, data);
+        });
     }
 
     /**
@@ -179,12 +201,46 @@ public class NotificationService {
         for (User user : users) {
             logs.add(new NotificationLog(user, type, title, body, dataJson));
         }
-        notificationLogRepository.saveAll(logs);
+        List<NotificationLog> savedLogs = notificationLogRepository.saveAll(logs);
 
-        // Danh sách toàn bộ FCM token đang hoạt động của tất cả người dùng trong nhóm nhận thông báo
-        List<String> tokens = deviceTokenService.getActiveTokensForUsers(userIds);
-        if (!tokens.isEmpty()) {
-            fcmService.sendMulticastNotification(tokens, title, body, data);
+        List<Map.Entry<Long, NotificationResponse>> realtimePayloads = savedLogs.stream()
+                .map(savedLog -> Map.entry(savedLog.getUser().getId(), new NotificationResponse(savedLog)))
+                .collect(Collectors.toList());
+
+        runAfterCommit(() -> {
+            for (Map.Entry<Long, NotificationResponse> entry : realtimePayloads) {
+                broadcastRealtimeNotification(entry.getKey(), entry.getValue());
+            }
+            // Danh sách toàn bộ FCM token đang hoạt động của tất cả người dùng trong nhóm nhận thông báo
+            List<String> tokens = deviceTokenService.getActiveTokensForUsers(userIds);
+            if (!tokens.isEmpty()) {
+                fcmService.sendMulticastNotification(tokens, title, body, data);
+            }
+        });
+    }
+
+    private void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
+    }
+
+    private void broadcastRealtimeNotification(Long userId, NotificationResponse dto) {
+        if (messagingTemplate == null || userId == null || dto == null) {
+            return;
+        }
+        try {
+            messagingTemplate.convertAndSend("/queue/notifications/" + userId, dto);
+        } catch (Exception e) {
+            log.warn("Failed to broadcast notification {} via WebSocket to user {}: {}",
+                    dto.getId(), userId, e.getMessage());
         }
     }
 

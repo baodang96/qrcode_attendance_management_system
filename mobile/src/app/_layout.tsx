@@ -64,16 +64,36 @@ export default function RootLayout() {
       // 2. Kết nối WebSocket STOMP
       websocketService.connect(token, user.id.toString());
 
-      // 3. Lắng nghe tin nhắn real-time
+      // 3. Lắng nghe tin nhắn & thông báo real-time qua WebSocket
       const unsubscribeWS = websocketService.addMessageListener((msg) => {
         useChatStore.getState().handleIncomingMessage(msg, Number(user.id));
+      });
+      const unsubscribeNotiWS = websocketService.addNotificationListener((noti) => {
+        useNotificationStore.getState().addIncomingNotification(noti);
+        if (noti.type !== 'MESSAGE') {
+          Toast.show({
+            type: 'info',
+            text1: noti.title,
+            text2: noti.body,
+          });
+        }
       });
 
       // 4. Tải trước danh sách hội thoại và số lượng thông báo chưa đọc
       useChatStore.getState().fetchConversations();
       useNotificationStore.getState().fetchUnreadCount();
 
-      // 5. Lắng nghe khi người dùng bấm vào push notification (Deep linking)
+      // 5. Đồng bộ badge khi nhận FCM push lúc app đang mở (foreground)
+      const removeForegroundNotiListener = notificationService.addNotificationReceivedListener(
+        (notification) => {
+          const data = notification?.request?.content?.data;
+          if (data?.type !== 'MESSAGE') {
+            useNotificationStore.getState().fetchUnreadCount();
+          }
+        }
+      );
+
+      // 6. Lắng nghe khi người dùng bấm vào push notification (Deep linking)
       const removeNotiListener = notificationService.addNotificationResponseReceivedListener(
         (response) => {
           const data = response?.notification?.request?.content?.data;
@@ -94,7 +114,7 @@ export default function RootLayout() {
         }
       );
 
-      // 6. Đồng bộ lại WebSocket & tin nhắn khi app quay lại foreground
+      // 7. Đồng bộ lại WebSocket, tin nhắn & thông báo chưa đọc khi app quay lại foreground
       const appStateSub = AppState.addEventListener('change', (nextState) => {
         if (nextState === 'active') {
           if (!websocketService.isConnected()) {
@@ -105,12 +125,15 @@ export default function RootLayout() {
           if (chatState.activeConversationId != null) {
             chatState.fetchMessages(chatState.activeConversationId, true);
           }
+          useNotificationStore.getState().fetchUnreadCount();
         }
       });
 
       return () => {
         appStateSub.remove();
         unsubscribeWS();
+        unsubscribeNotiWS();
+        removeForegroundNotiListener();
         removeNotiListener();
         websocketService.disconnect();
       };

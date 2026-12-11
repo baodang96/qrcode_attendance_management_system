@@ -1,5 +1,6 @@
 package com.example.attendance.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.messaging.*;
@@ -36,18 +37,33 @@ public class FCMService {
     // Đối tượng HTTP Client dùng để thực hiện các yêu cầu HTTP POST đến máy chủ Expo Push Service
     private final HttpClient httpClient;
 
+    // Dịch vụ quản lý DeviceToken để tự động vô hiệu hóa các token không còn hợp lệ (tùy chọn)
+    private final DeviceTokenService deviceTokenService;
+
     /**
-     * Khởi tạo dịch vụ FCMService với cấu hình FirebaseApp (tùy chọn) và ObjectMapper.
+     * Khởi tạo dịch vụ FCMService tương thích ngược với 2 tham số.
+     */
+    public FCMService(FirebaseApp firebaseApp, ObjectMapper objectMapper) {
+        this(firebaseApp, objectMapper, null);
+    }
+
+    /**
+     * Khởi tạo dịch vụ FCMService với cấu hình FirebaseApp (tùy chọn), ObjectMapper và DeviceTokenService (tùy chọn).
      * Đồng thời thiết lập HttpClient với thời gian chờ kết nối tối đa là 10 giây để gọi Expo Push API.
      * Tác giả: baodang96
      *
-     * @param firebaseApp  đối tượng FirebaseApp được Spring inject nếu hệ thống có cấu hình Firebase
-     * @param objectMapper đối tượng ObjectMapper dùng để tuần tự hóa dữ liệu JSON
+     * @param firebaseApp        đối tượng FirebaseApp được Spring inject nếu hệ thống có cấu hình Firebase
+     * @param objectMapper       đối tượng ObjectMapper dùng để tuần tự hóa dữ liệu JSON
+     * @param deviceTokenService dịch vụ vô hiệu hóa các push token đã hết hạn hoặc bị gỡ cài đặt
      * @author baodang96
      */
-    public FCMService(@Autowired(required = false) FirebaseApp firebaseApp, ObjectMapper objectMapper) {
+    @Autowired
+    public FCMService(@Autowired(required = false) FirebaseApp firebaseApp,
+                      ObjectMapper objectMapper,
+                      @Autowired(required = false) DeviceTokenService deviceTokenService) {
         this.firebaseApp = firebaseApp;
         this.objectMapper = objectMapper;
+        this.deviceTokenService = deviceTokenService;
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
                 .build();
@@ -114,23 +130,31 @@ public class FCMService {
                 messageBuilder.putAllData(data);
             }
 
+            String channelId = resolveChannelId(data);
+
             // Android specific config for sound, high priority, and lockscreen visibility
             messageBuilder.setAndroidConfig(AndroidConfig.builder()
                     .setPriority(AndroidConfig.Priority.HIGH)
                     .setNotification(AndroidNotification.builder()
-                            .setChannelId("iuh-attendance-channel")
+                            .setChannelId(channelId)
                             .setSound("default")
                             .setDefaultVibrateTimings(true)
                             .setVisibility(AndroidNotification.Visibility.PUBLIC)
                             .build())
                     .build());
 
+            messageBuilder.setApnsConfig(buildApnsConfig());
+
             // Chuỗi mã phản hồi (message ID) trả về từ máy chủ Firebase sau khi gửi thông báo thành công
             String response = FirebaseMessaging.getInstance(firebaseApp).send(messageBuilder.build());
             log.info("Sent FCM notification successfully: {}", response);
             return true;
         } catch (FirebaseMessagingException e) {
-            log.error("Failed to send FCM notification to token {}: {}", token, e.getMessage());
+            log.error("Failed to send FCM notification to token {} (errorCode={}): {}",
+                    maskToken(token), e.getMessagingErrorCode(), e.getMessage());
+            if (isTerminalTokenError(e.getMessagingErrorCode())) {
+                deactivateInvalidTokens(List.of(token));
+            }
             return false;
         }
     }
@@ -227,23 +251,47 @@ public class FCMService {
                 builder.putAllData(data);
             }
 
+            String channelId = resolveChannelId(data);
+
             builder.setAndroidConfig(AndroidConfig.builder()
                     .setPriority(AndroidConfig.Priority.HIGH)
                     .setNotification(AndroidNotification.builder()
-                            .setChannelId("iuh-attendance-channel")
+                            .setChannelId(channelId)
                             .setSound("default")
                             .setDefaultVibrateTimings(true)
                             .setVisibility(AndroidNotification.Visibility.PUBLIC)
                             .build())
                     .build());
 
+            builder.setApnsConfig(buildApnsConfig());
+
             // Kết quả phản hồi theo lô từ Firebase chứa số lượng bản tin gửi thành công và thất bại
             BatchResponse response = FirebaseMessaging.getInstance(firebaseApp).sendEachForMulticast(builder.build());
             log.info("Sent FCM multicast: {} success, {} failures across {} native tokens",
                     response.getSuccessCount(), response.getFailureCount(), validNativeTokens.size());
+
+            if (response.getFailureCount() > 0) {
+                List<SendResponse> responses = response.getResponses();
+                List<String> invalidTokens = new ArrayList<>();
+                for (int i = 0; i < responses.size() && i < validNativeTokens.size(); i++) {
+                    SendResponse sr = responses.get(i);
+                    if (!sr.isSuccessful()) {
+                        FirebaseMessagingException ex = sr.getException();
+                        MessagingErrorCode errorCode = ex != null ? ex.getMessagingErrorCode() : null;
+                        String token = validNativeTokens.get(i);
+                        log.warn("FCM delivery failed for token {} (errorCode={}): {}",
+                                maskToken(token), errorCode, ex != null ? ex.getMessage() : "unknown");
+                        if (isTerminalTokenError(errorCode)) {
+                            invalidTokens.add(token);
+                        }
+                    }
+                }
+                deactivateInvalidTokens(invalidTokens);
+            }
+
             return response.getSuccessCount();
         } catch (FirebaseMessagingException e) {
-            log.error("Failed to send FCM multicast: {}", e.getMessage());
+            log.error("Failed to send FCM multicast (errorCode={}): {}", e.getMessagingErrorCode(), e.getMessage());
             return 0;
         }
     }
@@ -266,6 +314,8 @@ public class FCMService {
      */
     private int sendExpoPushNotifications(List<String> expoTokens, String title, String body, Map<String, String> data) {
         try {
+            String channelId = resolveChannelId(data);
+
             // Danh sách các đối tượng bản tin chuẩn bị chuyển đổi sang mảng JSON để gửi lên Expo Push API
             List<Map<String, Object>> messages = new ArrayList<>();
             // Duyệt qua từng mã expoToken để đóng gói cấu trúc thông báo tương ứng cho mỗi thiết bị
@@ -277,7 +327,7 @@ public class FCMService {
                 msg.put("body", body);
                 msg.put("sound", "default");
                 msg.put("priority", "high");
-                msg.put("channelId", "iuh-attendance-channel");
+                msg.put("channelId", channelId);
                 if (data != null && !data.isEmpty()) {
                     msg.put("data", data);
                 }
@@ -298,10 +348,88 @@ public class FCMService {
             // Đối tượng phản hồi HTTP nhận về từ máy chủ Expo Push Service dưới dạng chuỗi văn bản
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             log.info("Sent Expo Push to {} tokens. HTTP {}: {}", expoTokens.size(), response.statusCode(), response.body());
-            return (response.statusCode() >= 200 && response.statusCode() < 300) ? expoTokens.size() : 0;
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                return 0;
+            }
+            return handleExpoPushResponse(expoTokens, response.body());
         } catch (Exception e) {
             log.error("Failed to send Expo Push notifications: {}", e.getMessage());
             return 0;
         }
+    }
+
+    private String resolveChannelId(Map<String, String> data) {
+        if (data != null) {
+            String customChannel = data.get("channelId");
+            if (customChannel != null && !customChannel.isBlank()) {
+                return customChannel;
+            }
+            if ("MESSAGE".equals(data.get("type"))) {
+                return "iuh-messages-channel";
+            }
+        }
+        return "iuh-attendance-channel";
+    }
+
+    private ApnsConfig buildApnsConfig() {
+        return ApnsConfig.builder()
+                .putHeader("apns-priority", "10")
+                .setAps(Aps.builder()
+                        .setSound("default")
+                        .setContentAvailable(true)
+                        .build())
+                .build();
+    }
+
+    private boolean isTerminalTokenError(MessagingErrorCode errorCode) {
+        return errorCode == MessagingErrorCode.UNREGISTERED || errorCode == MessagingErrorCode.INVALID_ARGUMENT;
+    }
+
+    private void deactivateInvalidTokens(List<String> tokens) {
+        if (deviceTokenService != null && tokens != null && !tokens.isEmpty()) {
+            deviceTokenService.deactivateTokens(tokens);
+        }
+    }
+
+    private int handleExpoPushResponse(List<String> expoTokens, String responseBody) {
+        if (responseBody == null || responseBody.isBlank()) {
+            return expoTokens.size();
+        }
+        try {
+            JsonNode root = objectMapper.readTree(responseBody);
+            JsonNode tickets = root.path("data");
+            if (!tickets.isArray()) {
+                return expoTokens.size();
+            }
+            int okCount = 0;
+            List<String> invalidTokens = new ArrayList<>();
+            for (int i = 0; i < tickets.size() && i < expoTokens.size(); i++) {
+                JsonNode ticket = tickets.get(i);
+                String status = ticket.path("status").asText();
+                if ("ok".equals(status)) {
+                    okCount++;
+                } else {
+                    String err = ticket.path("details").path("error").asText();
+                    String msg = ticket.path("message").asText();
+                    String token = expoTokens.get(i);
+                    log.warn("Expo Push ticket error for token {} (error={}): {}", maskToken(token), err, msg);
+                    if ("DeviceNotRegistered".equals(err)) {
+                        invalidTokens.add(token);
+                    }
+                }
+            }
+            deactivateInvalidTokens(invalidTokens);
+            return okCount;
+        } catch (Exception e) {
+            log.debug("Could not parse Expo Push response tickets: {}", e.getMessage());
+            return expoTokens.size();
+        }
+    }
+
+    private String maskToken(String token) {
+        if (token == null) {
+            return "null";
+        }
+        return token.substring(0, Math.min(18, token.length())) + "...";
     }
 }

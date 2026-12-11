@@ -8,7 +8,7 @@
   "type" : "N",
   "precondition" : "Phiên điểm danh đang ở trạng thái ACTIVE, không bật GPS; sinh viên đã đăng ký lớp học phần.",
   "inputs" : {
-    "qrToken" : "\"7356dbda-76df-4439-b51a-3d46dbbc9d38\" (ACTIVE)",
+    "qrToken" : "\"31244050-2427-4e23-9123-5d02123896c7\" (ACTIVE)",
     "studentEnrollment" : "Đã đăng ký lớp học phần",
     "gpsCoordinates" : "latitude=null, longitude=null",
     "deviceId" : "\"DEV-01\""
@@ -33,7 +33,7 @@
   "type" : "N",
   "precondition" : "Phiên điểm danh đang ACTIVE; mã PIN 6 số sinh từ qrToken hiện hành; sinh viên thuộc danh sách lớp.",
   "inputs" : {
-    "qrToken" : "\"PIN_286540\"",
+    "qrToken" : "\"PIN_921138\"",
     "studentEnrollment" : "Đã đăng ký lớp học phần",
     "gpsCoordinates" : "latitude=null, longitude=null",
     "deviceId" : "\"DEV-PIN-02\""
@@ -58,7 +58,7 @@
   "type" : "N",
   "precondition" : "Phiên điểm danh ban đầu đã hết hạn và được giảng viên gia hạn mở lại (status=REOPENED); sinh viên thuộc lớp.",
   "inputs" : {
-    "qrToken" : "\"a4cd4068-4e49-461b-8e78-68028e42d496\" (REOPENED)",
+    "qrToken" : "\"ffedda87-0ed3-45fc-b724-2970737ab403\" (REOPENED)",
     "studentEnrollment" : "Đã đăng ký lớp học phần",
     "gpsCoordinates" : "latitude=null, longitude=null",
     "deviceId" : "\"DEV-LATE-03\""
@@ -83,7 +83,7 @@
   "type" : "B",
   "precondition" : "Phiên ACTIVE bật Geofencing tâm (10.8221, 106.6868), bán kính 100m; sinh viên đã đăng ký lớp.",
   "inputs" : {
-    "qrToken" : "\"a3d6e23c-62c2-4a68-a202-261fff7d6888\"",
+    "qrToken" : "\"c24565a5-3f7d-4b96-b454-5780cea14cb3\"",
     "studentEnrollment" : "Đã đăng ký lớp học phần",
     "gpsCoordinates" : "lat=10.8221, lon=106.6868 (khoảng cách 0m <= 100m)",
     "deviceId" : "\"DEV-GEO-04\""
@@ -108,7 +108,7 @@
   "type" : "B",
   "precondition" : "Phiên ACTIVE bật Geofencing tâm (10.8221, 106.6868), bán kính 100m; sinh viên đã đăng ký lớp.",
   "inputs" : {
-    "qrToken" : "\"d1c43c3a-c72b-4b55-8a2e-db495d0d7ffa\"",
+    "qrToken" : "\"953e4e7e-aea9-40a9-9c05-d3bf958a5400\"",
     "studentEnrollment" : "Đã đăng ký lớp học phần",
     "gpsCoordinates" : "lat=10.82295, lon=106.6868 (khoảng cách ~94.5m <= 100m)",
     "deviceId" : "\"DEV-GEO-05\""
@@ -133,7 +133,7 @@
   "type" : "B",
   "precondition" : "Phiên ACTIVE bật Geofencing tâm (10.8221, 106.6868), bán kính 100m; sinh viên đã đăng ký lớp.",
   "inputs" : {
-    "qrToken" : "\"c2ec6a3d-3fe1-4434-8b3c-3d28f488c7b7\"",
+    "qrToken" : "\"bcc7dcbe-6d00-4c79-9d3c-c578151eb32e\"",
     "studentEnrollment" : "Đã đăng ký lớp học phần",
     "gpsCoordinates" : "lat=10.82305, lon=106.6868 (khoảng cách ~105.6m > 100m)",
     "deviceId" : "\"DEV-GEO-06\""
@@ -208,7 +208,7 @@
   "type" : "A",
   "precondition" : "Phiên điểm danh mở lúc 07:00 với thời lượng 10 phút (hết hạn lúc 07:10); sinh viên quét mã lúc 07:15.",
   "inputs" : {
-    "qrToken" : "\"03610c25-8bd9-44f2-a74a-5d949f7d6340\" (đã quá hạn lúc 07:10)",
+    "qrToken" : "\"95bf6eae-39fd-4975-8131-58a0554e0ee0\" (đã quá hạn lúc 07:10)",
     "studentEnrollment" : "Đã đăng ký lớp học phần",
     "gpsCoordinates" : "latitude=null, longitude=null",
     "deviceId" : "\"DEV-09\""
@@ -233,7 +233,7 @@
   "type" : "A",
   "precondition" : "Phiên điểm danh đang ACTIVE; tài khoản sinh viên sv.outsider@student.iuh.edu.vn không đăng ký học phần này.",
   "inputs" : {
-    "qrToken" : "\"875fcae2-ecc1-4a3b-87b5-1353d8139b66\"",
+    "qrToken" : "\"90d1684a-3082-4e9f-a11d-451e3d51a517\"",
     "studentEnrollment" : "Chưa đăng ký lớp học phần",
     "gpsCoordinates" : "latitude=null, longitude=null",
     "deviceId" : "\"DEV-10\""
@@ -258,7 +258,7 @@
   "type" : "A",
   "precondition" : "Phiên điểm danh đang ACTIVE và có bật Geofencing (bán kính 100m); sinh viên thuộc lớp nhưng tắt GPS.",
   "inputs" : {
-    "qrToken" : "\"4a13a172-9a9a-4862-a4f0-400203eba907\"",
+    "qrToken" : "\"d2804e5a-eba9-47c2-a5ef-e19c21146886\"",
     "studentEnrollment" : "Đã đăng ký lớp học phần",
     "gpsCoordinates" : "latitude=null, longitude=null (thiếu GPS)",
     "deviceId" : "\"DEV-11\""
@@ -283,7 +283,7 @@
   "type" : "A",
   "precondition" : "Sinh viên 1 (MSSV 21010012) đã điểm danh thành công trên thiết bị \"DEV-SHARED\"; Sinh viên 2 dùng lại cùng thiết bị này.",
   "inputs" : {
-    "qrToken" : "\"9f8899c2-b120-4536-8d2b-6652609bc89b\"",
+    "qrToken" : "\"839e5bf4-03d4-48bd-bac3-4b039dd0767b\"",
     "studentEnrollment" : "Sinh viên 2 đã đăng ký lớp học phần",
     "gpsCoordinates" : "latitude=null, longitude=null",
     "deviceId" : "\"DEV-SHARED\" (trùng thiết bị với Sinh viên 1)"
@@ -308,7 +308,7 @@
   "type" : "A",
   "precondition" : "Sinh viên đã điểm danh thành công trong phiên hiện tại, tiếp tục gửi yêu cầu điểm danh lần 2.",
   "inputs" : {
-    "qrToken" : "\"46a48e2d-d116-4e65-a446-a56e47b751e0\"",
+    "qrToken" : "\"607c70b4-b69d-4d3d-9049-491d1d0d736d\"",
     "studentEnrollment" : "Đã đăng ký lớp học phần và đã điểm danh lần 1",
     "gpsCoordinates" : "latitude=null, longitude=null",
     "deviceId" : "\"DEV-DUP-13\""
@@ -608,7 +608,7 @@
   "expectedException" : "None",
   "actualException" : "None",
   "expectedLogMessage" : "Sinh ảnh QR PNG thành công (PNG_BYTES[length > 0])",
-  "actualLogMessage" : "Sinh ảnh QR PNG thành công (PNG_BYTES[length=549])",
+  "actualLogMessage" : "Sinh ảnh QR PNG thành công (PNG_BYTES[length=566])",
   "status" : "P",
   "executedDate" : "2026-12-11",
   "defectId" : "",

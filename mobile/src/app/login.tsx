@@ -15,7 +15,6 @@ import Toast from 'react-native-toast-message';
 import { Button, Input, Card } from '@/components/ui';
 import { useLoginMutation } from '@/hooks/mutations/useLoginMutation';
 import { biometricService } from '@/services/biometricService';
-import { notificationService } from '@/services/notificationService';
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -68,9 +67,6 @@ export default function LoginScreen() {
       // Save credentials for subsequent biometric logins
       await biometricService.saveBiometricCredentials(email.trim(), password);
 
-      // Register notifications
-      notificationService.registerForPushNotificationsAsync().catch(() => {});
-
       // Redirect based on returned role
       if (response.role === 'ADMIN') {
         router.replace('/(admin)' as any);
@@ -101,7 +97,6 @@ export default function LoginScreen() {
       try {
         const response = await loginMutation.mutateAsync({ email: loginEmail, password: loginPass });
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        notificationService.registerForPushNotificationsAsync().catch(() => {});
 
         if (response.role === 'ADMIN') {
           router.replace('/(admin)' as any);

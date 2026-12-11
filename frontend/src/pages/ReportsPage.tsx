@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { reportService, ReportResponse } from '../services/reportService';
@@ -57,6 +57,11 @@ export default function ReportsPage() {
   const [scoreError, setScoreError] = useState<string | null>(null);
   // State từ khóa tìm kiếm sinh viên trong tab Thống kê điểm chuyên cần
   const [scoreSearchTerm, setScoreSearchTerm] = useState('');
+  // Refs và state đồng bộ thanh cuộn ngang phía trên & phía dưới bảng điểm chuyên cần
+  const topScoreScrollRef = useRef<HTMLDivElement>(null);
+  const tableScoreScrollRef = useRef<HTMLDivElement>(null);
+  const [scoreTableScrollWidth, setScoreTableScrollWidth] = useState(0);
+  const [hasScoreHorizontalOverflow, setHasScoreHorizontalOverflow] = useState(false);
 
   /**
    * Hook useEffect chạy một lần khi component được gắn (mount) để tải dữ liệu ban đầu.
@@ -252,6 +257,57 @@ export default function ReportsPage() {
         s.studentEmail.toLowerCase().includes(q)
     );
   }, [studentScores, scoreSearchTerm]);
+
+  // Đo chiều rộng bảng điểm chuyên cần để đồng bộ thanh cuộn ngang phía trên và phía dưới
+  useEffect(() => {
+    if (detailTab !== 'SCORES' || !scoreConfig?.enabled || loadingScores) {
+      setHasScoreHorizontalOverflow(false);
+      setScoreTableScrollWidth(0);
+      return;
+    }
+
+    const updateScrollMetrics = () => {
+      const container = tableScoreScrollRef.current;
+      if (!container) return;
+      const scrollWidth = container.scrollWidth;
+      const clientWidth = container.clientWidth;
+      setScoreTableScrollWidth(scrollWidth);
+      setHasScoreHorizontalOverflow(scrollWidth > clientWidth + 1);
+    };
+
+    const rafId = requestAnimationFrame(updateScrollMetrics);
+    const container = tableScoreScrollRef.current;
+    let observer: ResizeObserver | null = null;
+    if (container && typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(updateScrollMetrics);
+      observer.observe(container);
+      const tableEl = container.querySelector('table');
+      if (tableEl) observer.observe(tableEl);
+    }
+
+    window.addEventListener('resize', updateScrollMetrics);
+    return () => {
+      cancelAnimationFrame(rafId);
+      observer?.disconnect();
+      window.removeEventListener('resize', updateScrollMetrics);
+    };
+  }, [detailTab, scoreConfig?.enabled, loadingScores, filteredStudentScores]);
+
+  const handleTopScoreScroll = () => {
+    const topEl = topScoreScrollRef.current;
+    const tableEl = tableScoreScrollRef.current;
+    if (topEl && tableEl && tableEl.scrollLeft !== topEl.scrollLeft) {
+      tableEl.scrollLeft = topEl.scrollLeft;
+    }
+  };
+
+  const handleBottomScoreScroll = () => {
+    const topEl = topScoreScrollRef.current;
+    const tableEl = tableScoreScrollRef.current;
+    if (topEl && tableEl && topEl.scrollLeft !== tableEl.scrollLeft) {
+      topEl.scrollLeft = tableEl.scrollLeft;
+    }
+  };
 
   /**
    * Hàm xử lý sự kiện xuất dữ liệu báo cáo điểm danh của lớp học phần đang chọn ra file CSV/Excel.
@@ -757,76 +813,122 @@ export default function ReportsPage() {
                         </p>
                       </div>
                     ) : (
-                      <div className="overflow-x-auto rounded-xl border border-slate-200">
-                        <table className="w-full text-left text-xs">
-                          <thead className="bg-[#f0f4fc] text-[#022448] font-bold border-b border-slate-200">
-                            <tr>
-                              <th className="p-3">#</th>
-                              <th className="p-3">Sinh Viên</th>
-                              {studentScores[0]?.sessionScores.map((ss, idx) => (
-                                <th key={ss.sessionId} className="p-3 text-center whitespace-nowrap">
-                                  <div>Buổi {ss.sessionNumber || idx + 1}</div>
-                                  {ss.sessionStartedAt && (
-                                    <div className="text-[10px] text-slate-400 font-normal mt-0.5">
-                                      {new Date(ss.sessionStartedAt).toLocaleDateString('vi-VN', {
-                                        day: '2-digit',
-                                        month: '2-digit',
-                                      })}
-                                    </div>
-                                  )}
+                      <div className="rounded-xl border border-slate-200 overflow-hidden bg-white">
+                        {/* Thanh cuộn ngang phía trên bảng (chỉ hiển thị khi chiều ngang vượt khung) */}
+                        {hasScoreHorizontalOverflow && (
+                          <div
+                            ref={topScoreScrollRef}
+                            onScroll={handleTopScoreScroll}
+                            className="overflow-x-auto overflow-y-hidden border-b border-slate-200 bg-slate-50/80"
+                            aria-label="Thanh cuộn ngang phía trên bảng điểm"
+                          >
+                            <div style={{ width: `${scoreTableScrollWidth}px`, height: '12px' }} />
+                          </div>
+                        )}
+
+                        {/* Khung bảng cố định chiều cao hiển thị ~10 sinh viên, cuộn dọc & cuộn ngang phía dưới */}
+                        <div
+                          ref={tableScoreScrollRef}
+                          onScroll={handleBottomScoreScroll}
+                          className="overflow-x-auto overflow-y-auto max-h-[540px]"
+                        >
+                          <table className="w-full text-left text-xs border-separate border-spacing-0">
+                            <thead className="text-[#022448] font-bold">
+                              <tr className="h-[44px]">
+                                <th className="sticky top-0 left-0 z-30 w-9 min-w-[36px] px-2 py-2 text-center bg-[#f0f4fc] border-b border-slate-200">
+                                  #
                                 </th>
-                              ))}
-                              <th className="p-3 text-center font-black bg-blue-100 text-[#0055c9]">Điểm CC</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100 font-medium">
-                            {filteredStudentScores.length === 0 ? (
-                              <tr>
-                                <td
-                                  colSpan={(studentScores[0]?.sessionScores.length || 0) + 3}
-                                  className="p-6 text-center text-slate-400"
-                                >
-                                  Không tìm thấy dữ liệu sinh viên nào.
-                                </td>
+                                <th className="sticky top-0 left-9 z-30 min-w-[160px] max-w-[185px] px-2.5 py-2 bg-[#f0f4fc] border-b border-r border-slate-200">
+                                  Sinh Viên
+                                </th>
+                                {studentScores[0]?.sessionScores.map((ss, idx) => (
+                                  <th
+                                    key={ss.sessionId}
+                                    className="sticky top-0 z-20 min-w-[52px] px-1.5 py-2 text-center whitespace-nowrap bg-[#f0f4fc] border-b border-slate-200 text-[11px]"
+                                  >
+                                    <div>Buổi {ss.sessionNumber || idx + 1}</div>
+                                    {ss.sessionStartedAt && (
+                                      <div className="text-[9px] text-slate-400 font-normal leading-tight mt-0.5">
+                                        {new Date(ss.sessionStartedAt).toLocaleDateString('vi-VN', {
+                                          day: '2-digit',
+                                          month: '2-digit',
+                                        })}
+                                      </div>
+                                    )}
+                                  </th>
+                                ))}
+                                <th className="sticky top-0 right-0 z-30 min-w-[66px] px-2.5 py-2 text-center whitespace-nowrap font-black bg-blue-100 text-[#0055c9] border-b border-l border-blue-200">
+                                  Điểm CC
+                                </th>
                               </tr>
-                            ) : (
-                              filteredStudentScores.map((studentSummary, idx) => (
-                                <tr key={studentSummary.studentId} className="hover:bg-blue-50/40 transition-colors">
-                                  <td className="p-3 text-slate-400 font-mono">{idx + 1}</td>
-                                  <td className="p-3">
-                                    <p className="font-bold text-[#022448]">{studentSummary.studentName}</p>
-                                    <p className="text-[11px] text-slate-400">{studentSummary.studentEmail}</p>
-                                  </td>
-
-                                  {studentSummary.sessionScores.map((ss) => (
-                                    <td key={ss.sessionId} className="p-3 text-center">
-                                      <span
-                                        className={`inline-block px-2.5 py-1 rounded-lg text-xs font-black border select-none ${
-                                          ss.isManuallyAdjusted
-                                            ? 'bg-purple-50 text-purple-700 border-purple-300'
-                                            : ss.score === 0
-                                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                            : ss.score > 0
-                                            ? 'bg-blue-50 text-blue-700 border-blue-200'
-                                            : ss.score >= -0.5
-                                            ? 'bg-amber-50 text-amber-700 border-amber-200'
-                                            : 'bg-rose-50 text-rose-700 border-rose-200'
-                                        }`}
-                                        title={`Lý do: ${ss.reason || 'N/A'}${ss.isManuallyAdjusted ? ' (Đã sửa thủ công)' : ''}`}
-                                      >
-                                        {ss.score > 0 ? `+${ss.score}` : ss.score} {ss.isManuallyAdjusted && '✏️'}
-                                      </span>
-                                    </td>
-                                  ))}
-
-                                  <td className="p-3 text-center bg-blue-50 font-black text-sm text-[#0055c9]">
-                                    {studentSummary.totalScore ?? studentSummary.averageScore}
+                            </thead>
+                            <tbody className="font-medium">
+                              {filteredStudentScores.length === 0 ? (
+                                <tr>
+                                  <td
+                                    colSpan={(studentScores[0]?.sessionScores.length || 0) + 3}
+                                    className="p-6 text-center text-slate-400"
+                                  >
+                                    Không tìm thấy dữ liệu sinh viên nào.
                                   </td>
                                 </tr>
-                              ))
-                            )}
-                          </tbody>
-                        </table>
+                              ) : (
+                                filteredStudentScores.map((studentSummary, idx) => (
+                                  <tr
+                                    key={studentSummary.studentId}
+                                    className="h-[48px] group hover:bg-blue-50/40 transition-colors"
+                                  >
+                                    <td className="sticky left-0 z-10 w-9 min-w-[36px] px-2 py-1.5 text-center text-slate-400 font-mono text-[11px] bg-white group-hover:bg-blue-50/60 border-b border-slate-100">
+                                      {idx + 1}
+                                    </td>
+                                    <td className="sticky left-9 z-10 min-w-[160px] max-w-[185px] px-2.5 py-1.5 bg-white group-hover:bg-blue-50/60 border-b border-r border-slate-100">
+                                      <p
+                                        className="font-bold text-[#022448] text-[11px] leading-tight truncate"
+                                        title={studentSummary.studentName}
+                                      >
+                                        {studentSummary.studentName}
+                                      </p>
+                                      <p
+                                        className="text-[10px] text-slate-400 leading-tight truncate mt-0.5"
+                                        title={studentSummary.studentEmail}
+                                      >
+                                        {studentSummary.studentEmail}
+                                      </p>
+                                    </td>
+
+                                    {studentSummary.sessionScores.map((ss) => (
+                                      <td
+                                        key={ss.sessionId}
+                                        className="px-1.5 py-1.5 text-center border-b border-slate-100"
+                                      >
+                                        <span
+                                          className={`inline-block min-w-[30px] px-1.5 py-0.5 rounded-md text-[11px] font-black border select-none ${
+                                            ss.isManuallyAdjusted
+                                              ? 'bg-purple-50 text-purple-700 border-purple-300'
+                                              : ss.score === 0
+                                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                              : ss.score > 0
+                                              ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                              : ss.score >= -0.5
+                                              ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                              : 'bg-rose-50 text-rose-700 border-rose-200'
+                                          }`}
+                                          title={`Lý do: ${ss.reason || 'N/A'}${ss.isManuallyAdjusted ? ' (Đã sửa thủ công)' : ''}`}
+                                        >
+                                          {ss.score > 0 ? `+${ss.score}` : ss.score} {ss.isManuallyAdjusted && '✏️'}
+                                        </span>
+                                      </td>
+                                    ))}
+
+                                    <td className="sticky right-0 z-10 px-2.5 py-1.5 text-center bg-blue-50 font-black text-xs text-[#0055c9] border-b border-l border-blue-100">
+                                      {studentSummary.totalScore ?? studentSummary.averageScore}
+                                    </td>
+                                  </tr>
+                                ))
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
                       </div>
                     )}
                   </div>

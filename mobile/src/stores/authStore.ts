@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { UserInfo, LoginRequest, LoginResponse } from '@/types';
 import { authService } from '@/services/authService';
 import { setApiToken, clearApiToken } from '@/services/api';
+import { notificationService } from '@/services/notificationService';
 import { STORAGE_KEYS } from '@/utils/constants';
 
 interface AuthState {
@@ -80,6 +81,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: async () => {
+    await notificationService.unregisterCurrentDeviceToken().catch(() => {});
     clearApiToken();
     try {
       await Promise.all([

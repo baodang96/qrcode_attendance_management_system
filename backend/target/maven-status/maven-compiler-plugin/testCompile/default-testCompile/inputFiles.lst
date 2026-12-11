@@ -1,3 +1,4 @@
+D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\test\java\com\example\attendance\service\NotificationPipelineTest.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\test\java\com\example\attendance\utc\UtcCaseRecord.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\test\java\com\example\attendance\service\S3StorageServiceTest.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\test\java\com\example\attendance\utc\UtcGroup3UserLessonChatTest.java
@@ -12,3 +13,4 @@ D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\test\java\com\ex
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\test\java\com\example\attendance\service\MessageAttachmentServiceTest.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\test\java\com\example\attendance\service\ReportAndScoreLessonOrderTest.java
 D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\test\java\com\example\attendance\utc\UtcBaseIntegrationTest.java
+D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\src\test\java\com\example\attendance\config\FirebaseConfigTest.java
