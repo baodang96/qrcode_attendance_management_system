@@ -5,6 +5,8 @@
 /.agents/
 /diagrams/
 /docs/
+backend/target/
+.codegraph/
 
 # Environment & Secret / Key files
 .env

@@ -71,6 +71,8 @@ jobs:
             git fetch origin main
             git checkout main
             git pull origin main
-            docker compose -f docker-compose.prod.yml up -d --build
+            docker compose -f docker-compose.prod.yml build
+            docker ps -aq --filter "name=_attendance-" | xargs -r docker rm -f
+            docker compose -f docker-compose.prod.yml up -d --remove-orphans
             docker image prune -f
             docker compose -f docker-compose.prod.yml ps
