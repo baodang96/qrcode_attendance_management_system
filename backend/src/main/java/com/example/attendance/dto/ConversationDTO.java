@@ -1,10 +1,14 @@
 package com.example.attendance.dto;
 
+import com.example.attendance.entity.AttachmentType;
 import com.example.attendance.entity.Conversation;
 import com.example.attendance.entity.Message;
+import com.example.attendance.entity.MessageAttachment;
 import com.example.attendance.entity.User;
 
 import java.time.Instant;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * DTO biểu diễn thông tin tóm tắt của một cuộc hội thoại nhắn tin giữa sinh viên và giảng viên theo lớp học phần.
@@ -60,6 +64,14 @@ public class ConversationDTO {
      * @author baodang96
      */
     public static ConversationDTO from(Conversation conv, Long currentUserId, Message lastMsg, long unreadCount) {
+        return from(conv, currentUserId, lastMsg, Collections.emptyList(), unreadCount);
+    }
+
+    public static ConversationDTO from(Conversation conv,
+                                       Long currentUserId,
+                                       Message lastMsg,
+                                       List<MessageAttachment> lastMsgAttachments,
+                                       long unreadCount) {
         // Biến cục bộ lưu đối tượng DTO kết quả sẽ được gán dữ liệu và trả về sau khi ánh xạ
         ConversationDTO dto = new ConversationDTO();
         dto.setId(conv.getId());
@@ -95,7 +107,7 @@ public class ConversationDTO {
         }
 
         if (lastMsg != null) {
-            dto.setLastMessage(lastMsg.getContent());
+            dto.setLastMessage(buildLastMessagePreview(lastMsg, lastMsgAttachments));
             dto.setLastMessageTime(lastMsg.getCreatedAt());
         } else {
             dto.setLastMessageTime(conv.getUpdatedAt());
@@ -328,4 +340,48 @@ public class ConversationDTO {
      * @author baodang96
      */
     public void setUnreadCount(long unreadCount) { this.unreadCount = unreadCount; }
+
+    public static String buildLastMessagePreview(Message lastMsg, List<MessageAttachment> attachments) {
+        if (lastMsg == null) return null;
+        String text = lastMsg.getContent() != null ? lastMsg.getContent().trim() : "";
+        if (!text.isEmpty()) {
+            return text;
+        }
+        if (attachments == null || attachments.isEmpty()) {
+            return switch (lastMsg.getMessageType()) {
+                case IMAGE -> "[Hình ảnh]";
+                case PDF -> "[Tệp PDF]";
+                case MIXED -> "[Tệp đính kèm]";
+                default -> "";
+            };
+        }
+        long imageCount = attachments.stream()
+                .filter(a -> a.getAttachmentType() == AttachmentType.IMAGE)
+                .count();
+        long pdfCount = attachments.stream()
+                .filter(a -> a.getAttachmentType() == AttachmentType.PDF)
+                .count();
+
+        if (imageCount > 0 && pdfCount > 0) {
+            return String.format("[%d ảnh, %d PDF]", imageCount, pdfCount);
+        }
+        if (imageCount == 1) {
+            return "[Hình ảnh]";
+        }
+        if (imageCount > 1) {
+            return String.format("[%d hình ảnh]", imageCount);
+        }
+        if (pdfCount == 1) {
+            String firstPdfName = attachments.stream()
+                    .filter(a -> a.getAttachmentType() == AttachmentType.PDF)
+                    .map(MessageAttachment::getFileName)
+                    .findFirst()
+                    .orElse("tài liệu.pdf");
+            return "[PDF] " + firstPdfName;
+        }
+        if (pdfCount > 1) {
+            return String.format("[%d tệp PDF]", pdfCount);
+        }
+        return "[Tệp đính kèm]";
+    }
 }

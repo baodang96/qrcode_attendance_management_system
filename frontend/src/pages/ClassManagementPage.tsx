@@ -116,6 +116,8 @@ export default function ClassManagementPage() {
     classGroupName: '',
   });
   const [singleStudentError, setSingleStudentError] = useState('');
+  const [singleStudentConflictMsg, setSingleStudentConflictMsg] = useState<string | null>(null);
+  const [singleStudentAcceptConflict, setSingleStudentAcceptConflict] = useState(false);
   const [addingSingleStudent, setAddingSingleStudent] = useState(false);
 
   const [showImportStudentsModal, setShowImportStudentsModal] = useState(false);
@@ -215,6 +217,8 @@ export default function ClassManagementPage() {
       classGroupName: '',
     });
     setSingleStudentError('');
+    setSingleStudentConflictMsg(null);
+    setSingleStudentAcceptConflict(false);
     setShowAddSingleStudentModal(true);
   };
 
@@ -244,20 +248,36 @@ export default function ClassManagementPage() {
       return;
     }
 
+    const candidatePayload = {
+      studentId,
+      name,
+      email,
+      gender: singleStudentForm.gender || 'Nam',
+      phone: singleStudentForm.phone.trim() || undefined,
+      dob: singleStudentForm.dob || undefined,
+      classGroupName: singleStudentForm.classGroupName.trim() || undefined,
+    };
+
     setAddingSingleStudent(true);
     setSingleStudentError('');
     try {
-      const res = await classService.addStudentsToClassGroup(selectedClass.id, [
-        {
-          studentId,
-          name,
-          email,
-          gender: singleStudentForm.gender || 'Nam',
-          phone: singleStudentForm.phone.trim() || undefined,
-          dob: singleStudentForm.dob || undefined,
-          classGroupName: singleStudentForm.classGroupName.trim() || undefined,
-        },
-      ]);
+      if (!singleStudentAcceptConflict) {
+        const conflictCheck = await classService.checkStudentScheduleConflicts({
+          courseId: Number(selectedClass.id),
+          students: [candidatePayload],
+        });
+        if (conflictCheck.hasConflicts && conflictCheck.conflicts.length > 0) {
+          setSingleStudentConflictMsg(conflictCheck.conflicts[0].message);
+          setAddingSingleStudent(false);
+          return;
+        }
+      }
+
+      const res = await classService.addStudentsToClassGroup(
+        selectedClass.id,
+        [candidatePayload],
+        singleStudentAcceptConflict
+      );
       await reloadSelectedClassStudents(selectedClass.id);
       setActiveDetailTab('STUDENTS');
       setShowAddSingleStudentModal(false);
@@ -283,11 +303,18 @@ export default function ClassManagementPage() {
     setShowImportStudentsModal(true);
   };
 
-  const handleConfirmImportStudents = async (studentsToAdd: ParsedStudent[]) => {
+  const handleConfirmImportStudents = async (
+    studentsToAdd: ParsedStudent[],
+    acceptScheduleConflicts: boolean
+  ) => {
     if (!selectedClass || studentsToAdd.length === 0) return;
     setImportingStudents(true);
     try {
-      const res = await classService.addStudentsToClassGroup(selectedClass.id, studentsToAdd);
+      const res = await classService.addStudentsToClassGroup(
+        selectedClass.id,
+        studentsToAdd,
+        acceptScheduleConflicts
+      );
       await reloadSelectedClassStudents(selectedClass.id);
       setActiveDetailTab('STUDENTS');
       setShowImportStudentsModal(false);
@@ -1617,7 +1644,11 @@ export default function ClassManagementPage() {
                       type="text"
                       placeholder="VD: SV2026001"
                       value={singleStudentForm.studentId}
-                      onChange={(e) => setSingleStudentForm((prev) => ({ ...prev, studentId: e.target.value }))}
+                      onChange={(e) => {
+                        setSingleStudentForm((prev) => ({ ...prev, studentId: e.target.value }));
+                        setSingleStudentConflictMsg(null);
+                        setSingleStudentAcceptConflict(false);
+                      }}
                       className="input-field bg-white font-mono font-bold"
                       required
                     />
@@ -1641,7 +1672,11 @@ export default function ClassManagementPage() {
                     type="email"
                     placeholder="VD: an.nguyen@student.iuh.edu.vn"
                     value={singleStudentForm.email}
-                    onChange={(e) => setSingleStudentForm((prev) => ({ ...prev, email: e.target.value }))}
+                    onChange={(e) => {
+                      setSingleStudentForm((prev) => ({ ...prev, email: e.target.value }));
+                      setSingleStudentConflictMsg(null);
+                      setSingleStudentAcceptConflict(false);
+                    }}
                     className="input-field bg-white font-mono font-bold"
                     required
                   />
@@ -1695,6 +1730,21 @@ export default function ClassManagementPage() {
                   Nếu sinh viên chưa có tài khoản, hệ thống sẽ tự tạo tài khoản mới với mật khẩu mặc định <code className="font-mono font-bold">1111</code>.
                 </p>
 
+                {singleStudentConflictMsg && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 space-y-2">
+                    <div className="text-xs font-bold">⚠️ {singleStudentConflictMsg}</div>
+                    <label className="inline-flex items-center gap-2 text-xs font-bold cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={singleStudentAcceptConflict}
+                        onChange={(e) => setSingleStudentAcceptConflict(e.target.checked)}
+                        className="w-4 h-4 accent-[#0055c9] cursor-pointer"
+                      />
+                      <span>Chấp nhận cho sinh viên trùng lịch học</span>
+                    </label>
+                  </div>
+                )}
+
                 <div className="flex gap-2.5 pt-2 border-t border-iuh-100">
                   <button
                     type="button"
@@ -1706,8 +1756,11 @@ export default function ClassManagementPage() {
                   </button>
                   <button
                     type="submit"
-                    disabled={addingSingleStudent}
-                    className="btn-primary flex-1 py-2.5 text-xs font-bold cursor-pointer"
+                    disabled={
+                      addingSingleStudent ||
+                      (Boolean(singleStudentConflictMsg) && !singleStudentAcceptConflict)
+                    }
+                    className="btn-primary flex-1 py-2.5 text-xs font-bold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {addingSingleStudent ? 'Đang Thêm...' : 'Thêm Vào Lớp'}
                   </button>
@@ -1734,6 +1787,7 @@ export default function ClassManagementPage() {
         confirmLoading={importingStudents}
         requireExistingAccounts={true}
         existingClassStudents={students}
+        conflictCourseId={selectedClass?.id}
       />
 
       {/* Reusable Notification Modal for System Actions */}

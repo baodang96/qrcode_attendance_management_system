@@ -3,8 +3,11 @@ package com.example.attendance.repository;
 import com.example.attendance.entity.User;
 import com.example.attendance.entity.Role;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -82,4 +85,11 @@ public interface UserRepository extends JpaRepository<User, Long> {
      * @author baodang96
      */
     List<User> findByClassGroupId(Long classGroupId);
+
+    Optional<User> findByEmailIgnoreCase(String email);
+
+    @Query("SELECT u FROM User u WHERE LOWER(u.email) IN :emails")
+    List<User> findByLowerEmailIn(@Param("emails") Collection<String> emails);
+
+    List<User> findByStudentCodeIn(Collection<String> studentCodes);
 }

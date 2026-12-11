@@ -31,6 +31,12 @@ interface ScheduleReviewEditorProps {
   initialFileName?: string;
   // Callback thông báo khi người dùng tải lên file lịch mới trong editor
   onFileNameChange?: (fileName: string) => void;
+  // Các lỗi bổ sung từ bên ngoài (ví dụ trùng lịch giảng viên với DB hoặc lớp khác)
+  externalErrors?: string[];
+  // Map lỗi theo từng dòng buổi học từ bên ngoài
+  externalRowErrors?: Record<number, string>;
+  // Cờ báo đang kiểm tra lịch trùng với máy chủ
+  checkingExternal?: boolean;
 }
 
 /**
@@ -52,6 +58,9 @@ export default function ScheduleReviewEditor({
   title = '7. File Lịch Các Buổi Học (Excel / CSV) — Xem Trước & Chỉnh Sửa Trực Tiếp',
   initialFileName = '',
   onFileNameChange,
+  externalErrors = [],
+  externalRowErrors = {},
+  checkingExternal = false,
 }: ScheduleReviewEditorProps) {
   // Tham chiếu DOM tới thẻ input chọn tệp ẩn để kích hoạt hộp thoại chọn file khi nhấn nút tải lên
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -241,11 +250,21 @@ export default function ScheduleReviewEditor({
         </div>
       </div>
 
+      {/* Checking external conflicts */}
+      {checkingExternal && (
+        <div className="px-3 py-1.5 rounded-xl bg-blue-50 border border-blue-200 text-[#0055c9] text-[11px] font-bold animate-pulse">
+          Đang kiểm tra trùng lịch giảng viên với các lớp khác...
+        </div>
+      )}
+
       {/* Validation Errors */}
-      {validation.errors.length > 0 && (
+      {(validation.errors.length > 0 || externalErrors.length > 0) && (
         <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[11px] space-y-0.5 font-semibold">
           {validation.errors.map((err, i) => (
-            <div key={i}>❌ {err}</div>
+            <div key={`val-${i}`}>❌ {err}</div>
+          ))}
+          {externalErrors.map((err, i) => (
+            <div key={`ext-${i}`}>⛔ {err}</div>
           ))}
         </div>
       )}
@@ -281,7 +300,9 @@ export default function ScheduleReviewEditor({
                 // Thông tin tiết kết thúc, khung giờ bắt đầu/kết thúc và cờ hợp lệ của buổi học tại dòng hiện tại
                 const range = getLessonTimeRange(row.startPeriod, row.numPeriods);
                 // Thông báo lỗi kiểm tra hợp lệ riêng của dòng buổi học tại vị trí `idx` (nếu có)
-                const rowErr = validation.rowErrors[idx];
+                const localRowErr = validation.rowErrors[idx];
+                const extRowErr = externalRowErrors[idx];
+                const rowErr = [localRowErr, extRowErr].filter(Boolean).join('; ');
                 return (
                   <tr key={idx} className={rowErr ? 'bg-rose-50/60' : 'hover:bg-slate-50'}>
                     <td className="px-2.5 py-1.5 text-center font-black text-[#0055c9]">

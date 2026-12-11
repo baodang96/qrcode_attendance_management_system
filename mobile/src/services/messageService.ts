@@ -1,5 +1,10 @@
 import api from './api';
-import { ConversationDto, MessageDto, SendMessageRequest } from '@/types';
+import {
+  ConversationDto,
+  LocalAttachmentFile,
+  MessageDto,
+  SendMessageRequest,
+} from '@/types';
 
 export const messageService = {
   /**
@@ -34,6 +39,60 @@ export const messageService = {
    */
   async sendMessage(request: SendMessageRequest): Promise<MessageDto> {
     const response = await api.post('/messages/send', request);
+    return response.data;
+  },
+
+  /**
+   * Gửi tin nhắn kèm tối đa 5 tệp đính kèm (Ảnh / PDF) lưu trên AWS S3
+   */
+  async sendMessageWithAttachments(
+    params: {
+      conversationId?: number;
+      courseId?: number;
+      recipientId?: number;
+      content?: string;
+    },
+    files: LocalAttachmentFile[]
+  ): Promise<MessageDto> {
+    const formData = new FormData();
+
+    if (params.conversationId !== undefined) {
+      formData.append('conversationId', String(params.conversationId));
+    }
+    if (params.courseId !== undefined) {
+      formData.append('courseId', String(params.courseId));
+    }
+    if (params.recipientId !== undefined) {
+      formData.append('recipientId', String(params.recipientId));
+    }
+    if (params.content && params.content.trim().length > 0) {
+      formData.append('content', params.content.trim());
+    }
+
+    for (const file of files) {
+      formData.append('files', {
+        uri: file.uri,
+        name: file.name,
+        type: file.mimeType,
+      } as any);
+    }
+
+    const response = await api.post('/messages/send-with-attachments', formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+      timeout: 60000,
+    });
+    return response.data;
+  },
+
+  /**
+   * Làm mới presigned URL xem/tải cho tệp đính kèm
+   */
+  async refreshAttachmentUrls(
+    attachmentId: number
+  ): Promise<{ attachmentId: number; viewUrl: string; downloadUrl: string }> {
+    const response = await api.get(`/messages/attachments/${attachmentId}/urls`);
     return response.data;
   },
 

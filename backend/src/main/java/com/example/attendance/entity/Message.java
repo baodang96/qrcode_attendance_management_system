@@ -2,6 +2,8 @@ package com.example.attendance.entity;
 
 import jakarta.persistence.*;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Tin nhắn trong cuộc hội thoại giữa sinh viên và giảng viên.
@@ -28,9 +30,19 @@ public class Message {
     @JoinColumn(name = "sender_id", nullable = false)
     private User sender;
 
-    // Nội dung văn bản chi tiết của tin nhắn (lưu kiểu TEXT để hỗ trợ tin nhắn dài)
-    @Column(nullable = false, columnDefinition = "TEXT")
+    // Nội dung văn bản chi tiết của tin nhắn (cho phép null/rỗng nếu tin nhắn chỉ gửi tệp đính kèm)
+    @Column(nullable = true, columnDefinition = "TEXT")
     private String content;
+
+    // Phân loại tin nhắn: TEXT, IMAGE, PDF hoặc MIXED (nullable = true để Hibernate ddl-auto=update an toàn trên bảng đã có dữ liệu cũ)
+    @Enumerated(EnumType.STRING)
+    @Column(name = "message_type", nullable = true, length = 20)
+    private MessageType messageType = MessageType.TEXT;
+
+    // Danh sách tệp đính kèm (ảnh, PDF) lưu trên AWS S3 (quan hệ 1-N)
+    @OneToMany(mappedBy = "message", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
+    @OrderBy("displayOrder ASC, id ASC")
+    private List<MessageAttachment> attachments = new ArrayList<>();
 
     // Cờ đánh dấu người nhận đã đọc tin nhắn này hay chưa (mặc định là false - chưa đọc)
     @Column(name = "is_read", nullable = false)
@@ -79,6 +91,9 @@ public class Message {
         }
         if (this.isRead == null) {
             this.isRead = false;
+        }
+        if (this.messageType == null) {
+            this.messageType = MessageType.TEXT;
         }
     }
 
@@ -201,4 +216,18 @@ public class Message {
      * @param createdAt Thời điểm gửi cần thiết lập
      */
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
+
+    public MessageType getMessageType() { return messageType != null ? messageType : MessageType.TEXT; }
+    public void setMessageType(MessageType messageType) { this.messageType = messageType; }
+
+    public List<MessageAttachment> getAttachments() { return attachments; }
+    public void setAttachments(List<MessageAttachment> attachments) { this.attachments = attachments; }
+
+    public void addAttachment(MessageAttachment attachment) {
+        if (this.attachments == null) {
+            this.attachments = new ArrayList<>();
+        }
+        attachment.setMessage(this);
+        this.attachments.add(attachment);
+    }
 }

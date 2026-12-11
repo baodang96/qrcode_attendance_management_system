@@ -96,6 +96,10 @@ export default function CreateCourseModal({
   const [isLecturerDropdownOpen, setIsLecturerDropdownOpen] = useState(false);
   // Trạng thái đánh dấu đang xử lý tiến trình gọi API khởi tạo lớp học phần mới
   const [creatingClass, setCreatingClass] = useState(false);
+  // Trạng thái kiểm tra trùng lịch giảng viên với các lớp khác trong hệ thống
+  const [checkingLecturerConflicts, setCheckingLecturerConflicts] = useState(false);
+  const [lecturerConflictErrors, setLecturerConflictErrors] = useState<string[]>([]);
+  const [lecturerConflictRowErrors, setLecturerConflictRowErrors] = useState<Record<number, string>>({});
 
   // Danh sách giảng viên đã được lọc theo từ khóa tìm kiếm tên hoặc email (tối ưu hiệu năng bằng useMemo)
   const filteredLecturers = useMemo(() => {
@@ -164,6 +168,62 @@ export default function CreateCourseModal({
     };
   }, [isOpen]);
 
+  useEffect(() => {
+    if (!isOpen || !selectedLecturerId || scheduleLessons.length === 0) {
+      setCheckingLecturerConflicts(false);
+      setLecturerConflictErrors([]);
+      setLecturerConflictRowErrors({});
+      return;
+    }
+    const validWithIdx = scheduleLessons
+      .map((l, origIdx) => ({ l, origIdx }))
+      .filter(({ l }) => Boolean(l.lessonDate) && l.startPeriod >= 1 && l.numPeriods >= 1);
+
+    if (validWithIdx.length === 0) {
+      setCheckingLecturerConflicts(false);
+      setLecturerConflictErrors([]);
+      setLecturerConflictRowErrors({});
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setCheckingLecturerConflicts(true);
+      try {
+        const res = await classService.checkLecturerScheduleConflicts([
+          {
+            rowKey: 'create-course',
+            className: newClassGroupName.trim() || 'Lớp mới',
+            lecturerId: Number(selectedLecturerId),
+            lessons: validWithIdx.map((x) => x.l),
+          },
+        ]);
+        if (cancelled) return;
+        const errs: string[] = [];
+        const rowMap: Record<number, string> = {};
+        (res.conflicts || []).forEach((c) => {
+          if (!errs.includes(c.message)) errs.push(c.message);
+          const origIdx = validWithIdx[c.lessonIndex]?.origIdx;
+          if (origIdx !== undefined) {
+            rowMap[origIdx] = rowMap[origIdx] ? `${rowMap[origIdx]}; ${c.message}` : c.message;
+          }
+        });
+        setLecturerConflictErrors(errs);
+        setLecturerConflictRowErrors(rowMap);
+      } catch (err) {
+        if (cancelled) return;
+        console.error('Lỗi kiểm tra trùng lịch giảng viên:', err);
+      } finally {
+        if (!cancelled) setCheckingLecturerConflicts(false);
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isOpen, selectedLecturerId, scheduleLessons, newClassGroupName]);
+
   /**
    * Hàm xử lý kiểm tra dữ liệu đầu vào và thực thi tuần tự các API để khởi tạo Lớp Học Phần mới.
    * Cách hoạt động:
@@ -197,6 +257,14 @@ export default function CreateCourseModal({
     );
     if (!scheduleValidation.isValid) {
       alert('Lịch các buổi học chưa hợp lệ:\n- ' + scheduleValidation.errors.join('\n- '));
+      return;
+    }
+    if (checkingLecturerConflicts) {
+      alert('Hệ thống đang kiểm tra trùng lịch giảng viên, vui lòng đợi giây lát!');
+      return;
+    }
+    if (lecturerConflictErrors.length > 0) {
+      alert('Giảng viên bị trùng lịch dạy:\n- ' + lecturerConflictErrors.join('\n- '));
       return;
     }
 
@@ -665,6 +733,9 @@ export default function CreateCourseModal({
             totalPeriods={newTotalPeriods}
             semesterStartDate={activeSemesterStart}
             semesterEndDate={activeSemesterEnd}
+            externalErrors={lecturerConflictErrors}
+            externalRowErrors={lecturerConflictRowErrors}
+            checkingExternal={checkingLecturerConflicts}
           />
         </div>
 

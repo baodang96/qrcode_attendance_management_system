@@ -8,6 +8,7 @@ import java.util.List;
 public class BulkCreateClassRequest {
     private Long semesterId;
     private List<BulkClassItemDto> classes;
+    private Boolean acceptStudentScheduleConflicts;
 
     public BulkCreateClassRequest() {}
 
@@ -25,5 +26,13 @@ public class BulkCreateClassRequest {
 
     public void setClasses(List<BulkClassItemDto> classes) {
         this.classes = classes;
+    }
+
+    public Boolean getAcceptStudentScheduleConflicts() {
+        return acceptStudentScheduleConflicts;
+    }
+
+    public void setAcceptStudentScheduleConflicts(Boolean acceptStudentScheduleConflicts) {
+        this.acceptStudentScheduleConflicts = acceptStudentScheduleConflicts;
     }
 }

@@ -1,6 +1,8 @@
 package com.example.attendance.controller;
 
 import com.example.attendance.dto.BulkCreateClassRequest;
+import com.example.attendance.dto.ScheduleConflictCheckDtos.LecturerConflictCheckRequest;
+import com.example.attendance.dto.ScheduleConflictCheckDtos.StudentScheduleConflictCheckRequest;
 import com.example.attendance.dto.StudentImportDto;
 import com.example.attendance.entity.*;
 import com.example.attendance.repository.*;
@@ -689,6 +691,26 @@ public class UserController {
     }
 
     /**
+     * API kiểm tra trước trùng lịch dạy của giảng viên với các lớp hiện có trong CSDL và giữa các lớp đang nhập.
+     */
+    @PostMapping("/admin/schedules/check-lecturer-conflicts")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Map<String, Object>> checkLecturerScheduleConflicts(
+            @RequestBody LecturerConflictCheckRequest request) {
+        return ResponseEntity.ok(userService.checkLecturerScheduleConflicts(request));
+    }
+
+    /**
+     * API kiểm tra trước trùng lịch học của danh sách sinh viên với các lớp đã đăng ký hoặc các lớp đang nhập.
+     */
+    @PostMapping("/students/check-schedule-conflicts")
+    @PreAuthorize("hasAnyRole('ADMIN', 'LECTURER')")
+    public ResponseEntity<Map<String, Object>> checkStudentScheduleConflicts(
+            @RequestBody StudentScheduleConflictCheckRequest request) {
+        return ResponseEntity.ok(userService.checkStudentScheduleConflicts(request));
+    }
+
+    /**
      * API lấy danh sách toàn bộ sinh viên đã đăng ký trong một lớp học phần cụ thể (dành cho ADMIN và LECTURER).
      * Nhận mã lớp học phần classGroupId từ đường dẫn URL, ủy quyền cho UserService truy vấn danh sách sinh viên
      * kèm thông tin chuyên cần/cấm thi và trả về kết quả.
@@ -712,8 +734,9 @@ public class UserController {
     @PreAuthorize("hasAnyRole('ADMIN', 'LECTURER')")
     public ResponseEntity<Map<String, Object>> addStudentsToClassGroup(
             @PathVariable String classGroupId,
-            @RequestBody List<StudentImportDto> dtos) {
-        return ResponseEntity.ok(userService.importStudentsToClass(classGroupId, dtos));
+            @RequestBody List<StudentImportDto> dtos,
+            @RequestParam(name = "acceptScheduleConflicts", defaultValue = "false") boolean acceptScheduleConflicts) {
+        return ResponseEntity.ok(userService.importStudentsToClass(classGroupId, dtos, acceptScheduleConflicts));
     }
 
     /**

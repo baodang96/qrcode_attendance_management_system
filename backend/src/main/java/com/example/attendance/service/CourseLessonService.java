@@ -1,6 +1,8 @@
 package com.example.attendance.service;
 
 import com.example.attendance.dto.CourseLessonDto;
+import com.example.attendance.dto.ScheduleConflictCheckDtos.LecturerClassCheckItem;
+import com.example.attendance.dto.ScheduleConflictCheckDtos.LecturerConflictDto;
 import com.example.attendance.entity.AttendanceRecord;
 import com.example.attendance.entity.ClassSession;
 import com.example.attendance.entity.Course;
@@ -8,6 +10,7 @@ import com.example.attendance.entity.CourseLesson;
 import com.example.attendance.entity.SessionStatus;
 import com.example.attendance.entity.StudentEnrollment;
 import com.example.attendance.entity.StudyPeriod;
+import com.example.attendance.entity.User;
 import com.example.attendance.exception.ResourceNotFoundException;
 import org.springframework.security.access.AccessDeniedException;
 import com.example.attendance.repository.AttendanceRecordRepository;
@@ -210,6 +213,50 @@ public class CourseLessonService {
      */
     public StudyPeriod getStudyPeriod(int periodNumber) {
         return getPeriodMap().get(periodNumber);
+    }
+
+    /**
+     * Kiểm tra hai khoảng tiết học trong cùng một ngày có bị giao nhau hay không
+     * (theo cả chỉ số tiết và khung giờ bắt đầu - kết thúc thực tế của StudyPeriod).
+     */
+    public boolean doPeriodsOverlap(int startA, int endA, int startB, int endB) {
+        if (startA <= endB && startB <= endA) {
+            return true;
+        }
+        StudyPeriod spA = getStudyPeriod(startA);
+        StudyPeriod epA = getStudyPeriod(endA);
+        StudyPeriod spB = getStudyPeriod(startB);
+        StudyPeriod epB = getStudyPeriod(endB);
+        if (spA != null && epA != null && spB != null && epB != null
+                && spA.getStartTime() != null && epA.getEndTime() != null
+                && spB.getStartTime() != null && epB.getEndTime() != null) {
+            return spA.getStartTime().isBefore(epB.getEndTime())
+                    && spB.getStartTime().isBefore(epA.getEndTime());
+        }
+        return false;
+    }
+
+    public String formatPeriodTimeRange(int startPeriod, int endPeriod) {
+        StudyPeriod sp = getStudyPeriod(startPeriod);
+        StudyPeriod ep = getStudyPeriod(endPeriod);
+        if (sp != null && ep != null && sp.getStartTime() != null && ep.getEndTime() != null) {
+            return sp.getStartTime().format(TIME_FMT) + " - " + ep.getEndTime().format(TIME_FMT);
+        }
+        return "";
+    }
+
+    @Transactional(readOnly = true)
+    public List<CourseLesson> getLessonEntitiesForCourse(Long courseId) {
+        if (courseId == null) return Collections.emptyList();
+        return lessonRepository.findByCourseIdOrderByLessonDateAscStartPeriodAsc(courseId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<CourseLesson> findLessonsByCourseIdsAndDates(Collection<Long> courseIds, Collection<LocalDate> dates) {
+        if (courseIds == null || courseIds.isEmpty() || dates == null || dates.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return lessonRepository.findByCourseIdInAndLessonDateIn(courseIds, dates);
     }
 
     /**
@@ -455,6 +502,8 @@ public class CourseLessonService {
                 lessonDtos
         );
 
+        validateLecturerScheduleConflicts(course.getLecturer(), sorted, course.getId());
+
         // Danh sách các thực thể CourseLesson hoàn chỉnh chuẩn bị lưu xuống cơ sở dữ liệu
         List<CourseLesson> entities = new ArrayList<>();
         // Duyệt qua danh sách DTO đã sắp xếp theo chỉ số i để khởi tạo thực thể kèm số thứ tự Buổi 1..N
@@ -467,6 +516,237 @@ public class CourseLessonService {
         }
 
         return lessonRepository.saveAll(entities);
+    }
+
+    /**
+     * Kiểm tra giảng viên có bị trùng lịch dạy với các lớp học phần khác trong CSDL hay không.
+     */
+    @Transactional(readOnly = true)
+    public void validateLecturerScheduleConflicts(User lecturer, List<CourseLessonDto> normalizedLessons, Long excludeCourseId) {
+        if (lecturer == null || lecturer.getId() == null || normalizedLessons == null || normalizedLessons.isEmpty()) {
+            return;
+        }
+        Set<LocalDate> dates = normalizedLessons.stream()
+                .map(CourseLessonDto::getLessonDate)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (dates.isEmpty()) {
+            return;
+        }
+        List<CourseLesson> existing = lessonRepository.findActiveByLecturerIdInAndLessonDateIn(
+                List.of(lecturer.getId()), dates);
+        Map<LocalDate, List<CourseLesson>> byDate = existing.stream()
+                .filter(l -> excludeCourseId == null || l.getCourse() == null || !Objects.equals(l.getCourse().getId(), excludeCourseId))
+                .collect(Collectors.groupingBy(CourseLesson::getLessonDate));
+
+        String lecName = lecturer.getName() != null ? lecturer.getName() : "Giảng viên";
+        for (CourseLessonDto dto : normalizedLessons) {
+            if (dto == null || dto.getLessonDate() == null || dto.getStartPeriod() == null || dto.getNumPeriods() == null) {
+                continue;
+            }
+            int start = dto.getStartPeriod();
+            int end = dto.getEndPeriod() != null ? dto.getEndPeriod() : (start + dto.getNumPeriods() - 1);
+            List<CourseLesson> dayLessons = byDate.getOrDefault(dto.getLessonDate(), Collections.emptyList());
+            for (CourseLesson other : dayLessons) {
+                if (doPeriodsOverlap(start, end, other.getStartPeriod(), other.getEndPeriod())) {
+                    String otherCourseName = other.getCourse() != null ? other.getCourse().getName() : "";
+                    String otherSubjectName = (other.getCourse() != null && other.getCourse().getSubject() != null
+                            && other.getCourse().getSubject().getName() != null)
+                            ? other.getCourse().getSubject().getName() : "";
+                    String courseLabel = !otherSubjectName.isBlank() ? otherCourseName + " - " + otherSubjectName : otherCourseName;
+                    throw new IllegalArgumentException(String.format(
+                            "Giảng viên %s bị trùng lịch dạy ngày %s: Tiết %d-%d (%s) giao với Tiết %d-%d (%s) của lớp %s!",
+                            lecName,
+                            dto.getLessonDate().format(DATE_FMT),
+                            start, end, formatPeriodTimeRange(start, end),
+                            other.getStartPeriod(), other.getEndPeriod(), formatPeriodTimeRange(other.getStartPeriod(), other.getEndPeriod()),
+                            courseLabel));
+                }
+            }
+        }
+    }
+
+    private record BatchLecturerSlot(
+            int itemIndex,
+            String rowKey,
+            String className,
+            int lessonIndex,
+            LocalDate date,
+            int startPeriod,
+            int endPeriod
+    ) {}
+
+    /**
+     * Kiểm tra trùng lịch dạy của giảng viên cho một danh sách các lớp (kiểm tra cả DB và chéo giữa các lớp trong lô).
+     */
+    @Transactional(readOnly = true)
+    public List<LecturerConflictDto> checkLecturerConflictsForBatch(
+            List<LecturerClassCheckItem> items,
+            Map<Long, String> lecturerNames,
+            boolean flagBothOnBatchConflict) {
+        if (items == null || items.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        Set<Long> lecturerIds = new HashSet<>();
+        Set<LocalDate> allDates = new HashSet<>();
+        for (LecturerClassCheckItem item : items) {
+            if (item == null || item.getLecturerId() == null || item.getLessons() == null) continue;
+            lecturerIds.add(item.getLecturerId());
+            for (CourseLessonDto l : item.getLessons()) {
+                if (l != null && l.getLessonDate() != null) {
+                    allDates.add(l.getLessonDate());
+                }
+            }
+        }
+
+        Map<Long, Map<LocalDate, List<CourseLesson>>> dbLessonsByLecturerAndDate = new HashMap<>();
+        if (!lecturerIds.isEmpty() && !allDates.isEmpty()) {
+            List<CourseLesson> dbLessons = lessonRepository.findActiveByLecturerIdInAndLessonDateIn(lecturerIds, allDates);
+            for (CourseLesson l : dbLessons) {
+                if (l.getCourse() == null || l.getCourse().getLecturer() == null || l.getCourse().getLecturer().getId() == null) {
+                    continue;
+                }
+                Long lecId = l.getCourse().getLecturer().getId();
+                dbLessonsByLecturerAndDate
+                        .computeIfAbsent(lecId, k -> new HashMap<>())
+                        .computeIfAbsent(l.getLessonDate(), k -> new ArrayList<>())
+                        .add(l);
+            }
+        }
+
+        List<LecturerConflictDto> conflicts = new ArrayList<>();
+        Map<Long, Map<LocalDate, List<BatchLecturerSlot>>> batchSlotsByLecturerAndDate = new HashMap<>();
+
+        for (int itemIdx = 0; itemIdx < items.size(); itemIdx++) {
+            LecturerClassCheckItem item = items.get(itemIdx);
+            if (item == null || item.getLecturerId() == null || item.getLessons() == null) continue;
+
+            Long lecId = item.getLecturerId();
+            String lecName = lecturerNames != null && lecturerNames.get(lecId) != null
+                    ? lecturerNames.get(lecId)
+                    : "Giảng viên #" + lecId;
+            String itemRowKey = item.getRowKey() != null ? item.getRowKey() : String.valueOf(itemIdx);
+            String itemClassName = item.getClassName() != null && !item.getClassName().isBlank()
+                    ? item.getClassName().trim()
+                    : ("Lớp #" + (itemIdx + 1));
+
+            for (int lessonIdx = 0; lessonIdx < item.getLessons().size(); lessonIdx++) {
+                CourseLessonDto dto = item.getLessons().get(lessonIdx);
+                if (dto == null || dto.getLessonDate() == null || dto.getStartPeriod() == null || dto.getNumPeriods() == null) {
+                    continue;
+                }
+                int start = dto.getStartPeriod();
+                int num = dto.getNumPeriods();
+                if (start < 1 || start > 16 || num < 1) continue;
+                int end = dto.getEndPeriod() != null ? dto.getEndPeriod() : (start + num - 1);
+                if (end > 16) continue;
+
+                LocalDate date = dto.getLessonDate();
+
+                // 1. Kiểm tra với lịch hiện có trong DB
+                List<CourseLesson> dbDayLessons = dbLessonsByLecturerAndDate
+                        .getOrDefault(lecId, Collections.emptyMap())
+                        .getOrDefault(date, Collections.emptyList());
+                for (CourseLesson other : dbDayLessons) {
+                    if (item.getExcludeCourseId() != null && other.getCourse() != null
+                            && Objects.equals(other.getCourse().getId(), item.getExcludeCourseId())) {
+                        continue;
+                    }
+                    if (doPeriodsOverlap(start, end, other.getStartPeriod(), other.getEndPeriod())) {
+                        String otherCourseName = other.getCourse() != null ? other.getCourse().getName() : "";
+                        String otherSubjectName = (other.getCourse() != null && other.getCourse().getSubject() != null
+                                && other.getCourse().getSubject().getName() != null)
+                                ? other.getCourse().getSubject().getName() : "";
+                        String courseLabel = !otherSubjectName.isBlank() ? otherCourseName + " - " + otherSubjectName : otherCourseName;
+
+                        LecturerConflictDto conflict = new LecturerConflictDto();
+                        conflict.setRowKey(itemRowKey);
+                        conflict.setLessonIndex(lessonIdx);
+                        conflict.setLessonDate(date);
+                        conflict.setStartPeriod(start);
+                        conflict.setEndPeriod(end);
+                        conflict.setLecturerId(lecId);
+                        conflict.setLecturerName(lecName);
+                        conflict.setConflictCourseName(otherCourseName);
+                        conflict.setConflictSubjectName(otherSubjectName);
+                        conflict.setConflictStartPeriod(other.getStartPeriod());
+                        conflict.setConflictEndPeriod(other.getEndPeriod());
+                        conflict.setConflictSource("DB");
+                        conflict.setMessage(String.format(
+                                "Giảng viên %s bị trùng lịch dạy ngày %s: Tiết %d-%d (%s) giao với Tiết %d-%d (%s) của lớp %s!",
+                                lecName,
+                                date.format(DATE_FMT),
+                                start, end, formatPeriodTimeRange(start, end),
+                                other.getStartPeriod(), other.getEndPeriod(), formatPeriodTimeRange(other.getStartPeriod(), other.getEndPeriod()),
+                                courseLabel));
+                        conflicts.add(conflict);
+                    }
+                }
+
+                // 2. Kiểm tra chéo với các lớp khác trong cùng lô
+                List<BatchLecturerSlot> peerSlots = batchSlotsByLecturerAndDate
+                        .getOrDefault(lecId, Collections.emptyMap())
+                        .getOrDefault(date, Collections.emptyList());
+                for (BatchLecturerSlot peer : peerSlots) {
+                    if (peer.itemIndex() == itemIdx) continue;
+                    if (doPeriodsOverlap(start, end, peer.startPeriod(), peer.endPeriod())) {
+                        LecturerConflictDto conflict = new LecturerConflictDto();
+                        conflict.setRowKey(itemRowKey);
+                        conflict.setLessonIndex(lessonIdx);
+                        conflict.setLessonDate(date);
+                        conflict.setStartPeriod(start);
+                        conflict.setEndPeriod(end);
+                        conflict.setLecturerId(lecId);
+                        conflict.setLecturerName(lecName);
+                        conflict.setConflictCourseName(peer.className());
+                        conflict.setConflictSubjectName("");
+                        conflict.setConflictStartPeriod(peer.startPeriod());
+                        conflict.setConflictEndPeriod(peer.endPeriod());
+                        conflict.setConflictSource("BATCH");
+                        conflict.setMessage(String.format(
+                                "Giảng viên %s bị trùng lịch dạy ngày %s: Tiết %d-%d (%s) giao với Tiết %d-%d (%s) của lớp %s trong danh sách!",
+                                lecName,
+                                date.format(DATE_FMT),
+                                start, end, formatPeriodTimeRange(start, end),
+                                peer.startPeriod(), peer.endPeriod(), formatPeriodTimeRange(peer.startPeriod(), peer.endPeriod()),
+                                peer.className()));
+                        conflicts.add(conflict);
+
+                        if (flagBothOnBatchConflict) {
+                            LecturerConflictDto mirror = new LecturerConflictDto();
+                            mirror.setRowKey(peer.rowKey());
+                            mirror.setLessonIndex(peer.lessonIndex());
+                            mirror.setLessonDate(date);
+                            mirror.setStartPeriod(peer.startPeriod());
+                            mirror.setEndPeriod(peer.endPeriod());
+                            mirror.setLecturerId(lecId);
+                            mirror.setLecturerName(lecName);
+                            mirror.setConflictCourseName(itemClassName);
+                            mirror.setConflictSubjectName("");
+                            mirror.setConflictStartPeriod(start);
+                            mirror.setConflictEndPeriod(end);
+                            mirror.setConflictSource("BATCH");
+                            mirror.setMessage(String.format(
+                                    "Giảng viên %s bị trùng lịch dạy ngày %s: Tiết %d-%d (%s) giao với Tiết %d-%d (%s) của lớp %s trong danh sách!",
+                                    lecName,
+                                    date.format(DATE_FMT),
+                                    peer.startPeriod(), peer.endPeriod(), formatPeriodTimeRange(peer.startPeriod(), peer.endPeriod()),
+                                    start, end, formatPeriodTimeRange(start, end),
+                                    itemClassName));
+                            conflicts.add(mirror);
+                        }
+                    }
+                }
+
+                batchSlotsByLecturerAndDate
+                        .computeIfAbsent(lecId, k -> new HashMap<>())
+                        .computeIfAbsent(date, k -> new ArrayList<>())
+                        .add(new BatchLecturerSlot(itemIdx, itemRowKey, itemClassName, lessonIdx, date, start, end));
+            }
+        }
+
+        return conflicts;
     }
 
     /**
@@ -528,12 +808,37 @@ public class CourseLessonService {
             if (other.getId().equals(target.getId())) continue;
             if (other.getLessonDate().equals(newDate)) {
                 // Cờ đánh dấu khoảng tiết mới có bị giao cắt với khoảng tiết của buổi học other trong cùng ngày hay không
-                boolean overlaps = newStartPeriod <= other.getEndPeriod() && other.getStartPeriod() <= newEndPeriod;
+                boolean overlaps = doPeriodsOverlap(newStartPeriod, newEndPeriod, other.getStartPeriod(), other.getEndPeriod());
                 if (overlaps) {
                     throw new IllegalArgumentException(String.format(
                             "Khung giờ mới (Ngày %s, Tiết %d-%d) bị trùng với Buổi %d (Tiết %d-%d)!",
                             newDate.format(DATE_FMT), newStartPeriod, newEndPeriod,
                             other.getLessonOrder(), other.getStartPeriod(), other.getEndPeriod()));
+                }
+            }
+        }
+
+        // Kiểm tra trùng lịch giảng dạy của giảng viên phụ trách với các lớp học phần khác trong cùng ngày
+        if (course.getLecturer() != null && course.getLecturer().getId() != null) {
+            List<CourseLesson> lecturerDayLessons =
+                    lessonRepository.findActiveByLecturerIdAndLessonDate(course.getLecturer().getId(), newDate);
+            for (CourseLesson other : lecturerDayLessons) {
+                if (Objects.equals(other.getId(), target.getId())) continue;
+                if (other.getCourse() != null && Objects.equals(other.getCourse().getId(), course.getId())) continue;
+                if (doPeriodsOverlap(newStartPeriod, newEndPeriod, other.getStartPeriod(), other.getEndPeriod())) {
+                    String lecName = course.getLecturer().getName() != null ? course.getLecturer().getName() : "Giảng viên";
+                    String otherCourseName = other.getCourse() != null ? other.getCourse().getName() : "";
+                    String otherSubjectName = (other.getCourse() != null && other.getCourse().getSubject() != null
+                            && other.getCourse().getSubject().getName() != null)
+                            ? other.getCourse().getSubject().getName() : "";
+                    String courseLabel = !otherSubjectName.isBlank() ? otherCourseName + " - " + otherSubjectName : otherCourseName;
+                    throw new IllegalArgumentException(String.format(
+                            "Giảng viên %s bị trùng lịch dạy ngày %s: Tiết %d-%d (%s) giao với Tiết %d-%d (%s) của lớp %s!",
+                            lecName,
+                            newDate.format(DATE_FMT),
+                            newStartPeriod, newEndPeriod, formatPeriodTimeRange(newStartPeriod, newEndPeriod),
+                            other.getStartPeriod(), other.getEndPeriod(), formatPeriodTimeRange(other.getStartPeriod(), other.getEndPeriod()),
+                            courseLabel));
                 }
             }
         }

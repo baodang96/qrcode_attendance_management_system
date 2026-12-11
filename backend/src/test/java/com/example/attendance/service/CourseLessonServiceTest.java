@@ -467,6 +467,33 @@ class CourseLessonServiceTest {
                     () -> service.createLessonsForCourse(course, input));
             assertTrue(ex.getMessage().contains("vượt quá Tiết 16"));
         }
+
+        @Test
+        @DisplayName("Chặn tạo lịch học mới nếu giảng viên đã có lớp khác dạy trùng giờ trong DB")
+        void rejectCreateLessonsWhenLecturerHasConflictInDb() {
+            User lecturer = new User();
+            lecturer.setId(50L);
+            lecturer.setName("Trần Thị Mai");
+
+            Course course = makeCourse(1L, 1, 3);
+            course.setName("DHKTPM17B");
+            course.setLecturer(lecturer);
+
+            Course existingCourse = makeCourse(2L, 1, 3);
+            existingCourse.setName("DHKTPM17A");
+            existingCourse.setLecturer(lecturer);
+
+            LocalDate date = LocalDate.of(2026, 12, 10);
+            CourseLesson existingLesson = new CourseLesson(existingCourse, 1, date, 3, 1); // Tiết 1-3
+
+            when(lessonRepository.findActiveByLecturerIdInAndLessonDateIn(List.of(50L), Set.of(date)))
+                    .thenReturn(List.of(existingLesson));
+
+            List<CourseLessonDto> input = List.of(makeLessonDto(date, 2, 3)); // Tiết 2-4
+            IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                    () -> service.createLessonsForCourse(course, input));
+            assertTrue(ex.getMessage().contains("trùng lịch dạy"));
+        }
     }
 
     /**
@@ -779,6 +806,93 @@ class CourseLessonServiceTest {
             IllegalArgumentException exEvening = assertThrows(IllegalArgumentException.class,
                     () -> service.updateLessonSchedule(1L, 302L, LocalDate.of(2026, 9, 21), 13));
             assertTrue(exEvening.getMessage().contains("vượt quá Tiết 16"));
+        }
+
+        @Test
+        @DisplayName("Chặn sửa buổi học khi giảng viên bị trùng tiết với lớp học phần khác trong cùng ngày (Tiết 4-6 và Tiết 1-3 vs 2-4)")
+        void blockEditingWhenLecturerHasOverlappingCourseOnSameDay() {
+            User lecturer = new User();
+            lecturer.setId(50L);
+            lecturer.setName("Trần Thị Mai");
+
+            Subject sub1 = new Subject();
+            sub1.setName("Kiến Trúc Phần Mềm");
+            Course targetCourse = makeCourse(1L, 1, 3);
+            targetCourse.setName("DHKTPM17B");
+            targetCourse.setSubject(sub1);
+            targetCourse.setLecturer(lecturer);
+
+            Subject sub2 = new Subject();
+            sub2.setName("Cơ Sở Dữ Liệu Nâng Cao");
+            Course otherCourse = makeCourse(2L, 1, 3);
+            otherCourse.setName("DHKTPM17A");
+            otherCourse.setSubject(sub2);
+            otherCourse.setLecturer(lecturer);
+
+            CourseLesson targetLesson = new CourseLesson(targetCourse, 1, LocalDate.of(2026, 12, 15), 3, 1);
+            targetLesson.setId(501L);
+
+            LocalDate conflictDate = LocalDate.of(2026, 12, 10);
+            CourseLesson otherSamePeriods = new CourseLesson(otherCourse, 1, conflictDate, 3, 4); // Tiết 4-6
+            otherSamePeriods.setId(601L);
+            CourseLesson otherPartialPeriods = new CourseLesson(otherCourse, 2, conflictDate, 3, 1); // Tiết 1-3
+            otherPartialPeriods.setId(602L);
+
+            when(courseRepository.findById(1L)).thenReturn(Optional.of(targetCourse));
+            when(lessonRepository.findById(501L)).thenReturn(Optional.of(targetLesson));
+            when(sessionRepository.existsByLessonId(501L)).thenReturn(false);
+            when(lessonRepository.findByCourseIdOrderByLessonOrderAsc(1L)).thenReturn(new ArrayList<>(List.of(targetLesson)));
+            when(lessonRepository.findActiveByLecturerIdAndLessonDate(50L, conflictDate))
+                    .thenReturn(List.of(otherSamePeriods, otherPartialPeriods));
+
+            // Trường hợp 1: trùng y hệt Tiết 4-6 ngày 10/12/2026
+            IllegalArgumentException exExact = assertThrows(IllegalArgumentException.class,
+                    () -> service.updateLessonSchedule(1L, 501L, conflictDate, 4));
+            assertTrue(exExact.getMessage().contains("trùng lịch dạy"));
+            assertTrue(exExact.getMessage().contains("Trần Thị Mai"));
+
+            // Trường hợp 2: giao một phần Tiết 2-4 với Tiết 1-3
+            IllegalArgumentException exPartial = assertThrows(IllegalArgumentException.class,
+                    () -> service.updateLessonSchedule(1L, 501L, conflictDate, 2));
+            assertTrue(exPartial.getMessage().contains("trùng lịch dạy"));
+        }
+
+        @Test
+        @DisplayName("Cho phép sửa buổi học cùng ngày nếu giảng viên dạy khác khung giờ không giao nhau (Tiết 1-3 vs Tiết 4-6)")
+        void allowEditingWhenLecturerHasNonOverlappingCourseOnSameDay() {
+            User lecturer = new User();
+            lecturer.setId(50L);
+            lecturer.setName("Trần Thị Mai");
+
+            Course targetCourse = makeCourse(1L, 1, 3);
+            targetCourse.setName("DHKTPM17B");
+            targetCourse.setLecturer(lecturer);
+
+            Course otherCourse = makeCourse(2L, 1, 3);
+            otherCourse.setName("DHKTPM17A");
+            otherCourse.setLecturer(lecturer);
+
+            CourseLesson targetLesson = new CourseLesson(targetCourse, 1, LocalDate.of(2026, 12, 15), 3, 1);
+            targetLesson.setId(501L);
+
+            LocalDate targetDate = LocalDate.of(2026, 12, 10);
+            CourseLesson otherLesson = new CourseLesson(otherCourse, 1, targetDate, 3, 1); // Tiết 1-3
+            otherLesson.setId(601L);
+
+            when(courseRepository.findById(1L)).thenReturn(Optional.of(targetCourse));
+            when(lessonRepository.findById(501L)).thenReturn(Optional.of(targetLesson));
+            when(sessionRepository.existsByLessonId(501L)).thenReturn(false);
+            when(lessonRepository.findByCourseIdOrderByLessonOrderAsc(1L)).thenReturn(new ArrayList<>(List.of(targetLesson)));
+            when(lessonRepository.findActiveByLecturerIdAndLessonDate(50L, targetDate))
+                    .thenReturn(List.of(otherLesson));
+            when(sessionRepository.findByCourseId(1L)).thenReturn(Collections.emptyList());
+            when(enrollmentRepository.countByCourseId(1L)).thenReturn(0L);
+
+            // Chuyển sang Tiết 4-6 cùng ngày -> hợp lệ
+            List<CourseLessonDto> updated = service.updateLessonSchedule(1L, 501L, targetDate, 4);
+            assertEquals(1, updated.size());
+            assertEquals(4, targetLesson.getStartPeriod());
+            assertEquals(6, targetLesson.getEndPeriod());
         }
     }
 

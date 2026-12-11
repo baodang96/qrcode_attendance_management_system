@@ -1,0 +1,5 @@
+# Created at 2026-12-11T18:05:01.751
+Boot Manifest-JAR contains absolute paths in classpath 'D:\DATA\IUH\HK9\qrcode_attendance_management_system\backend\target\test-classes'
+Hint: <argLine>-Djdk.net.URLClassPath.disableClassPathURLCheck=true</argLine>
+'other' has different root
+

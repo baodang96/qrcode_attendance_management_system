@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -136,4 +137,7 @@ public interface StudentEnrollmentRepository extends JpaRepository<StudentEnroll
     @Modifying
     @Query("DELETE FROM StudentEnrollment e WHERE e.course.id = :classGroupId AND e.student.id = :studentId")
     void deleteByClassGroupIdAndStudentId(@Param("classGroupId") Long classGroupId, @Param("studentId") Long studentId);
+
+    @Query("SELECT e FROM StudentEnrollment e JOIN FETCH e.course c LEFT JOIN FETCH c.subject WHERE e.student.id IN :studentIds AND (c.status IS NULL OR c.status = true)")
+    List<StudentEnrollment> findActiveByStudentIdIn(@Param("studentIds") Collection<Long> studentIds);
 }

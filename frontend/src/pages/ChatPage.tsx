@@ -1,7 +1,34 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import chatService, { ConversationItem, MessageItem } from '../services/chatService';
+import ChatMessageAttachments, { formatFileSize } from '../components/ChatMessageAttachments';
 import api from '../services/api';
+
+const MAX_FILES_PER_MESSAGE = 5;
+const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_PDF_SIZE_BYTES = 10 * 1024 * 1024;  // 10 MB
+const ALLOWED_IMAGE_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+interface PendingAttachment {
+  id: string;
+  file: File;
+  kind: 'IMAGE' | 'PDF';
+  previewUrl?: string;
+}
+
+function formatMessagePreviewText(msg: MessageItem): string {
+  const text = msg.content?.trim();
+  if (text) return text;
+  const atts = msg.attachments || [];
+  const imgCount = atts.filter((a) => a.type === 'IMAGE').length;
+  const pdfCount = atts.filter((a) => a.type === 'PDF').length;
+  if (imgCount > 0 && pdfCount > 0) return `[${imgCount} ảnh, ${pdfCount} PDF]`;
+  if (imgCount === 1) return '[Hình ảnh]';
+  if (imgCount > 1) return `[${imgCount} hình ảnh]`;
+  if (pdfCount === 1) return `[PDF] ${atts.find((a) => a.type === 'PDF')?.fileName || 'tài liệu.pdf'}`;
+  if (pdfCount > 1) return `[${pdfCount} tệp PDF]`;
+  return '';
+}
 
 /**
  * Component trang Hệ thống Nhắn tin (ChatPage) phục vụ trao đổi trực tiếp giữa Sinh viên và Giảng viên.
@@ -37,6 +64,33 @@ export default function ChatPage() {
   const [loadingMessages, setLoadingMessages] = useState(false);
   // State cờ biểu thị trạng thái đang gửi tin nhắn lên máy chủ nhằm ngăn gửi trùng lặp
   const [sending, setSending] = useState(false);
+  // Danh sách tệp đính kèm (Ảnh / PDF) đang chờ gửi trong tin nhắn hiện tại (tối đa 5 tệp)
+  const [pendingFiles, setPendingFiles] = useState<PendingAttachment[]>([]);
+  // Tiến trình tải tệp lên server (0 - 100%)
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  // Thông báo lỗi chọn tệp (vượt quá số lượng, dung lượng hoặc sai định dạng)
+  const [fileError, setFileError] = useState<string | null>(null);
+  // Ref cho input chọn tệp ẩn
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  // Ref theo dõi activeConversationId & pendingFiles để tránh race-condition khi đổi hội thoại và rò rỉ ObjectURL khi unmount
+  const activeConvIdRef = useRef<number | null>(activeConversationId);
+  const pendingFilesRef = useRef<PendingAttachment[]>(pendingFiles);
+
+  useEffect(() => {
+    activeConvIdRef.current = activeConversationId;
+  }, [activeConversationId]);
+
+  useEffect(() => {
+    pendingFilesRef.current = pendingFiles;
+  }, [pendingFiles]);
+
+  useEffect(() => {
+    return () => {
+      pendingFilesRef.current.forEach((p) => {
+        if (p.previewUrl) URL.revokeObjectURL(p.previewUrl);
+      });
+    };
+  }, []);
 
   // Semesters Filter State
   // State lưu danh sách các học kỳ lấy từ hệ thống để phục vụ bộ lọc học kỳ
@@ -150,7 +204,24 @@ export default function ChatPage() {
     const interval = setInterval(() => {
       fetchConversations();
       if (activeConversationId !== null) {
-        chatService.getMessages(activeConversationId).then((data) => setMessages(data)).catch(() => {});
+        const polledConvId = activeConversationId;
+        chatService
+          .getMessages(polledConvId)
+          .then((data) => {
+            if (activeConvIdRef.current !== polledConvId) return;
+            setMessages((prev) => {
+              const prevById = new Map(prev.map((m) => [m.id, m]));
+              return data.map((incoming) => {
+                const existing = prevById.get(incoming.id);
+                if (existing && existing.attachments && existing.attachments.length > 0) {
+                  // Giữ nguyên URL tệp đính kèm đã tải để tránh chớp ảnh và bỏ qua cache trình duyệt mỗi 5 giây
+                  return { ...incoming, attachments: existing.attachments };
+                }
+                return incoming;
+              });
+            });
+          })
+          .catch(() => {});
       }
     }, 5000);
     return () => clearInterval(interval);
@@ -300,43 +371,146 @@ export default function ChatPage() {
    * - Nếu xảy ra lỗi thì thông báo cho người dùng và khôi phục lại nội dung văn bản vào ô nhập liệu.
    * Tác giả: baodang96
    */
+  // Dọn dẹp preview URL khi đổi cuộc hội thoại
+  useEffect(() => {
+    setPendingFiles((prev) => {
+      prev.forEach((p) => {
+        if (p.previewUrl) URL.revokeObjectURL(p.previewUrl);
+      });
+      return [];
+    });
+    setFileError(null);
+    setUploadProgress(null);
+  }, [activeConversationId]);
+
+  const handleSelectFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (selected.length === 0) return;
+
+    setFileError(null);
+    const errors: string[] = [];
+    const accepted: PendingAttachment[] = [];
+    let remainingSlots = MAX_FILES_PER_MESSAGE - pendingFiles.length;
+
+    if (remainingSlots <= 0) {
+      setFileError(`Mỗi tin nhắn chỉ được gửi tối đa ${MAX_FILES_PER_MESSAGE} tệp.`);
+      return;
+    }
+
+    for (const file of selected) {
+      if (remainingSlots <= 0) {
+        errors.push(`Chỉ chọn được tối đa ${MAX_FILES_PER_MESSAGE} tệp trong một tin nhắn.`);
+        break;
+      }
+
+      const lowerName = file.name.toLowerCase();
+      const isPdf = file.type === 'application/pdf' || lowerName.endsWith('.pdf');
+      const isImage =
+        ALLOWED_IMAGE_MIME.has(file.type) ||
+        /\.(jpe?g|png|webp)$/.test(lowerName);
+
+      if (!isPdf && !isImage) {
+        errors.push(`"${file.name}": chỉ hỗ trợ ảnh (JPG, PNG, WebP) và tệp PDF.`);
+        continue;
+      }
+      if (isImage && file.size > MAX_IMAGE_SIZE_BYTES) {
+        errors.push(`Ảnh "${file.name}" vượt quá giới hạn 5 MB.`);
+        continue;
+      }
+      if (isPdf && file.size > MAX_PDF_SIZE_BYTES) {
+        errors.push(`Tệp PDF "${file.name}" vượt quá giới hạn 10 MB.`);
+        continue;
+      }
+
+      accepted.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        file,
+        kind: isPdf ? 'PDF' : 'IMAGE',
+        previewUrl: isImage ? URL.createObjectURL(file) : undefined,
+      });
+      remainingSlots--;
+    }
+
+    if (accepted.length > 0) {
+      setPendingFiles((prev) => [...prev, ...accepted]);
+    }
+    if (errors.length > 0) {
+      setFileError(errors.join(' '));
+    }
+  };
+
+  const handleRemovePendingFile = (id: string) => {
+    setPendingFiles((prev) => {
+      const target = prev.find((p) => p.id === id);
+      if (target?.previewUrl) {
+        URL.revokeObjectURL(target.previewUrl);
+      }
+      return prev.filter((p) => p.id !== id);
+    });
+    setFileError(null);
+  };
+
   // Send message
   const handleSendMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     // Biến lưu nội dung tin nhắn sau khi đã cắt bỏ khoảng trắng thừa ở hai đầu
     const text = inputContent.trim();
-    if (!text || activeConversationId === null || sending) return;
+    const hasFiles = pendingFiles.length > 0;
+    if ((!text && !hasFiles) || activeConversationId === null || sending) return;
 
     if (!isCurrentSemesterActive) {
       alert('Học kỳ của lớp học phần này đã kết thúc. Cuộc trò chuyện đang ở chế độ chỉ xem, không thể gửi tin nhắn mới.');
       return;
     }
 
+    const targetConvId = activeConversationId;
+    const filesToSend = pendingFiles.map((p) => p.file);
+    const pendingSnapshot = [...pendingFiles];
     setInputContent('');
     setSending(true);
+    setFileError(null);
+    if (hasFiles) {
+      setUploadProgress(0);
+    }
 
     try {
-      // Biến lưu đối tượng tin nhắn mới được trả về từ server sau khi gửi thành công
-      const newMsg = await chatService.sendMessage({
-        conversationId: activeConversationId,
-        content: text,
-      });
-      setMessages((prev) => [...prev, newMsg]);
+      const newMsg = hasFiles
+        ? await chatService.sendMessageWithAttachments(
+            { conversationId: targetConvId, content: text },
+            filesToSend,
+            (pct) => setUploadProgress(pct)
+          )
+        : await chatService.sendMessage({
+            conversationId: targetConvId,
+            content: text,
+          });
+
+      if (activeConvIdRef.current === targetConvId) {
+        setMessages((prev) => (prev.some((m) => m.id === newMsg.id) ? prev : [...prev, newMsg]));
+      }
+      const previewText = formatMessagePreviewText(newMsg);
       setConversations((prev) =>
         prev.map((c) =>
-          c.id === activeConversationId
-            ? { ...c, lastMessage: text, lastMessageTime: new Date().toISOString() }
+          c.id === targetConvId
+            ? { ...c, lastMessage: previewText, lastMessageTime: newMsg.createdAt || new Date().toISOString() }
             : c
         )
       );
+      if (hasFiles) {
+        pendingSnapshot.forEach((p) => {
+          if (p.previewUrl) URL.revokeObjectURL(p.previewUrl);
+        });
+        setPendingFiles([]);
+      }
     } catch (err: any) {
       console.error('Failed to send message:', err);
-      // Biến lưu chuỗi thông báo lỗi trích xuất từ phản hồi API hoặc thông báo mặc định khi gửi thất bại
       const errMsg = err.response?.data?.message || err.message || 'Không thể gửi tin nhắn. Vui lòng thử lại!';
       alert(errMsg);
       setInputContent(text);
     } finally {
       setSending(false);
+      setUploadProgress(null);
     }
   };
 
@@ -728,9 +902,14 @@ export default function ChatPage() {
                           }`}
                         >
                           {!isMe && (
-                            <p className="text-[10px] font-bold text-[#0055c9] mb-0.5">{msg.senderName}</p>
+                            <p className="text-[10px] font-bold text-[#0055c9] mb-1">{msg.senderName}</p>
                           )}
-                          <p className="leading-relaxed whitespace-pre-wrap">{msg.content}</p>
+                          {msg.attachments && msg.attachments.length > 0 && (
+                            <ChatMessageAttachments attachments={msg.attachments} />
+                          )}
+                          {msg.content && msg.content.trim().length > 0 && (
+                            <p className="leading-relaxed whitespace-pre-wrap">{msg.content}</p>
+                          )}
                           <p className={`text-[10px] mt-1 text-right ${isMe ? 'text-blue-100' : 'text-slate-400'}`}>
                             {timeStr}
                           </p>
@@ -742,13 +921,118 @@ export default function ChatPage() {
                 <div ref={messagesEndRef} />
               </div>
 
+              {/* Thanh xem trước tệp đính kèm & thông báo lỗi */}
+              {(pendingFiles.length > 0 || fileError || uploadProgress !== null) && (
+                <div className="px-3 pt-2.5 pb-1.5 bg-slate-50 border-t border-slate-200 space-y-2">
+                  {fileError && (
+                    <div className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-1.5 flex items-center justify-between">
+                      <span>{fileError}</span>
+                      <button
+                        type="button"
+                        onClick={() => setFileError(null)}
+                        className="text-red-400 hover:text-red-600 font-bold ml-2"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  )}
+
+                  {pendingFiles.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {pendingFiles.map((item) => (
+                        <div
+                          key={item.id}
+                          className="relative group flex items-center gap-2 bg-white border border-slate-200 rounded-xl p-1.5 pr-7 shadow-sm max-w-[220px]"
+                        >
+                          {item.kind === 'IMAGE' && item.previewUrl ? (
+                            <img
+                              src={item.previewUrl}
+                              alt={item.file.name}
+                              className="w-10 h-10 rounded-lg object-cover shrink-0"
+                            />
+                          ) : (
+                            <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-[#ff5f52] to-[#e11d48] flex items-center justify-center shrink-0">
+                              <span className="text-[10px] font-extrabold text-white">PDF</span>
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-slate-800 truncate" title={item.file.name}>
+                              {item.file.name}
+                            </p>
+                            <p className="text-[10px] text-slate-400">{formatFileSize(item.file.size)}</p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={sending}
+                            onClick={() => handleRemovePendingFile(item.id)}
+                            title="Gỡ tệp"
+                            className="absolute top-1 right-1 w-5 h-5 rounded-full bg-slate-100 hover:bg-red-100 text-slate-500 hover:text-red-600 flex items-center justify-center text-[10px] font-bold"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {uploadProgress !== null && (
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-[#0055c9] transition-all duration-150"
+                          style={{ width: `${uploadProgress}%` }}
+                        />
+                      </div>
+                      <span className="text-[11px] font-semibold text-[#0055c9] w-10 text-right">
+                        {uploadProgress}%
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Chat Input Bar */}
               <form onSubmit={handleSendMessage} className="p-3 bg-white border-t border-slate-200 flex items-center gap-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  accept="image/jpeg,image/png,image/webp,application/pdf"
+                  onChange={handleSelectFiles}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={!isCurrentSemesterActive || sending || pendingFiles.length >= MAX_FILES_PER_MESSAGE}
+                  onClick={() => fileInputRef.current?.click()}
+                  title={
+                    pendingFiles.length >= MAX_FILES_PER_MESSAGE
+                      ? `Đã đạt tối đa ${MAX_FILES_PER_MESSAGE} tệp`
+                      : 'Đính kèm ảnh (≤ 5MB) hoặc PDF (≤ 10MB), tối đa 5 tệp'
+                  }
+                  className="w-10 h-10 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 hover:text-[#0055c9] disabled:opacity-40 disabled:cursor-not-allowed text-slate-600 flex items-center justify-center shrink-0 transition-colors relative"
+                >
+                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"
+                    />
+                  </svg>
+                  {pendingFiles.length > 0 && (
+                    <span className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-[#0055c9] text-white text-[10px] font-bold flex items-center justify-center">
+                      {pendingFiles.length}
+                    </span>
+                  )}
+                </button>
                 <input
                   type="text"
                   placeholder={
                     isCurrentSemesterActive
-                      ? 'Nhập tin nhắn... (Nhấn Enter để gửi)'
+                      ? pendingFiles.length > 0
+                        ? 'Thêm ghi chú cho tệp đính kèm... (tùy chọn)'
+                        : 'Nhập tin nhắn... (Nhấn Enter để gửi)'
                       : 'Học kỳ đã kết thúc (Chế độ chỉ xem)'
                   }
                   disabled={!isCurrentSemesterActive || sending}
@@ -758,10 +1042,10 @@ export default function ChatPage() {
                 />
                 <button
                   type="submit"
-                  disabled={!isCurrentSemesterActive || !inputContent.trim() || sending}
+                  disabled={!isCurrentSemesterActive || (!inputContent.trim() && pendingFiles.length === 0) || sending}
                   className="px-5 py-2.5 rounded-xl bg-[#0055c9] hover:bg-[#0044a5] disabled:bg-slate-200 disabled:cursor-not-allowed text-white font-bold text-xs shadow-md transition-all flex items-center gap-1.5"
                 >
-                  <span>Gửi</span>
+                  <span>{sending ? 'Đang gửi...' : 'Gửi'}</span>
                   <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" />
                   </svg>

@@ -2,6 +2,8 @@ package com.example.attendance.service;
 
 import com.example.attendance.dto.BulkClassItemDto;
 import com.example.attendance.dto.BulkCreateClassRequest;
+import com.example.attendance.dto.CourseLessonDto;
+import com.example.attendance.dto.ScheduleConflictCheckDtos.*;
 import com.example.attendance.dto.StudentImportDto;
 import com.example.attendance.entity.*;
 import com.example.attendance.exception.BulkClassValidationException;
@@ -562,6 +564,11 @@ public class UserService {
      */
     @Transactional
     public Map<String, Object> importStudentsToClass(String courseId, List<StudentImportDto> dtos) {
+        return importStudentsToClass(courseId, dtos, false);
+    }
+
+    @Transactional
+    public Map<String, Object> importStudentsToClass(String courseId, List<StudentImportDto> dtos, boolean acceptScheduleConflicts) {
         // ID kiểu Long của lớp học phần được chuyển đổi từ chuỗi tham số courseId
         Long cid = parseLong(courseId);
         // Thực thể lớp học phần được truy vấn từ cơ sở dữ liệu theo khóa chính cid
@@ -575,6 +582,45 @@ public class UserService {
 
         if (!course.calculateIsActive()) {
             throw new IllegalArgumentException("Học phần này đã kết thúc, không thể thêm sinh viên vào lớp!");
+        }
+
+        if (!acceptScheduleConflicts && dtos != null && !dtos.isEmpty()) {
+            List<StudentEnrollment> currentEnrollments = studentEnrollmentRepository.findByCourseId(course.getId());
+            Set<String> enrolledEmails = new HashSet<>();
+            Set<String> enrolledCodes = new HashSet<>();
+            for (StudentEnrollment e : currentEnrollments) {
+                if (e.getStudent() == null) continue;
+                if (e.getStudent().getEmail() != null) {
+                    enrolledEmails.add(e.getStudent().getEmail().trim().toLowerCase(Locale.ROOT));
+                }
+                if (e.getStudent().getStudentCode() != null) {
+                    enrolledCodes.add(e.getStudent().getStudentCode().trim().toLowerCase(Locale.ROOT));
+                }
+            }
+            List<StudentImportDto> candidates = new ArrayList<>();
+            for (StudentImportDto dto : dtos) {
+                if (dto == null) continue;
+                String em = dto.getEmail() != null ? dto.getEmail().trim().toLowerCase(Locale.ROOT) : "";
+                String sc = dto.getStudentId() != null ? dto.getStudentId().trim().toLowerCase(Locale.ROOT) : "";
+                if ((!em.isEmpty() && enrolledEmails.contains(em)) || (!sc.isEmpty() && enrolledCodes.contains(sc))) {
+                    continue;
+                }
+                candidates.add(dto);
+            }
+            if (!candidates.isEmpty()) {
+                StudentScheduleConflictCheckRequest conflictReq = new StudentScheduleConflictCheckRequest();
+                conflictReq.setCourseId(course.getId());
+                conflictReq.setStudents(candidates);
+                List<StudentScheduleConflictDto> conflicts = detectStudentScheduleConflicts(conflictReq);
+                if (!conflicts.isEmpty()) {
+                    StudentScheduleConflictDto first = conflicts.get(0);
+                    String label = first.getStudentName() != null && !first.getStudentName().isBlank()
+                            ? first.getStudentName()
+                            : (first.getEmail() != null ? first.getEmail() : "Sinh viên");
+                    String suffix = conflicts.size() > 1 ? " (và " + (conflicts.size() - 1) + " sinh viên khác)" : "";
+                    throw new IllegalArgumentException(label + ": " + first.getMessage() + suffix);
+                }
+            }
         }
 
         // Biến đếm số lượng tài khoản sinh viên mới được tạo trong quá trình nhập vào lớp
@@ -817,7 +863,8 @@ public class UserService {
             }
         }
 
-        List<BulkClassValidationException.RowError> rowErrors = new ArrayList<>();
+        Map<Integer, List<String>> rowErrMap = new LinkedHashMap<>();
+        Map<Integer, List<CourseLessonDto>> validLessonsByRow = new HashMap<>();
         Set<String> seenBatchKeys = new HashSet<>();
         Set<String> seenCustomCodes = new HashSet<>();
         int totalStudentsCount = 0;
@@ -826,7 +873,7 @@ public class UserService {
             BulkClassItemDto item = items.get(i);
             List<String> errs = new ArrayList<>();
             if (item == null) {
-                rowErrors.add(new BulkClassValidationException.RowError(i, "Dữ liệu lớp học không hợp lệ"));
+                rowErrMap.put(i, new ArrayList<>(List.of("Dữ liệu lớp học không hợp lệ")));
                 continue;
             }
 
@@ -868,7 +915,9 @@ public class UserService {
                 errs.add("Số buổi học vượt quá giới hạn tối đa " + MAX_LESSONS_PER_CLASS + " buổi/lớp");
             } else if (totalSessions != null && totalSessions > 0 && totalPeriods != null && totalPeriods > 0) {
                 try {
-                    courseLessonService.validateLessonDtos(totalSessions, totalPeriods, item.getLessons());
+                    List<CourseLessonDto> validatedLessons =
+                            courseLessonService.validateLessonDtos(totalSessions, totalPeriods, item.getLessons());
+                    validLessonsByRow.put(i, validatedLessons);
                 } catch (IllegalArgumentException ex) {
                     errs.add(ex.getMessage());
                 }
@@ -904,13 +953,91 @@ public class UserService {
             }
 
             if (!errs.isEmpty()) {
-                rowErrors.add(new BulkClassValidationException.RowError(i, String.join("; ", errs)));
+                rowErrMap.put(i, errs);
             }
         }
 
         if (totalStudentsCount > MAX_TOTAL_BULK_STUDENTS) {
             throw new IllegalArgumentException("Tổng số sinh viên trong một lần import hàng loạt không được vượt quá " + MAX_TOTAL_BULK_STUDENTS + "!");
         }
+
+        // Kiểm tra trùng lịch dạy của giảng viên giữa các lớp trong lô và với DB hiện có
+        List<LecturerClassCheckItem> lecCheckItems = new ArrayList<>();
+        Map<Long, String> lecturerNames = new HashMap<>();
+        for (int i = 0; i < items.size(); i++) {
+            BulkClassItemDto item = items.get(i);
+            if (item == null) continue;
+            User lecturer = item.getLecturerId() != null ? lecturerMap.get(item.getLecturerId()) : null;
+            List<CourseLessonDto> validLessons = validLessonsByRow.get(i);
+            if (lecturer != null && lecturer.getRole() == Role.LECTURER && validLessons != null && !validLessons.isEmpty()) {
+                lecturerNames.put(lecturer.getId(), lecturer.getName());
+                LecturerClassCheckItem checkItem = new LecturerClassCheckItem();
+                checkItem.setRowKey(String.valueOf(i));
+                checkItem.setClassName(item.getName());
+                checkItem.setLecturerId(lecturer.getId());
+                checkItem.setLessons(validLessons);
+                lecCheckItems.add(checkItem);
+            }
+        }
+        if (!lecCheckItems.isEmpty()) {
+            List<LecturerConflictDto> lecConflicts =
+                    courseLessonService.checkLecturerConflictsForBatch(lecCheckItems, lecturerNames, false);
+            for (LecturerConflictDto conflict : lecConflicts) {
+                try {
+                    int rowIdx = Integer.parseInt(conflict.getRowKey());
+                    List<String> list = rowErrMap.computeIfAbsent(rowIdx, k -> new ArrayList<>());
+                    if (!list.contains(conflict.getMessage())) {
+                        list.add(conflict.getMessage());
+                    }
+                } catch (NumberFormatException ignored) {}
+            }
+        }
+
+        // Kiểm tra trùng lịch học sinh viên nếu chưa tick "Chấp nhận cho sinh viên trùng lịch học"
+        if (!Boolean.TRUE.equals(request.getAcceptStudentScheduleConflicts())) {
+            List<StudentClassCheckItem> stuCheckItems = new ArrayList<>();
+            for (int i = 0; i < items.size(); i++) {
+                BulkClassItemDto item = items.get(i);
+                if (item == null || item.getStudents() == null || item.getStudents().isEmpty()) continue;
+                List<CourseLessonDto> validLessons = validLessonsByRow.get(i);
+                if (validLessons == null || validLessons.isEmpty()) continue;
+                Subject subject = item.getSubjectId() != null ? subjectMap.get(item.getSubjectId()) : null;
+                StudentClassCheckItem checkItem = new StudentClassCheckItem();
+                checkItem.setRowKey(String.valueOf(i));
+                checkItem.setClassName(item.getName());
+                checkItem.setSubjectName(subject != null ? subject.getName() : item.getName());
+                checkItem.setLessons(validLessons);
+                checkItem.setStudents(item.getStudents());
+                stuCheckItems.add(checkItem);
+            }
+            if (!stuCheckItems.isEmpty()) {
+                StudentScheduleConflictCheckRequest stuReq = new StudentScheduleConflictCheckRequest();
+                stuReq.setClasses(stuCheckItems);
+                List<StudentScheduleConflictDto> stuConflicts = detectStudentScheduleConflicts(stuReq);
+                Map<Integer, List<StudentScheduleConflictDto>> conflictsByRow = new LinkedHashMap<>();
+                for (StudentScheduleConflictDto sc : stuConflicts) {
+                    try {
+                        int rowIdx = Integer.parseInt(sc.getRowKey());
+                        conflictsByRow.computeIfAbsent(rowIdx, k -> new ArrayList<>()).add(sc);
+                    } catch (NumberFormatException ignored) {}
+                }
+                for (Map.Entry<Integer, List<StudentScheduleConflictDto>> entry : conflictsByRow.entrySet()) {
+                    List<StudentScheduleConflictDto> list = entry.getValue();
+                    StudentScheduleConflictDto first = list.get(0);
+                    String label = first.getStudentName() != null && !first.getStudentName().isBlank()
+                            ? first.getStudentName()
+                            : (first.getEmail() != null ? first.getEmail() : "Sinh viên");
+                    String suffix = list.size() > 1 ? " (và " + (list.size() - 1) + " sinh viên khác)" : "";
+                    rowErrMap.computeIfAbsent(entry.getKey(), k -> new ArrayList<>())
+                            .add(label + ": " + first.getMessage() + suffix);
+                }
+            }
+        }
+
+        List<BulkClassValidationException.RowError> rowErrors = rowErrMap.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
+                .map(e -> new BulkClassValidationException.RowError(e.getKey(), String.join("; ", e.getValue())))
+                .collect(Collectors.toList());
 
         if (!rowErrors.isEmpty()) {
             throw new BulkClassValidationException(
@@ -1298,5 +1425,351 @@ public class UserService {
             }
         }
         return userRepository.save(user);
+    }
+
+    /**
+     * Kiểm tra trước trùng lịch dạy của giảng viên cho danh sách các lớp (trên giao diện tạo lớp / nhập hàng loạt).
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> checkLecturerScheduleConflicts(LecturerConflictCheckRequest request) {
+        List<LecturerClassCheckItem> items = request != null && request.getClasses() != null
+                ? request.getClasses()
+                : Collections.emptyList();
+        if (items.isEmpty()) {
+            return Map.of("hasConflicts", false, "conflicts", Collections.emptyList());
+        }
+
+        Set<Long> lecturerIds = items.stream()
+                .filter(Objects::nonNull)
+                .map(LecturerClassCheckItem::getLecturerId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<Long, String> lecturerNames = new HashMap<>();
+        if (!lecturerIds.isEmpty()) {
+            userRepository.findAllById(lecturerIds).forEach(u -> lecturerNames.put(u.getId(), u.getName()));
+        }
+
+        List<LecturerConflictDto> conflicts =
+                courseLessonService.checkLecturerConflictsForBatch(items, lecturerNames, true);
+        Map<String, Object> res = new HashMap<>();
+        res.put("hasConflicts", !conflicts.isEmpty());
+        res.put("conflicts", conflicts);
+        return res;
+    }
+
+    /**
+     * Kiểm tra trước trùng lịch học của sinh viên với các lớp đã đăng ký trong hệ thống hoặc chéo giữa các lớp đang nhập.
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> checkStudentScheduleConflicts(StudentScheduleConflictCheckRequest request) {
+        List<StudentScheduleConflictDto> conflicts = detectStudentScheduleConflicts(request);
+        Map<String, Object> res = new HashMap<>();
+        res.put("hasConflicts", !conflicts.isEmpty());
+        res.put("conflicts", conflicts);
+        return res;
+    }
+
+    private record ValidLessonSlot(LocalDate date, int startPeriod, int endPeriod) {}
+
+    private record ResolvedStudentEntry(
+            int index,
+            StudentImportDto dto,
+            User user,
+            String emailLower,
+            String codeLower
+    ) {}
+
+    private static class ResolvedClassCheckItem {
+        String rowKey;
+        Long excludeCourseId;
+        String className;
+        String subjectName;
+        List<ValidLessonSlot> validLessons = new ArrayList<>();
+        Map<LocalDate, List<ValidLessonSlot>> lessonsByDate = new HashMap<>();
+        List<ResolvedStudentEntry> students = new ArrayList<>();
+    }
+
+    private List<StudentScheduleConflictDto> detectStudentScheduleConflicts(StudentScheduleConflictCheckRequest request) {
+        if (request == null) {
+            return Collections.emptyList();
+        }
+
+        List<StudentClassCheckItem> rawItems = new ArrayList<>();
+        Long singleExcludeCourseId = null;
+
+        if (request.getCourseId() != null) {
+            Course course = courseRepository.findById(request.getCourseId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Course section not found: " + request.getCourseId()));
+            singleExcludeCourseId = course.getId();
+            List<CourseLesson> courseLessons = courseLessonService.getLessonEntitiesForCourse(course.getId());
+            List<CourseLessonDto> lessonDtos = courseLessons.stream().map(l -> {
+                CourseLessonDto dto = new CourseLessonDto();
+                dto.setLessonDate(l.getLessonDate());
+                dto.setStartPeriod(l.getStartPeriod());
+                dto.setNumPeriods(l.getNumPeriods());
+                dto.setEndPeriod(l.getEndPeriod());
+                return dto;
+            }).collect(Collectors.toList());
+
+            StudentClassCheckItem singleItem = new StudentClassCheckItem();
+            singleItem.setRowKey("course-" + course.getId());
+            singleItem.setClassName(course.getName());
+            singleItem.setSubjectName(course.getSubject() != null && course.getSubject().getName() != null
+                    ? course.getSubject().getName()
+                    : course.getName());
+            singleItem.setLessons(lessonDtos);
+            singleItem.setStudents(request.getStudents() != null ? request.getStudents() : Collections.emptyList());
+            rawItems.add(singleItem);
+        } else if (request.getClasses() != null) {
+            rawItems.addAll(request.getClasses());
+        }
+
+        if (rawItems.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        Set<String> lowerEmails = new HashSet<>();
+        Set<String> studentCodes = new HashSet<>();
+        Set<LocalDate> allTargetDates = new HashSet<>();
+
+        for (StudentClassCheckItem raw : rawItems) {
+            if (raw == null) continue;
+            if (raw.getLessons() != null) {
+                for (CourseLessonDto l : raw.getLessons()) {
+                    if (l != null && l.getLessonDate() != null) {
+                        allTargetDates.add(l.getLessonDate());
+                    }
+                }
+            }
+            if (raw.getStudents() != null) {
+                for (StudentImportDto st : raw.getStudents()) {
+                    if (st == null) continue;
+                    if (st.getEmail() != null && !st.getEmail().isBlank()) {
+                        lowerEmails.add(st.getEmail().trim().toLowerCase(Locale.ROOT));
+                    }
+                    if (st.getStudentId() != null && !st.getStudentId().isBlank()) {
+                        studentCodes.add(st.getStudentId().trim());
+                    }
+                }
+            }
+        }
+
+        Map<String, User> userByLowerEmail = new HashMap<>();
+        if (!lowerEmails.isEmpty()) {
+            for (User u : userRepository.findByLowerEmailIn(lowerEmails)) {
+                if (u.getRole() == Role.STUDENT && u.getEmail() != null) {
+                    userByLowerEmail.put(u.getEmail().trim().toLowerCase(Locale.ROOT), u);
+                }
+            }
+        }
+
+        Map<String, User> userByLowerCode = new HashMap<>();
+        if (!studentCodes.isEmpty()) {
+            for (User u : userRepository.findByStudentCodeIn(studentCodes)) {
+                if (u.getRole() == Role.STUDENT && u.getStudentCode() != null) {
+                    userByLowerCode.put(u.getStudentCode().trim().toLowerCase(Locale.ROOT), u);
+                }
+            }
+        }
+
+        List<ResolvedClassCheckItem> resolvedItems = new ArrayList<>();
+        Set<Long> resolvedStudentUserIds = new HashSet<>();
+
+        for (int i = 0; i < rawItems.size(); i++) {
+            StudentClassCheckItem raw = rawItems.get(i);
+            if (raw == null) continue;
+
+            ResolvedClassCheckItem item = new ResolvedClassCheckItem();
+            item.rowKey = raw.getRowKey() != null ? raw.getRowKey() : String.valueOf(i);
+            item.excludeCourseId = singleExcludeCourseId;
+            item.className = raw.getClassName() != null ? raw.getClassName().trim() : "";
+            item.subjectName = raw.getSubjectName() != null ? raw.getSubjectName().trim() : item.className;
+
+            if (raw.getLessons() != null) {
+                for (CourseLessonDto l : raw.getLessons()) {
+                    if (l == null || l.getLessonDate() == null || l.getStartPeriod() == null || l.getNumPeriods() == null) {
+                        continue;
+                    }
+                    int start = l.getStartPeriod();
+                    int num = l.getNumPeriods();
+                    if (start < 1 || start > 16 || num < 1) continue;
+                    int end = l.getEndPeriod() != null ? l.getEndPeriod() : (start + num - 1);
+                    if (end > 16) continue;
+                    ValidLessonSlot slot = new ValidLessonSlot(l.getLessonDate(), start, end);
+                    item.validLessons.add(slot);
+                    item.lessonsByDate.computeIfAbsent(l.getLessonDate(), k -> new ArrayList<>()).add(slot);
+                }
+            }
+
+            if (raw.getStudents() != null) {
+                for (int sIdx = 0; sIdx < raw.getStudents().size(); sIdx++) {
+                    StudentImportDto st = raw.getStudents().get(sIdx);
+                    if (st == null) continue;
+                    String emailLower = st.getEmail() != null ? st.getEmail().trim().toLowerCase(Locale.ROOT) : "";
+                    String codeLower = st.getStudentId() != null ? st.getStudentId().trim().toLowerCase(Locale.ROOT) : "";
+                    User matched = !emailLower.isEmpty() ? userByLowerEmail.get(emailLower) : null;
+                    if (matched == null && !codeLower.isEmpty()) {
+                        matched = userByLowerCode.get(codeLower);
+                    }
+                    if (matched != null) {
+                        resolvedStudentUserIds.add(matched.getId());
+                    }
+                    item.students.add(new ResolvedStudentEntry(sIdx, st, matched, emailLower, codeLower));
+                }
+            }
+
+            resolvedItems.add(item);
+        }
+
+        Map<Long, List<Course>> enrolledCoursesByStudent = new HashMap<>();
+        Map<Long, Map<LocalDate, List<CourseLesson>>> enrolledLessonsByCourseAndDate = new HashMap<>();
+
+        if (!resolvedStudentUserIds.isEmpty() && !allTargetDates.isEmpty()) {
+            List<StudentEnrollment> activeEnrollments =
+                    studentEnrollmentRepository.findActiveByStudentIdIn(resolvedStudentUserIds);
+            Set<Long> enrolledCourseIds = new HashSet<>();
+            Map<Long, Set<Long>> seenCoursesPerStudent = new HashMap<>();
+
+            for (StudentEnrollment e : activeEnrollments) {
+                if (e.getStudent() == null || e.getCourse() == null) continue;
+                Long stuId = e.getStudent().getId();
+                Long cid = e.getCourse().getId();
+                if (seenCoursesPerStudent.computeIfAbsent(stuId, k -> new HashSet<>()).add(cid)) {
+                    enrolledCoursesByStudent.computeIfAbsent(stuId, k -> new ArrayList<>()).add(e.getCourse());
+                    enrolledCourseIds.add(cid);
+                }
+            }
+
+            if (!enrolledCourseIds.isEmpty()) {
+                List<CourseLesson> dbLessons =
+                        courseLessonService.findLessonsByCourseIdsAndDates(enrolledCourseIds, allTargetDates);
+                for (CourseLesson l : dbLessons) {
+                    if (l.getCourse() == null) continue;
+                    enrolledLessonsByCourseAndDate
+                            .computeIfAbsent(l.getCourse().getId(), k -> new HashMap<>())
+                            .computeIfAbsent(l.getLessonDate(), k -> new ArrayList<>())
+                            .add(l);
+                }
+            }
+        }
+
+        List<StudentScheduleConflictDto> conflicts = new ArrayList<>();
+
+        for (int i = 0; i < resolvedItems.size(); i++) {
+            ResolvedClassCheckItem item = resolvedItems.get(i);
+            if (item.validLessons.isEmpty() || item.students.isEmpty()) continue;
+
+            for (ResolvedStudentEntry entry : item.students) {
+                Set<String> conflictingSubjects = new LinkedHashSet<>();
+                List<StudentScheduleConflictDetailDto> details = new ArrayList<>();
+
+                // 1. Trùng với các lớp đang theo học trong DB
+                if (entry.user() != null) {
+                    List<Course> enrolledCourses =
+                            enrolledCoursesByStudent.getOrDefault(entry.user().getId(), Collections.emptyList());
+                    for (Course otherCourse : enrolledCourses) {
+                        if (item.excludeCourseId != null && Objects.equals(otherCourse.getId(), item.excludeCourseId)) {
+                            continue;
+                        }
+                        Map<LocalDate, List<CourseLesson>> otherByDate =
+                                enrolledLessonsByCourseAndDate.getOrDefault(otherCourse.getId(), Collections.emptyMap());
+                        if (otherByDate.isEmpty()) continue;
+
+                        String subjectLabel = (otherCourse.getSubject() != null && otherCourse.getSubject().getName() != null
+                                && !otherCourse.getSubject().getName().isBlank())
+                                ? otherCourse.getSubject().getName().trim()
+                                : otherCourse.getName();
+
+                        for (ValidLessonSlot targetSlot : item.validLessons) {
+                            List<CourseLesson> dayLessons = otherByDate.getOrDefault(targetSlot.date(), Collections.emptyList());
+                            for (CourseLesson otherLesson : dayLessons) {
+                                if (courseLessonService.doPeriodsOverlap(
+                                        targetSlot.startPeriod(), targetSlot.endPeriod(),
+                                        otherLesson.getStartPeriod(), otherLesson.getEndPeriod())) {
+                                    conflictingSubjects.add(subjectLabel);
+                                    StudentScheduleConflictDetailDto d = new StudentScheduleConflictDetailDto();
+                                    d.setLessonDate(targetSlot.date());
+                                    d.setTargetStartPeriod(targetSlot.startPeriod());
+                                    d.setTargetEndPeriod(targetSlot.endPeriod());
+                                    d.setConflictStartPeriod(otherLesson.getStartPeriod());
+                                    d.setConflictEndPeriod(otherLesson.getEndPeriod());
+                                    d.setConflictCourseName(otherCourse.getName());
+                                    d.setConflictSubjectName(subjectLabel);
+                                    d.setSource("DB");
+                                    details.add(d);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 2. Trùng chéo với các lớp khác trong cùng lô import
+                if (resolvedItems.size() > 1) {
+                    for (int j = 0; j < resolvedItems.size(); j++) {
+                        if (j == i) continue;
+                        ResolvedClassCheckItem peerItem = resolvedItems.get(j);
+                        if (peerItem.validLessons.isEmpty() || peerItem.students.isEmpty()) continue;
+
+                        boolean studentInPeer = peerItem.students.stream().anyMatch(otherEntry ->
+                                (entry.user() != null && otherEntry.user() != null
+                                        && Objects.equals(entry.user().getId(), otherEntry.user().getId()))
+                                || (!entry.emailLower().isEmpty() && entry.emailLower().equals(otherEntry.emailLower()))
+                                || (!entry.codeLower().isEmpty() && entry.codeLower().equals(otherEntry.codeLower()))
+                        );
+                        if (!studentInPeer) continue;
+
+                        String peerSubjectLabel = !peerItem.subjectName.isBlank()
+                                ? peerItem.subjectName
+                                : (!peerItem.className.isBlank() ? peerItem.className : ("Lớp #" + (j + 1)));
+
+                        for (ValidLessonSlot targetSlot : item.validLessons) {
+                            List<ValidLessonSlot> peerDaySlots =
+                                    peerItem.lessonsByDate.getOrDefault(targetSlot.date(), Collections.emptyList());
+                            for (ValidLessonSlot peerSlot : peerDaySlots) {
+                                if (courseLessonService.doPeriodsOverlap(
+                                        targetSlot.startPeriod(), targetSlot.endPeriod(),
+                                        peerSlot.startPeriod(), peerSlot.endPeriod())) {
+                                    conflictingSubjects.add(peerSubjectLabel);
+                                    StudentScheduleConflictDetailDto d = new StudentScheduleConflictDetailDto();
+                                    d.setLessonDate(targetSlot.date());
+                                    d.setTargetStartPeriod(targetSlot.startPeriod());
+                                    d.setTargetEndPeriod(targetSlot.endPeriod());
+                                    d.setConflictStartPeriod(peerSlot.startPeriod());
+                                    d.setConflictEndPeriod(peerSlot.endPeriod());
+                                    d.setConflictCourseName(peerItem.className);
+                                    d.setConflictSubjectName(peerSubjectLabel);
+                                    d.setSource("BATCH");
+                                    details.add(d);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (!conflictingSubjects.isEmpty()) {
+                    StudentScheduleConflictDto dto = new StudentScheduleConflictDto();
+                    dto.setRowKey(item.rowKey);
+                    dto.setStudentIndex(entry.index());
+                    String resolvedSid = (entry.dto().getStudentId() != null && !entry.dto().getStudentId().isBlank())
+                            ? entry.dto().getStudentId().trim()
+                            : (entry.user() != null ? entry.user().getStudentCode() : "");
+                    String resolvedName = (entry.dto().getName() != null && !entry.dto().getName().isBlank())
+                            ? entry.dto().getName().trim()
+                            : (entry.user() != null ? entry.user().getName() : "");
+                    String resolvedEmail = (entry.dto().getEmail() != null && !entry.dto().getEmail().isBlank())
+                            ? entry.dto().getEmail().trim()
+                            : (entry.user() != null ? entry.user().getEmail() : "");
+                    dto.setStudentId(resolvedSid);
+                    dto.setStudentName(resolvedName);
+                    dto.setEmail(resolvedEmail);
+                    dto.setConflictingSubjects(new ArrayList<>(conflictingSubjects));
+                    dto.setMessage("Sinh viên này bị trùng lịch học với môn " + String.join(", ", conflictingSubjects));
+                    dto.setDetails(details);
+                    conflicts.add(dto);
+                }
+            }
+        }
+
+        return conflicts;
     }
 }
