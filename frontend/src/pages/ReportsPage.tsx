@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { reportService, ReportResponse } from '../services/reportService';
 import { classService, SemesterDto } from '../services/classService';
+import { scoreService, ScoreConfig, StudentScoreSummary } from '../services/scoreService';
 import { exportReportToCSV } from '../utils/fileUtils';
 
 /**
@@ -43,6 +44,19 @@ export default function ReportsPage() {
   const [isExporting, setIsExporting] = useState(false);
   // State cờ đánh dấu trạng thái đang gửi email/SMS cảnh báo sinh viên vắng quá quy định
   const [isSendingWarning, setIsSendingWarning] = useState(false);
+
+  // State tab chi tiết lớp học phần: 'ATTENDANCE' (Thống kê điểm danh) | 'SCORES' (Thống kê điểm chuyên cần)
+  const [detailTab, setDetailTab] = useState<'ATTENDANCE' | 'SCORES'>('ATTENDANCE');
+  // State cấu hình điểm chuyên cần của lớp đang chọn
+  const [scoreConfig, setScoreConfig] = useState<ScoreConfig | null>(null);
+  // State bảng điểm chuyên cần sinh viên (chỉ xem) của lớp đang chọn
+  const [studentScores, setStudentScores] = useState<StudentScoreSummary[]>([]);
+  // State trạng thái đang tải dữ liệu bảng điểm chuyên cần
+  const [loadingScores, setLoadingScores] = useState(false);
+  // State thông báo lỗi khi tải bảng điểm chuyên cần
+  const [scoreError, setScoreError] = useState<string | null>(null);
+  // State từ khóa tìm kiếm sinh viên trong tab Thống kê điểm chuyên cần
+  const [scoreSearchTerm, setScoreSearchTerm] = useState('');
 
   /**
    * Hook useEffect chạy một lần khi component được gắn (mount) để tải dữ liệu ban đầu.
@@ -165,6 +179,79 @@ export default function ReportsPage() {
       setSelectedReport(null);
     }
   }, [filteredReports]);
+
+  // Tải bảng điểm chuyên cần (chỉ xem) khi đổi lớp học phần được chọn
+  useEffect(() => {
+    const classGroupId = selectedReport?.classGroupId;
+    setScoreSearchTerm('');
+    setScoreError(null);
+
+    if (!classGroupId) {
+      setScoreConfig(null);
+      setStudentScores([]);
+      setLoadingScores(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingScores(true);
+
+    (async () => {
+      try {
+        const cfg = await scoreService.getScoreConfig(classGroupId);
+        if (cancelled) return;
+        setScoreConfig(cfg);
+
+        if (cfg.enabled) {
+          const scoreData = await scoreService.getClassScores(classGroupId);
+          if (cancelled) return;
+          const sortedScores = (scoreData || []).map((s) => ({
+            ...s,
+            sessionScores: [...(s.sessionScores || [])].sort((a, b) => {
+              if (a.sessionNumber != null && b.sessionNumber != null) {
+                return a.sessionNumber - b.sessionNumber;
+              }
+              if (a.sessionStartedAt && b.sessionStartedAt) {
+                return (
+                  new Date(a.sessionStartedAt).getTime() -
+                  new Date(b.sessionStartedAt).getTime()
+                );
+              }
+              return 0;
+            }),
+          }));
+          setStudentScores(sortedScores);
+        } else {
+          setStudentScores([]);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          console.error('Lỗi tải điểm chuyên cần:', err);
+          setScoreConfig(null);
+          setStudentScores([]);
+          setScoreError('Không thể tải dữ liệu bảng điểm chuyên cần của lớp này.');
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingScores(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedReport?.classGroupId]);
+
+  const filteredStudentScores = useMemo(() => {
+    const q = scoreSearchTerm.toLowerCase().trim();
+    if (!q) return studentScores;
+    return studentScores.filter(
+      (s) =>
+        s.studentName.toLowerCase().includes(q) ||
+        s.studentEmail.toLowerCase().includes(q)
+    );
+  }, [studentScores, scoreSearchTerm]);
 
   /**
    * Hàm xử lý sự kiện xuất dữ liệu báo cáo điểm danh của lớp học phần đang chọn ra file CSV/Excel.
@@ -505,83 +592,245 @@ export default function ReportsPage() {
                 </div>
               </div>
 
-              {/* Sessions Breakdown Table */}
+              {/* Detail Section with 2 Tabs: Thống kê điểm danh & Thống kê điểm chuyên cần */}
               <div className="glass-card overflow-hidden">
-                <div className="px-6 py-4 border-b border-iuh-100 flex items-center justify-between bg-[#f8fafc]">
-                  <div>
-                    <h2 className="text-base font-black text-[#022448] flex items-center gap-2">
-                      <svg className="w-5 h-5 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-                      </svg>
-                      Chi Tiết Từng Buổi Học Đã Diễn Ra ({selectedReport.sessions.length} Buổi)
-                    </h2>
-                    <p className="text-xs text-[#64748b] mt-0.5 font-medium">
-                      Báo cáo chỉ tổng hợp các phiên điểm danh đã đóng (CLOSED) để chốt số liệu chính xác
-                    </p>
-                  </div>
+                {/* Tab Bar */}
+                <div className="px-6 pt-4 pb-3 border-b border-iuh-100 bg-[#f8fafc] flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDetailTab('ATTENDANCE')}
+                    className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+                      detailTab === 'ATTENDANCE'
+                        ? 'bg-[#0055c9] text-white shadow-sm'
+                        : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                    }`}
+                  >
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+                    </svg>
+                    Thống kê điểm danh
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setDetailTab('SCORES')}
+                    className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+                      detailTab === 'SCORES'
+                        ? 'bg-[#0055c9] text-white shadow-sm'
+                        : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                    }`}
+                  >
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                    </svg>
+                    Thống kê điểm chuyên cần
+                  </button>
                 </div>
 
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-iuh-100 bg-[#f0f4fc] text-xs font-bold text-[#022448] uppercase tracking-wider">
-                        <th className="px-5 py-3.5">Buổi #</th>
-                        <th className="px-5 py-3.5">Ngày Điểm Danh</th>
-                        <th className="px-5 py-3.5">Số SV Có Mặt</th>
-                        <th className="px-4 py-3.5">Sĩ số lớp</th>
-                        <th className="px-5 py-3.5">Tỷ Lệ Chuyên Cần</th>
-                        <th className="px-5 py-3.5">Quản Lý Chi Tiết</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-iuh-100 text-sm font-medium">
-                      {selectedReport.sessions.map((session, idx) => (
-                        <tr
-                          key={session.sessionId}
-                          onClick={() => handleOpenSessionDetails(session.sessionId)}
-                          className="hover:bg-[#e5eeff]/50 transition-colors cursor-pointer group"
-                        >
-                          <td className="px-5 py-4 font-black text-[#022448]">Buổi {idx + 1}</td>
-                          <td className="px-5 py-4 text-[#022448] font-bold">
-                            {new Date(session.startedAt).toLocaleDateString('vi-VN', {
-                              weekday: 'short',
-                              day: '2-digit',
-                              month: '2-digit',
-                              year: 'numeric',
-                            })}
-                          </td>
-                          <td className="px-5 py-4 font-black text-[#10b981]">
-                            {session.attendedCount} Sinh viên
-                          </td>
-                          <td className="px-4 py-4 text-[#43474e]">
-                            {session.enrolledCount} Sinh viên
-                          </td>
-                          <td className="px-5 py-4">
-                            <div className="flex items-center gap-3">
-                              <span className="text-xs font-bold text-[#022448]">
-                                {session.attendancePercent}%
-                              </span>
-                            </div>
-                          </td>
-                          <td className="px-5 py-4 text-right">
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleOpenSessionDetails(session.sessionId);
-                              }}
-                              className="px-3 py-1.5 rounded-xl bg-white border border-[#adc8f5] text-[#0055c9] font-bold text-xs shadow-sm hover:bg-[#0055c9] hover:text-white transition-all inline-flex items-center gap-1.5"
+                {/* TAB 1: THỐNG KÊ ĐIỂM DANH */}
+                {detailTab === 'ATTENDANCE' && (
+                  <>
+                    <div className="px-6 py-4 border-b border-iuh-100 flex items-center justify-between bg-[#f8fafc]">
+                      <div>
+                        <h2 className="text-base font-black text-[#022448] flex items-center gap-2">
+                          <svg className="w-5 h-5 text-[#0055c9]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+                          </svg>
+                          Chi Tiết Từng Buổi Học Đã Diễn Ra ({selectedReport.sessions.length} Buổi)
+                        </h2>
+                        <p className="text-xs text-[#64748b] mt-0.5 font-medium">
+                          Báo cáo chỉ tổng hợp các phiên điểm danh đã đóng (CLOSED) để chốt số liệu chính xác
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="border-b border-iuh-100 bg-[#f0f4fc] text-xs font-bold text-[#022448] uppercase tracking-wider">
+                            <th className="px-5 py-3.5">Buổi #</th>
+                            <th className="px-5 py-3.5">Ngày Điểm Danh</th>
+                            <th className="px-5 py-3.5">Số SV Có Mặt</th>
+                            <th className="px-4 py-3.5">Sĩ số lớp</th>
+                            <th className="px-5 py-3.5">Tỷ Lệ Chuyên Cần</th>
+                            <th className="px-5 py-3.5">Quản Lý Chi Tiết</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-iuh-100 text-sm font-medium">
+                          {selectedReport.sessions.map((session, idx) => (
+                            <tr
+                              key={session.sessionId}
+                              onClick={() => handleOpenSessionDetails(session.sessionId)}
+                              className="hover:bg-[#e5eeff]/50 transition-colors cursor-pointer group"
                             >
-                              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                              </svg>
-                              Chi Tiết Phiên
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                              <td className="px-5 py-4 font-black text-[#022448]">Buổi {idx + 1}</td>
+                              <td className="px-5 py-4 text-[#022448] font-bold">
+                                {new Date(session.startedAt).toLocaleDateString('vi-VN', {
+                                  weekday: 'short',
+                                  day: '2-digit',
+                                  month: '2-digit',
+                                  year: 'numeric',
+                                })}
+                              </td>
+                              <td className="px-5 py-4 font-black text-[#10b981]">
+                                {session.attendedCount} Sinh viên
+                              </td>
+                              <td className="px-4 py-4 text-[#43474e]">
+                                {session.enrolledCount} Sinh viên
+                              </td>
+                              <td className="px-5 py-4">
+                                <div className="flex items-center gap-3">
+                                  <span className="text-xs font-bold text-[#022448]">
+                                    {session.attendancePercent}%
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="px-5 py-4 text-right">
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleOpenSessionDetails(session.sessionId);
+                                  }}
+                                  className="px-3 py-1.5 rounded-xl bg-white border border-[#adc8f5] text-[#0055c9] font-bold text-xs shadow-sm hover:bg-[#0055c9] hover:text-white transition-all inline-flex items-center gap-1.5"
+                                >
+                                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                                  </svg>
+                                  Chi Tiết Phiên
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                )}
+
+                {/* TAB 2: THỐNG KÊ ĐIỂM CHUYÊN CẦN (CHỈ XEM) */}
+                {detailTab === 'SCORES' && (
+                  <div className="p-6 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <h2 className="text-base font-black text-[#022448]">
+                          Bảng Điểm Chuyên Cần Sinh Viên
+                        </h2>
+                        <p className="text-xs text-[#64748b] mt-0.5 font-medium">
+                          Chế độ chỉ xem — Để chỉnh sửa điểm vui lòng thao tác tại trang Quản lý điểm của lớp học phần
+                        </p>
+                      </div>
+                      {scoreConfig?.enabled && (
+                        <div className="relative w-full sm:w-72">
+                          <input
+                            type="text"
+                            placeholder="Tìm sinh viên..."
+                            value={scoreSearchTerm}
+                            onChange={(e) => setScoreSearchTerm(e.target.value)}
+                            className="w-full pl-9 pr-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#0055c9]"
+                          />
+                          <svg className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                          </svg>
+                        </div>
+                      )}
+                    </div>
+
+                    {loadingScores ? (
+                      <div className="py-12 flex justify-center items-center">
+                        <div className="flex items-center gap-3 text-[#0055c9] font-bold text-xs animate-pulse">
+                          <div className="w-4 h-4 border-2 border-[#0055c9] border-t-transparent rounded-full animate-spin" />
+                          Đang tải bảng điểm chuyên cần sinh viên...
+                        </div>
+                      </div>
+                    ) : scoreError ? (
+                      <div className="bg-rose-50 border border-rose-200 rounded-xl p-6 text-center text-xs font-bold text-rose-700">
+                        {scoreError}
+                      </div>
+                    ) : !scoreConfig?.enabled ? (
+                      <div className="bg-amber-50 border border-amber-200 rounded-2xl p-6 text-center space-y-2">
+                        <h3 className="text-sm font-bold text-amber-900">
+                          Tính năng tính điểm chuyên cần hiện đang TẮT cho lớp này
+                        </h3>
+                        <p className="text-xs text-amber-700 max-w-md mx-auto">
+                          Lớp học phần này chưa bật cấu hình chấm điểm chuyên cần.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto rounded-xl border border-slate-200">
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-[#f0f4fc] text-[#022448] font-bold border-b border-slate-200">
+                            <tr>
+                              <th className="p-3">#</th>
+                              <th className="p-3">Sinh Viên</th>
+                              {studentScores[0]?.sessionScores.map((ss, idx) => (
+                                <th key={ss.sessionId} className="p-3 text-center whitespace-nowrap">
+                                  <div>Buổi {ss.sessionNumber || idx + 1}</div>
+                                  {ss.sessionStartedAt && (
+                                    <div className="text-[10px] text-slate-400 font-normal mt-0.5">
+                                      {new Date(ss.sessionStartedAt).toLocaleDateString('vi-VN', {
+                                        day: '2-digit',
+                                        month: '2-digit',
+                                      })}
+                                    </div>
+                                  )}
+                                </th>
+                              ))}
+                              <th className="p-3 text-center font-black bg-blue-100 text-[#0055c9]">Điểm CC</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 font-medium">
+                            {filteredStudentScores.length === 0 ? (
+                              <tr>
+                                <td
+                                  colSpan={(studentScores[0]?.sessionScores.length || 0) + 3}
+                                  className="p-6 text-center text-slate-400"
+                                >
+                                  Không tìm thấy dữ liệu sinh viên nào.
+                                </td>
+                              </tr>
+                            ) : (
+                              filteredStudentScores.map((studentSummary, idx) => (
+                                <tr key={studentSummary.studentId} className="hover:bg-blue-50/40 transition-colors">
+                                  <td className="p-3 text-slate-400 font-mono">{idx + 1}</td>
+                                  <td className="p-3">
+                                    <p className="font-bold text-[#022448]">{studentSummary.studentName}</p>
+                                    <p className="text-[11px] text-slate-400">{studentSummary.studentEmail}</p>
+                                  </td>
+
+                                  {studentSummary.sessionScores.map((ss) => (
+                                    <td key={ss.sessionId} className="p-3 text-center">
+                                      <span
+                                        className={`inline-block px-2.5 py-1 rounded-lg text-xs font-black border select-none ${
+                                          ss.isManuallyAdjusted
+                                            ? 'bg-purple-50 text-purple-700 border-purple-300'
+                                            : ss.score === 0
+                                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                            : ss.score > 0
+                                            ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                            : ss.score >= -0.5
+                                            ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                            : 'bg-rose-50 text-rose-700 border-rose-200'
+                                        }`}
+                                        title={`Lý do: ${ss.reason || 'N/A'}${ss.isManuallyAdjusted ? ' (Đã sửa thủ công)' : ''}`}
+                                      >
+                                        {ss.score > 0 ? `+${ss.score}` : ss.score} {ss.isManuallyAdjusted && '✏️'}
+                                      </span>
+                                    </td>
+                                  ))}
+
+                                  <td className="p-3 text-center bg-blue-50 font-black text-sm text-[#0055c9]">
+                                    {studentSummary.totalScore ?? studentSummary.averageScore}
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </>
           )}

@@ -76,6 +76,12 @@ export default function AdminLayout() {
         }}
       />
       <Tabs.Screen
+        name="reports"
+        options={{
+          href: null,
+        }}
+      />
+      <Tabs.Screen
         name="ai-assistant"
         options={{
           href: null,
