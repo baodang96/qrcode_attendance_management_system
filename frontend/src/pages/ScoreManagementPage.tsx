@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { scoreService, ScoreConfig, StudentScoreSummary, ClassScoreStatistics } from '../services/scoreService';
+import { scoreService, ScoreConfig, StudentScoreSummary } from '../services/scoreService';
 import { classService, ClassGroupDto } from '../services/classService';
 
 /**
@@ -22,11 +22,9 @@ export default function ScoreManagementPage() {
   const [config, setConfig] = useState<ScoreConfig | null>(null);
   // State lưu trữ danh sách bảng điểm chuyên cần tổng hợp của tất cả sinh viên trong lớp
   const [scores, setScores] = useState<StudentScoreSummary[]>([]);
-  // State lưu trữ dữ liệu thống kê điểm chuyên cần của cả lớp và điểm trung bình theo từng buổi học
-  const [stats, setStats] = useState<ClassScoreStatistics | null>(null);
 
-  // State quản lý tab giao diện đang được chọn hiển thị ('SCORES': Bảng điểm, 'STATS': Thống kê, 'CONFIG': Cấu hình)
-  const [activeTab, setActiveTab] = useState<'CONFIG' | 'SCORES' | 'STATS'>('SCORES');
+  // State quản lý tab giao diện đang được chọn hiển thị ('SCORES': Bảng điểm, 'CONFIG': Cấu hình)
+  const [activeTab, setActiveTab] = useState<'CONFIG' | 'SCORES'>('SCORES');
   // State theo dõi trạng thái đang tải dữ liệu ban đầu của trang để hiển thị màn hình chờ
   const [loading, setLoading] = useState(true);
   // State theo dõi trạng thái đang gửi yêu cầu lưu cấu hình quy tắc điểm lên máy chủ
@@ -93,13 +91,9 @@ export default function ScoreManagementPage() {
       const cfg = await scoreService.getScoreConfig(classGroupId);
       setConfig(cfg);
 
-      // If enabled, load scores and stats
+      // If enabled, load scores
       if (cfg.enabled) {
-        // Kết quả gọi song song hai API: dữ liệu bảng điểm sinh viên (`scoreData`) và dữ liệu thống kê lớp (`statData`)
-        const [scoreData, statData] = await Promise.all([
-          scoreService.getClassScores(classGroupId),
-          scoreService.getClassStatistics(classGroupId),
-        ]);
+        const scoreData = await scoreService.getClassScores(classGroupId);
 
         // Danh sách điểm tổng hợp của từng sinh viên sau khi đã sắp xếp mảng điểm các buổi theo thứ tự buổi hoặc thời gian tăng dần
         const sortedScores = (scoreData || []).map((s) => ({
@@ -115,24 +109,7 @@ export default function ScoreManagementPage() {
           }),
         }));
 
-        // Dữ liệu thống kê điểm của lớp sau khi đã sắp xếp danh sách thống kê từng buổi theo số thứ tự buổi hoặc thời gian bắt đầu
-        const sortedStats = statData
-          ? {
-              ...statData,
-              sessionStatistics: [...(statData.sessionStatistics || [])].sort((a, b) => {
-                if (a.sessionNumber != null && b.sessionNumber != null) {
-                  return a.sessionNumber - b.sessionNumber;
-                }
-                if (a.startedAt && b.startedAt) {
-                  return new Date(a.startedAt).getTime() - new Date(b.startedAt).getTime();
-                }
-                return 0;
-              }),
-            }
-          : null;
-
         setScores(sortedScores);
-        setStats(sortedStats);
       }
     } catch (err: any) {
       console.error(err);
@@ -313,21 +290,6 @@ export default function ScoreManagementPage() {
         </button>
 
         <button
-          onClick={() => setActiveTab('STATS')}
-          className={`px-5 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
-            activeTab === 'STATS'
-              ? 'bg-[#0055c9] text-white shadow-md'
-              : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-          }`}
-        >
-          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z" />
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z" />
-          </svg>
-          Thống kê điểm chuyên cần
-        </button>
-
-        <button
           onClick={() => setActiveTab('CONFIG')}
           className={`px-5 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
             activeTab === 'CONFIG'
@@ -342,7 +304,7 @@ export default function ScoreManagementPage() {
         </button>
       </div>
 
-      {/* OFF Banner Notice if not enabled & viewing SCORES or STATS */}
+      {/* OFF Banner Notice if not enabled & viewing SCORES */}
       {!config?.enabled && activeTab !== 'CONFIG' && (
         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-6 text-center space-y-3">
           <div className="w-12 h-12 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center mx-auto">
@@ -464,55 +426,7 @@ export default function ScoreManagementPage() {
         </div>
       )}
 
-      {/* TAB 2: STATISTICS */}
-      {config?.enabled && activeTab === 'STATS' && stats && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="bg-white p-6 rounded-2xl shadow-sm border border-iuh-200">
-              <span className="text-xs font-bold text-slate-400 uppercase">Điểm TB Tổng Thể Lớp</span>
-              <p className="text-3xl font-black text-[#0055c9] mt-2">{stats.overallAverageScore} / 10</p>
-            </div>
-            <div className="bg-white p-6 rounded-2xl shadow-sm border border-iuh-200">
-              <span className="text-xs font-bold text-slate-400 uppercase">Tổng Số Buổi Đã Thống Kê</span>
-              <p className="text-3xl font-black text-[#022448] mt-2">{stats.sessionStatistics.length} Buổi</p>
-            </div>
-            <div className="bg-white p-6 rounded-2xl shadow-sm border border-iuh-200">
-              <span className="text-xs font-bold text-slate-400 uppercase">Tổng Sĩ Số Lớp</span>
-              <p className="text-3xl font-black text-[#022448] mt-2">{scores.length} Sinh viên</p>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-2xl shadow-sm border border-iuh-200 p-6 space-y-4">
-            <h3 className="text-base font-black text-[#022448]">Thống Kê Điểm Trung Bình Theo Buổi Học</h3>
-            <div className="overflow-x-auto border border-slate-200 rounded-xl">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[#f0f4fc] text-[#022448] font-bold border-b border-slate-200">
-                  <tr>
-                    <th className="p-3">Buổi</th>
-                    <th className="p-3">Thời gian</th>
-                    <th className="p-3 text-center">Số SV có điểm</th>
-                    <th className="p-3 text-center font-bold text-[#0055c9]">Điểm Trung Bình Buổi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 font-medium">
-                  {stats.sessionStatistics.map((st, idx) => (
-                    <tr key={st.sessionId} className="hover:bg-slate-50">
-                      <td className="p-3 font-bold text-[#022448]">Buổi {st.sessionNumber || idx + 1}</td>
-                      <td className="p-3 text-slate-500">{new Date(st.startedAt).toLocaleString('vi-VN')}</td>
-                      <td className="p-3 text-center">{st.totalStudents} SV</td>
-                      <td className="p-3 text-center font-extrabold text-sm text-[#0055c9]">
-                        {st.averageScore} / 10
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 3: CONFIG FORM */}
+      {/* TAB 2: CONFIG FORM */}
       {activeTab === 'CONFIG' && config && (
         <form onSubmit={handleSaveConfig} className="bg-white rounded-2xl shadow-sm border border-iuh-200 p-6 space-y-6">
           <div className="flex items-center justify-between pb-4 border-b border-iuh-100">

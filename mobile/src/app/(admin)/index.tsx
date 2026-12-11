@@ -274,6 +274,28 @@ export default function AdminDashboardScreen() {
           <View className="flex-row items-center justify-between">
             <View className="flex-1 mr-3">
               <View className="flex-row items-center mb-1">
+                <Ionicons name="bar-chart" size={20} color="#0055c9" className="mr-1.5" />
+                <Text className="text-base font-extrabold text-figma-navy ml-1.5">
+                  Báo cáo & Thống kê
+                </Text>
+              </View>
+              <Text className="text-xs text-figma-muted">
+                Xem thống kê điểm danh theo buổi học và bảng điểm chuyên cần toàn trường
+              </Text>
+            </View>
+            <Button
+              title="Xem"
+              variant="outline"
+              size="sm"
+              onPress={() => router.push('/(admin)/reports' as any)}
+            />
+          </View>
+        </Card>
+
+        <Card className="p-4 mb-3.5">
+          <View className="flex-row items-center justify-between">
+            <View className="flex-1 mr-3">
+              <View className="flex-row items-center mb-1">
                 <Ionicons name="people-circle" size={20} color="#0055c9" className="mr-1.5" />
                 <Text className="text-base font-extrabold text-figma-navy ml-1.5">
                   Quản lý người dùng
