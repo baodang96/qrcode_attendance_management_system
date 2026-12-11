@@ -7,10 +7,12 @@ import com.example.attendance.repository.DeviceTokenRepository;
 import com.example.attendance.repository.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -53,26 +55,39 @@ public class DeviceTokenService {
      * Tác giả: baodang96
      * @author baodang96
      */
-    @Transactional
     public void registerToken(Long userId, DeviceTokenRequest request) {
+        if (request == null || request.getFcmToken() == null || request.getFcmToken().isBlank()) {
+            return;
+        }
+        String fcmToken = request.getFcmToken().trim();
+
         // Thực thể người dùng đang đăng nhập cần liên kết với FCM token của thiết bị
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy người dùng"));
 
+        try {
+            upsertDeviceToken(user, fcmToken, request.getDeviceInfo());
+        } catch (DataIntegrityViolationException ex) {
+            log.debug("Concurrent FCM token insert detected for user {}, retrying update", userId);
+            upsertDeviceToken(user, fcmToken, request.getDeviceInfo());
+        }
+    }
+
+    private void upsertDeviceToken(User user, String fcmToken, String deviceInfo) {
         // Thực thể DeviceToken hiện có ứng với mã FCM hoặc đối tượng mới nếu thiết bị lần đầu đăng ký
-        DeviceToken token = deviceTokenRepository.findByFcmToken(request.getFcmToken())
+        DeviceToken token = deviceTokenRepository.findByFcmToken(fcmToken)
                 .orElse(new DeviceToken());
 
         token.setUser(user);
-        token.setFcmToken(request.getFcmToken());
-        if (request.getDeviceInfo() != null) {
-            token.setDeviceInfo(request.getDeviceInfo());
+        token.setFcmToken(fcmToken);
+        if (deviceInfo != null) {
+            token.setDeviceInfo(deviceInfo);
         }
         token.setIsActive(true);
         token.setUpdatedAt(Instant.now());
 
         deviceTokenRepository.save(token);
-        log.info("Registered FCM token for user {}: {}", userId, request.getFcmToken().substring(0, Math.min(15, request.getFcmToken().length())) + "...");
+        log.info("Registered FCM token for user {}: {}", user.getId(), fcmToken.substring(0, Math.min(15, fcmToken.length())) + "...");
     }
 
     /**
@@ -84,12 +99,39 @@ public class DeviceTokenService {
      */
     @Transactional
     public void unregisterToken(String fcmToken) {
-        deviceTokenRepository.findByFcmToken(fcmToken).ifPresent(token -> {
+        if (fcmToken == null || fcmToken.isBlank()) {
+            return;
+        }
+        deviceTokenRepository.findByFcmToken(fcmToken.trim()).ifPresent(token -> {
             token.setIsActive(false);
             token.setUpdatedAt(Instant.now());
             deviceTokenRepository.save(token);
             log.info("Deactivated FCM token: {}", fcmToken.substring(0, Math.min(15, fcmToken.length())) + "...");
         });
+    }
+
+    /**
+     * Vô hiệu hóa hàng loạt các push token không còn hợp lệ (UNREGISTERED / INVALID_ARGUMENT / DeviceNotRegistered).
+     */
+    @Transactional
+    public void deactivateTokens(Collection<String> fcmTokens) {
+        if (fcmTokens == null || fcmTokens.isEmpty()) {
+            return;
+        }
+        for (String fcmToken : fcmTokens) {
+            if (fcmToken == null || fcmToken.isBlank()) {
+                continue;
+            }
+            deviceTokenRepository.findByFcmToken(fcmToken).ifPresent(token -> {
+                if (Boolean.TRUE.equals(token.getIsActive())) {
+                    token.setIsActive(false);
+                    token.setUpdatedAt(Instant.now());
+                    deviceTokenRepository.save(token);
+                    log.info("Auto-deactivated invalid push token: {}",
+                            fcmToken.substring(0, Math.min(15, fcmToken.length())) + "...");
+                }
+            });
+        }
     }
 
     /**

@@ -338,11 +338,18 @@ public class MessageService {
 
             if (TransactionSynchronizationManager.isSynchronizationActive()) {
                 final List<String> keysForCleanup = new ArrayList<>(uploadedKeys);
-                final Message committedMessage = savedMessage;
+                final Long committedConversationId = conversation.getId();
+                final Long committedSenderId = sender.getId();
+                final Long committedRecipientId = resolveRecipientId(conversation, committedSenderId);
+                final String committedSenderName = sender.getName();
+                final String committedCourseName = conversation.getCourse() != null && conversation.getCourse().getName() != null
+                        ? conversation.getCourse().getName() : "";
+                final Long committedMessageId = savedMessage.getId();
                 TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                     @Override
                     public void afterCommit() {
-                        dispatchRealtimeAndPush(conversation, sender, committedMessage, dto, previewText);
+                        dispatchRealtimeAndPush(committedConversationId, committedSenderId, committedRecipientId,
+                                committedSenderName, committedCourseName, committedMessageId, dto, previewText);
                     }
 
                     @Override
@@ -449,29 +456,79 @@ public class MessageService {
                                          Message message,
                                          MessageDTO dto,
                                          String notificationBody) {
-        User recipient = conversation.getStudent().getId().equals(sender.getId())
-                ? conversation.getLecturer()
-                : conversation.getStudent();
+        Long conversationId = conversation.getId();
+        Long senderId = sender.getId();
+        Long recipientId = resolveRecipientId(conversation, senderId);
+        String senderName = sender.getName();
+        String courseName = conversation.getCourse() != null && conversation.getCourse().getName() != null
+                ? conversation.getCourse().getName() : "";
+        dispatchRealtimeAndPush(conversationId, senderId, recipientId, senderName, courseName, message.getId(), dto, notificationBody);
+    }
 
+    private void dispatchRealtimeAndPush(Long conversationId,
+                                         Long senderId,
+                                         Long recipientId,
+                                         String senderName,
+                                         String courseName,
+                                         Long messageId,
+                                         MessageDTO dto,
+                                         String notificationBody) {
         try {
-            messagingTemplate.convertAndSend("/queue/messages/" + recipient.getId(), dto);
-            messagingTemplate.convertAndSend("/queue/messages/" + sender.getId(), dto);
+            messagingTemplate.convertAndSend("/queue/messages/" + recipientId, dto);
+            messagingTemplate.convertAndSend("/queue/messages/" + senderId, dto);
             log.info("Broadcasted message {} via WebSocket to recipient {} and sender {}",
-                    message.getId(), recipient.getId(), sender.getId());
+                    messageId, recipientId, senderId);
         } catch (Exception e) {
             log.warn("Failed to broadcast WebSocket message: {}", e.getMessage());
         }
 
         try {
-            String notiTitle = sender.getName() + " (" + conversation.getCourse().getName() + ")";
+            String safeSenderName = senderName != null ? senderName : "";
+            String safeCourseName = courseName != null ? courseName : "";
+            String notiTitle = safeCourseName.isBlank()
+                    ? safeSenderName
+                    : safeSenderName + " (" + safeCourseName + ")";
             Map<String, String> data = Map.of(
                     "type", "MESSAGE",
-                    "conversationId", conversation.getId().toString(),
-                    "senderId", sender.getId().toString()
+                    "conversationId", String.valueOf(conversationId),
+                    "senderId", String.valueOf(senderId),
+                    "senderName", safeSenderName,
+                    "courseName", safeCourseName
             );
-            notificationService.sendPushOnlyToUser(recipient.getId(), notiTitle, notificationBody, data);
+            notificationService.sendPushOnlyToUser(recipientId, notiTitle, notificationBody, data);
         } catch (Exception e) {
             log.warn("Failed to trigger push notification for message: {}", e.getMessage());
+        }
+    }
+
+    private Long resolveRecipientId(Conversation conversation, Long senderId) {
+        return conversation.getStudent().getId().equals(senderId)
+                ? conversation.getLecturer().getId()
+                : conversation.getStudent().getId();
+    }
+
+    private void scheduleRealtimeAndPush(Conversation conversation,
+                                         User sender,
+                                         Message message,
+                                         MessageDTO dto,
+                                         String notificationBody) {
+        Long conversationId = conversation.getId();
+        Long senderId = sender.getId();
+        Long recipientId = resolveRecipientId(conversation, senderId);
+        String senderName = sender.getName();
+        String courseName = conversation.getCourse() != null && conversation.getCourse().getName() != null
+                ? conversation.getCourse().getName() : "";
+        Long messageId = message.getId();
+
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    dispatchRealtimeAndPush(conversationId, senderId, recipientId, senderName, courseName, messageId, dto, notificationBody);
+                }
+            });
+        } else {
+            dispatchRealtimeAndPush(conversationId, senderId, recipientId, senderName, courseName, messageId, dto, notificationBody);
         }
     }
 
@@ -531,36 +588,8 @@ public class MessageService {
         // Đối tượng DTO của tin nhắn vừa lưu dùng để trả về API và phát qua WebSocket
         MessageDTO dto = new MessageDTO(message);
 
-        // Thực thể người nhận tin nhắn (nếu người gửi là sinh viên thì người nhận là giảng viên và ngược lại)
-        User recipient = conversation.getStudent().getId().equals(senderId)
-                ? conversation.getLecturer()
-                : conversation.getStudent();
-
-        // 1. Broadcast real-time qua WebSocket STOMP
-        try {
-            messagingTemplate.convertAndSend("/queue/messages/" + recipient.getId(), dto);
-            messagingTemplate.convertAndSend("/queue/messages/" + sender.getId(), dto);
-            log.info("Broadcasted message {} via WebSocket to recipient {} and sender {}", message.getId(), recipient.getId(), sender.getId());
-        } catch (Exception e) {
-            log.warn("Failed to broadcast WebSocket message: {}", e.getMessage());
-        }
-
-        // 2. Chỉ gửi Push Notification qua FCM tới thiết bị di động, KHÔNG lưu vào NotificationLog (tránh lẫn vào chuông thông báo)
-        try {
-            // Tiêu đề thông báo đẩy kết hợp tên người gửi và tên lớp học phần
-            String notiTitle = sender.getName() + " (" + conversation.getCourse().getName() + ")";
-            // Nội dung văn bản của thông báo đẩy chính là nội dung tin nhắn vừa gửi
-            String notiBody = message.getContent();
-            // Bản đồ dữ liệu đính kèm giúp ứng dụng di động nhận diện loại thông báo tin nhắn và điều hướng đúng hội thoại
-            Map<String, String> data = Map.of(
-                    "type", "MESSAGE",
-                    "conversationId", conversation.getId().toString(),
-                    "senderId", sender.getId().toString()
-            );
-            notificationService.sendPushOnlyToUser(recipient.getId(), notiTitle, notiBody, data);
-        } catch (Exception e) {
-            log.warn("Failed to trigger push notification for message: {}", e.getMessage());
-        }
+        // Phát bản tin thời gian thực qua WebSocket STOMP và thông báo đẩy sau khi transaction đã commit
+        scheduleRealtimeAndPush(conversation, sender, message, dto, message.getContent());
 
         return dto;
     }

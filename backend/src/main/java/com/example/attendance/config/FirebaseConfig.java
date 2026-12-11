@@ -51,40 +51,7 @@ public class FirebaseConfig {
             return FirebaseApp.getInstance();
         }
 
-        try {
-            // Luồng dữ liệu đầu vào chứa nội dung tệp JSON chứng chỉ tài khoản dịch vụ Firebase
-            InputStream serviceAccount = null;
-
-            // 1. Thử load từ ClassPathResource
-            try {
-                // Đối tượng đại diện cho tài nguyên tệp chứng chỉ nằm trong classpath của ứng dụng
-                ClassPathResource resource = new ClassPathResource(credentialsPath);
-                if (resource.exists()) {
-                    serviceAccount = resource.getInputStream();
-                    log.info("Loaded Firebase credentials from ClassPathResource: {}", credentialsPath);
-                }
-            } catch (Exception e) {
-                // Ignore and try file system
-            }
-
-            // 2. Thử load từ File system (đường dẫn tương đối hoặc tuyệt đối)
-            if (serviceAccount == null) {
-                // Đối tượng tệp trỏ trực tiếp tới đường dẫn cấu hình trên hệ thống tệp của máy chủ
-                File file = new File(credentialsPath);
-                if (file.exists()) {
-                    serviceAccount = new FileInputStream(file);
-                    log.info("Loaded Firebase credentials from File: {}", file.getAbsolutePath());
-                } else {
-                    // Thử tìm trong src/main/resources/
-                    // Đối tượng tệp dự phòng tìm trực tiếp bên trong thư mục mã nguồn src/main/resources/ khi chạy cục bộ
-                    File fallbackFile = new File("src/main/resources/" + credentialsPath);
-                    if (fallbackFile.exists()) {
-                        serviceAccount = new FileInputStream(fallbackFile);
-                        log.info("Loaded Firebase credentials from fallback: {}", fallbackFile.getAbsolutePath());
-                    }
-                }
-            }
-
+        try (InputStream serviceAccount = loadCredentialsStream(credentialsPath)) {
             if (serviceAccount == null) {
                 log.warn("⚠️ Firebase service account file '{}' not found. Push notifications will be mocked/disabled.", credentialsPath);
                 return null;
@@ -106,5 +73,74 @@ public class FirebaseConfig {
             log.error("❌ Failed to initialize FirebaseApp: {}", e.getMessage(), e);
             return null;
         }
+    }
+
+    /**
+     * Tải luồng dữ liệu chứng chỉ Firebase từ classpath hoặc hệ thống tệp,
+     * đồng thời bỏ qua các đường dẫn là thư mục (thường gặp khi Docker mount tệp chưa tồn tại)
+     * để tự động chuyển sang nguồn dự phòng hợp lệ.
+     */
+    InputStream loadCredentialsStream(String configuredPath) {
+        if (configuredPath != null && !configuredPath.isBlank()) {
+            InputStream direct = tryOpenResourceOrFile(configuredPath);
+            if (direct != null) {
+                return direct;
+            }
+
+            String fileName = new File(configuredPath).getName();
+            if (!fileName.isBlank() && !fileName.equals(configuredPath)) {
+                InputStream byFileName = tryOpenResourceOrFile(fileName);
+                if (byFileName != null) {
+                    return byFileName;
+                }
+            }
+        }
+
+        if (!"firebase-service-account.json".equals(configuredPath)) {
+            return tryOpenResourceOrFile("firebase-service-account.json");
+        }
+        return null;
+    }
+
+    private InputStream tryOpenResourceOrFile(String path) {
+        // 1. Thử load từ File system (chỉ đọc nếu là file thực sự, tránh lỗi khi Docker tạo directory mount)
+        try {
+            File file = new File(path);
+            if (file.exists()) {
+                if (file.isFile()) {
+                    log.info("Loaded Firebase credentials from File: {}", file.getAbsolutePath());
+                    return new FileInputStream(file);
+                }
+                if (file.isDirectory()) {
+                    log.warn("⚠️ Firebase credentials path '{}' is a directory, not a file (check Docker volume mount). Falling back to other locations.", file.getAbsolutePath());
+                }
+            }
+        } catch (Exception e) {
+            log.debug("Failed to load Firebase credentials from file '{}': {}", path, e.getMessage());
+        }
+
+        // 2. Thử load từ ClassPathResource (đóng gói trong src/main/resources/)
+        try {
+            ClassPathResource resource = new ClassPathResource(path);
+            if (resource.exists() && resource.isReadable()) {
+                log.info("Loaded Firebase credentials from ClassPathResource: {}", path);
+                return resource.getInputStream();
+            }
+        } catch (Exception e) {
+            log.debug("Failed to load Firebase credentials from ClassPathResource '{}': {}", path, e.getMessage());
+        }
+
+        // 3. Thử tìm trong thư mục cục bộ src/main/resources/ khi chạy dev
+        try {
+            File fallbackFile = new File("src/main/resources/" + path);
+            if (fallbackFile.exists() && fallbackFile.isFile()) {
+                log.info("Loaded Firebase credentials from fallback: {}", fallbackFile.getAbsolutePath());
+                return new FileInputStream(fallbackFile);
+            }
+        } catch (Exception e) {
+            log.debug("Failed to load Firebase credentials from fallback '{}': {}", path, e.getMessage());
+        }
+
+        return null;
     }
 }

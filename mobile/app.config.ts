@@ -45,7 +45,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     },
     android: {
       adaptiveIcon: {
-        backgroundColor: '#E6F4FE',
+        backgroundColor: '#0055C9',
         foregroundImage: './assets/images/android-icon-foreground.png',
         backgroundImage: './assets/images/android-icon-background.png',
         monochromeImage: './assets/images/android-icon-monochrome.png',
@@ -85,13 +85,13 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         {
           backgroundColor: '#0055c9',
           image: './assets/images/splash-icon.png',
-          imageWidth: 100,
+          imageWidth: 120,
         },
       ],
       [
         'expo-notifications',
         {
-          icon: './assets/images/icon.png',
+          icon: './assets/images/notification-icon.png',
           color: '#0055c9',
         },
       ],

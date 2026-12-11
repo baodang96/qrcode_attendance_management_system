@@ -39,7 +39,10 @@ export default function StudentDashboardScreen() {
         refreshControl={
           <RefreshControl
             refreshing={isRefetching}
-            onRefresh={refetch}
+            onRefresh={() => {
+              refetch();
+              useNotificationStore.getState().fetchUnreadCount();
+            }}
             colors={['#0055c9']}
           />
         }

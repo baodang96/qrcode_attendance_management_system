@@ -94,6 +94,9 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
   addIncomingNotification: (noti: NotificationLogDto) => {
     if (noti.type === 'MESSAGE') return; // Không hiển thị tin nhắn vào danh sách thông báo
     set((state) => {
+      if (noti.id != null && state.notifications.some((n) => n.id === noti.id)) {
+        return state;
+      }
       const updated = [noti, ...state.notifications];
       const sorted = [...updated].sort((a, b) => {
         const pA = a.tagType === 'SYSTEM' || a.type === 'SYSTEM' ? 1 : 2;
@@ -103,7 +106,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       });
       return {
         notifications: sorted,
-        unreadCount: state.unreadCount + 1,
+        unreadCount: noti.isRead ? state.unreadCount : state.unreadCount + 1,
       };
     });
   },

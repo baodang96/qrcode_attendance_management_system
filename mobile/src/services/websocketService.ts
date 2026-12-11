@@ -1,13 +1,15 @@
 import 'text-encoding';
 import { Client, IMessage } from '@stomp/stompjs';
 import { WS_BASE_URL } from '@/utils/constants';
-import { MessageDto, SendMessageRequest } from '@/types';
+import { MessageDto, NotificationLogDto, SendMessageRequest } from '@/types';
 
 type MessageCallback = (message: MessageDto) => void;
+type NotificationCallback = (notification: NotificationLogDto) => void;
 
 class WebSocketService {
   private client: Client | null = null;
   private messageListeners: Set<MessageCallback> = new Set();
+  private notificationListeners: Set<NotificationCallback> = new Set();
   private currentUserId: string | null = null;
   private isConnecting: boolean = false;
 
@@ -52,6 +54,16 @@ class WebSocketService {
             this.notifyListeners(parsedMessage);
           } catch (e) {
             console.log('[WebSocket] Failed to parse message body:', e);
+          }
+        });
+
+        this.client?.subscribe(`/queue/notifications/${userId}`, (message: IMessage) => {
+          try {
+            const parsedNotification: NotificationLogDto = JSON.parse(message.body);
+            console.log('[WebSocket] Received notification:', parsedNotification.id);
+            this.notifyNotificationListeners(parsedNotification);
+          } catch (e) {
+            console.log('[WebSocket] Failed to parse notification body:', e);
           }
         });
       },
@@ -123,6 +135,26 @@ class WebSocketService {
         listener(message);
       } catch (e) {
         console.error('[WebSocket] Error in listener callback:', e);
+      }
+    });
+  }
+
+  /**
+   * Đăng ký callback nhận thông báo hệ thống / lớp học mới
+   */
+  addNotificationListener(callback: NotificationCallback) {
+    this.notificationListeners.add(callback);
+    return () => {
+      this.notificationListeners.delete(callback);
+    };
+  }
+
+  private notifyNotificationListeners(notification: NotificationLogDto) {
+    this.notificationListeners.forEach((listener) => {
+      try {
+        listener(notification);
+      } catch (e) {
+        console.error('[WebSocket] Error in notification listener callback:', e);
       }
     });
   }
