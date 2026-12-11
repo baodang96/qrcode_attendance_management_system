@@ -133,11 +133,15 @@ class BulkClassImportIntegrationTest {
     }
 
     private List<Map<String, Object>> validLessons(int count) {
+        return validLessons(count, 1);
+    }
+
+    private List<Map<String, Object>> validLessons(int count, int startPeriod) {
         List<Map<String, Object>> list = new ArrayList<>();
         for (int i = 0; i < count; i++) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("lessonDate", baseDate.plusDays(i * 7L + 1).toString());
-            m.put("startPeriod", 1);
+            m.put("startPeriod", startPeriod);
             m.put("numPeriods", 3);
             list.add(m);
         }
@@ -180,7 +184,7 @@ class BulkClassImportIntegrationTest {
                 )
         );
         Map<String, Object> c2 = classItem(
-                "DHKTPM18B - Nhóm 2", subject.getId(), lecturer.getId(), 2, 6, validLessons(2), null
+                "DHKTPM18B - Nhóm 2", subject.getId(), lecturer.getId(), 2, 6, validLessons(2, 4), null
         );
 
         Map<String, Object> payload = Map.of("semesterId", semester.getId(), "classes", List.of(c1, c2));
@@ -323,7 +327,7 @@ class BulkClassImportIntegrationTest {
 
         // Lớp 2 qua pre-validation nhưng chứa email của ADMIN -> fail trong enrollStudentsForBulkCourse sau khi Lớp 1 đã lưu
         Map<String, Object> c2 = classItem(
-                "Lớp 2 Chứa Email Admin", subject.getId(), lecturer.getId(), 2, 6, validLessons(2),
+                "Lớp 2 Chứa Email Admin", subject.getId(), lecturer.getId(), 2, 6, validLessons(2, 4),
                 List.of(studentDto("SV888", "Fake Admin", admin.getEmail(), "DHKTPM18C"))
         );
 
@@ -450,5 +454,199 @@ class BulkClassImportIntegrationTest {
                         .content(objectMapper.writeValueAsString(overPayload)))
                 .andReturn();
         assertEquals(400, overRes.getResponse().getStatus());
+    }
+
+    @Test
+    @DisplayName("10. Chặn trùng lịch giảng viên trong cùng lô bulk (Tiết 1-3 vs Tiết 2-4) -> HTTP 400 + rollback")
+    void bulkCreate_intraBatchLecturerOverlap_returnsRowErrorAndRollback() throws Exception {
+        Map<String, Object> c1 = classItem("Lớp 1 Tiết 1-3", subject.getId(), lecturer.getId(), 2, 6, validLessons(2, 1), null);
+        Map<String, Object> c2 = classItem("Lớp 2 Tiết 2-4", subject.getId(), lecturer.getId(), 2, 6, validLessons(2, 2), null);
+
+        Map<String, Object> payload = Map.of("semesterId", semester.getId(), "classes", List.of(c1, c2));
+        MvcResult res = mockMvc.perform(post("/api/admin/class-groups/bulk")
+                        .header("Authorization", bearer(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(payload)))
+                .andReturn();
+
+        assertEquals(400, res.getResponse().getStatus());
+        JsonNode json = objectMapper.readTree(res.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertEquals(1, json.get("rowErrors").size());
+        assertEquals(1, json.get("rowErrors").get(0).get("index").asInt());
+        assertTrue(json.get("rowErrors").get(0).get("message").asText().contains("trùng lịch dạy"));
+        assertEquals(0, courseRepository.count());
+        assertEquals(0, courseLessonRepository.count());
+    }
+
+    @Test
+    @DisplayName("11. Chặn trùng lịch giảng viên với lớp đã có trong DB (Tiết 4-6 vs Tiết 4-6) -> HTTP 400 + rollback")
+    void bulkCreate_dbLecturerOverlap_returnsRowErrorAndRollback() throws Exception {
+        Course existing = courseRepository.saveAndFlush(new Course(subject, "Lớp Có Sẵn", "CS205-EXIST", semester, lecturer, 2));
+        existing.setTotalPeriods(6);
+        courseRepository.saveAndFlush(existing);
+        LocalDate conflictDate = baseDate.plusDays(1);
+        courseLessonRepository.saveAndFlush(new CourseLesson(existing, 1, conflictDate, 3, 4));
+        courseLessonRepository.saveAndFlush(new CourseLesson(existing, 2, baseDate.plusDays(8), 3, 4));
+
+        Map<String, Object> c1 = classItem("Lớp Trùng DB", subject.getId(), lecturer.getId(), 2, 6, validLessons(2, 4), null);
+        Map<String, Object> payload = Map.of("semesterId", semester.getId(), "classes", List.of(c1));
+
+        MvcResult res = mockMvc.perform(post("/api/admin/class-groups/bulk")
+                        .header("Authorization", bearer(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(payload)))
+                .andReturn();
+
+        assertEquals(400, res.getResponse().getStatus());
+        JsonNode json = objectMapper.readTree(res.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertEquals(0, json.get("rowErrors").get(0).get("index").asInt());
+        assertTrue(json.get("rowErrors").get(0).get("message").asText().contains("trùng lịch dạy"));
+        assertEquals(1, courseRepository.count());
+    }
+
+    @Test
+    @DisplayName("12. API kiểm tra trùng lịch giảng viên (/api/admin/schedules/check-lecturer-conflicts) phát hiện cả DB và BATCH")
+    void checkLecturerScheduleConflicts_detectsDbAndBatch() throws Exception {
+        Course existing = courseRepository.saveAndFlush(new Course(subject, "Lớp DB", "CS205-DB1", semester, lecturer, 1));
+        LocalDate d1 = baseDate.plusDays(1);
+        LocalDate d2 = baseDate.plusDays(3);
+        courseLessonRepository.saveAndFlush(new CourseLesson(existing, 1, d1, 3, 4)); // Tiết 4-6
+
+        Map<String, Object> req = Map.of("classes", List.of(
+                Map.of(
+                        "rowKey", "r1",
+                        "className", "Lớp A",
+                        "lecturerId", lecturer.getId(),
+                        "lessons", List.of(
+                                Map.of("lessonDate", d1.toString(), "startPeriod", 4, "numPeriods", 3), // trùng DB
+                                Map.of("lessonDate", d2.toString(), "startPeriod", 1, "numPeriods", 3)  // trùng BATCH với r2
+                        )
+                ),
+                Map.of(
+                        "rowKey", "r2",
+                        "className", "Lớp B",
+                        "lecturerId", lecturer.getId(),
+                        "lessons", List.of(
+                                Map.of("lessonDate", d2.toString(), "startPeriod", 2, "numPeriods", 3) // Tiết 2-4 giao 1-3
+                        )
+                )
+        ));
+
+        MvcResult res = mockMvc.perform(post("/api/admin/schedules/check-lecturer-conflicts")
+                        .header("Authorization", bearer(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andReturn();
+
+        assertEquals(200, res.getResponse().getStatus());
+        JsonNode json = objectMapper.readTree(res.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertTrue(json.get("hasConflicts").asBoolean());
+        assertTrue(json.get("conflicts").size() >= 3);
+    }
+
+    @Test
+    @DisplayName("13. API kiểm tra trùng lịch sinh viên (/api/students/check-schedule-conflicts) phát hiện trùng với DB và chéo lớp")
+    void checkStudentScheduleConflicts_detectsDbAndBatch() throws Exception {
+        User lec2 = saveUser("GV 2", "gv2.check@test.com", Role.LECTURER, "GV02");
+        Subject sub2 = subjectRepository.saveAndFlush(new Subject("CS206", "Kiến Trúc Phần Mềm", departmentRepository.findAll().get(0), 3));
+        Course existing = courseRepository.saveAndFlush(new Course(subject, "Lớp Đã Học", "CS205-OLD", semester, lec2, 1));
+        LocalDate d1 = baseDate.plusDays(2);
+        courseLessonRepository.saveAndFlush(new CourseLesson(existing, 1, d1, 3, 1)); // Tiết 1-3
+        studentEnrollmentRepository.saveAndFlush(new StudentEnrollment(existing, studentUser));
+
+        Course targetCourse = courseRepository.saveAndFlush(new Course(sub2, "Lớp Mới", "CS206-NEW", semester, lecturer, 1));
+        courseLessonRepository.saveAndFlush(new CourseLesson(targetCourse, 1, d1, 3, 2)); // Tiết 2-4 (giao 1-3)
+
+        Map<String, Object> singleReq = Map.of(
+                "courseId", targetCourse.getId(),
+                "students", List.of(studentDto(studentUser.getStudentCode(), studentUser.getName(), studentUser.getEmail(), "DHKTPM18A"))
+        );
+
+        MvcResult singleRes = mockMvc.perform(post("/api/students/check-schedule-conflicts")
+                        .header("Authorization", bearer(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(singleReq)))
+                .andReturn();
+
+        assertEquals(200, singleRes.getResponse().getStatus());
+        JsonNode singleJson = objectMapper.readTree(singleRes.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertTrue(singleJson.get("hasConflicts").asBoolean());
+        assertEquals(1, singleJson.get("conflicts").size());
+        assertTrue(singleJson.get("conflicts").get(0).get("message").asText()
+                .contains("Sinh viên này bị trùng lịch học với môn " + subject.getName()));
+    }
+
+    @Test
+    @DisplayName("14. Nhập SV vào lớp có trùng lịch: từ chối khi acceptScheduleConflicts=false và cho phép khi =true")
+    void importStudentsToClass_enforcesAcceptScheduleConflictsFlag() throws Exception {
+        User lec2 = saveUser("GV 2", "gv2.imp@test.com", Role.LECTURER, "GV03");
+        Subject sub2 = subjectRepository.saveAndFlush(new Subject("CS207", "Lập Trình Web", departmentRepository.findAll().get(0), 3));
+        Course existing = courseRepository.saveAndFlush(new Course(subject, "Lớp 1", "CS205-S1", semester, lec2, 1));
+        LocalDate d1 = baseDate.plusDays(5);
+        courseLessonRepository.saveAndFlush(new CourseLesson(existing, 1, d1, 3, 4));
+        studentEnrollmentRepository.saveAndFlush(new StudentEnrollment(existing, studentUser));
+
+        Course targetCourse = courseRepository.saveAndFlush(new Course(sub2, "Lớp 2", "CS207-S2", semester, lecturer, 1));
+        courseLessonRepository.saveAndFlush(new CourseLesson(targetCourse, 1, d1, 3, 4));
+
+        List<Map<String, Object>> studentsBody = List.of(
+                studentDto(studentUser.getStudentCode(), studentUser.getName(), studentUser.getEmail(), "DHKTPM18A")
+        );
+
+        MvcResult rejected = mockMvc.perform(post("/api/class-groups/" + targetCourse.getId() + "/students")
+                        .header("Authorization", bearer(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(studentsBody)))
+                .andReturn();
+        assertEquals(400, rejected.getResponse().getStatus());
+        assertFalse(studentEnrollmentRepository.existsByCourseIdAndStudentId(targetCourse.getId(), studentUser.getId()));
+
+        MvcResult accepted = mockMvc.perform(post("/api/class-groups/" + targetCourse.getId() + "/students?acceptScheduleConflicts=true")
+                        .header("Authorization", bearer(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(studentsBody)))
+                .andReturn();
+        assertEquals(200, accepted.getResponse().getStatus());
+        assertTrue(studentEnrollmentRepository.existsByCourseIdAndStudentId(targetCourse.getId(), studentUser.getId()));
+    }
+
+    @Test
+    @DisplayName("15. Nhập hàng loạt lớp có SV trùng lịch giữa 2 lớp: từ chối khi acceptStudentScheduleConflicts=false và cho phép khi =true")
+    void bulkCreate_studentConflictFlagControlsAcceptance() throws Exception {
+        User lec2 = saveUser("GV 2", "gv2.bulkstu@test.com", Role.LECTURER, "GV04");
+        Subject sub2 = subjectRepository.saveAndFlush(new Subject("CS208", "An Toàn Bảo Mật", departmentRepository.findAll().get(0), 3));
+        Map<String, Object> sharedStudent = studentDto("SV555", "Lê Trùng Lịch", "sv555@student.iuh.edu.vn", "DHKTPM18A");
+
+        Map<String, Object> c1 = classItem("Lớp 1", subject.getId(), lecturer.getId(), 2, 6, validLessons(2, 1), List.of(sharedStudent));
+        Map<String, Object> c2 = classItem("Lớp 2", sub2.getId(), lec2.getId(), 2, 6, validLessons(2, 2), List.of(sharedStudent));
+
+        Map<String, Object> rejectedPayload = new LinkedHashMap<>();
+        rejectedPayload.put("semesterId", semester.getId());
+        rejectedPayload.put("acceptStudentScheduleConflicts", false);
+        rejectedPayload.put("classes", List.of(c1, c2));
+
+        MvcResult rejected = mockMvc.perform(post("/api/admin/class-groups/bulk")
+                        .header("Authorization", bearer(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(rejectedPayload)))
+                .andReturn();
+        assertEquals(400, rejected.getResponse().getStatus());
+        JsonNode rejJson = objectMapper.readTree(rejected.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertTrue(rejJson.get("rowErrors").size() >= 1);
+        assertEquals(0, courseRepository.count());
+
+        Map<String, Object> acceptedPayload = new LinkedHashMap<>();
+        acceptedPayload.put("semesterId", semester.getId());
+        acceptedPayload.put("acceptStudentScheduleConflicts", true);
+        acceptedPayload.put("classes", List.of(c1, c2));
+
+        MvcResult accepted = mockMvc.perform(post("/api/admin/class-groups/bulk")
+                        .header("Authorization", bearer(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(acceptedPayload)))
+                .andReturn();
+        assertEquals(200, accepted.getResponse().getStatus());
+        assertEquals(2, courseRepository.count());
+        assertEquals(2, studentEnrollmentRepository.count());
     }
 }

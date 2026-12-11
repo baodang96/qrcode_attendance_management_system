@@ -2,6 +2,8 @@ package com.example.attendance.repository;
 
 import com.example.attendance.entity.CourseLesson;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDate;
@@ -95,4 +97,13 @@ public interface CourseLessonRepository extends JpaRepository<CourseLesson, Long
      * @author baodang96
      */
     void deleteByCourseId(Long courseId);
+
+    @Query("SELECT l FROM CourseLesson l JOIN FETCH l.course c LEFT JOIN FETCH c.subject WHERE c.lecturer.id = :lecturerId AND l.lessonDate = :lessonDate AND (c.status IS NULL OR c.status = true)")
+    List<CourseLesson> findActiveByLecturerIdAndLessonDate(@Param("lecturerId") Long lecturerId, @Param("lessonDate") LocalDate lessonDate);
+
+    @Query("SELECT l FROM CourseLesson l JOIN FETCH l.course c LEFT JOIN FETCH c.subject WHERE c.lecturer.id IN :lecturerIds AND l.lessonDate IN :lessonDates AND (c.status IS NULL OR c.status = true)")
+    List<CourseLesson> findActiveByLecturerIdInAndLessonDateIn(@Param("lecturerIds") Collection<Long> lecturerIds, @Param("lessonDates") Collection<LocalDate> lessonDates);
+
+    @Query("SELECT l FROM CourseLesson l JOIN FETCH l.course c LEFT JOIN FETCH c.subject WHERE c.id IN :courseIds AND l.lessonDate IN :lessonDates")
+    List<CourseLesson> findByCourseIdInAndLessonDateIn(@Param("courseIds") Collection<Long> courseIds, @Param("lessonDates") Collection<LocalDate> lessonDates);
 }

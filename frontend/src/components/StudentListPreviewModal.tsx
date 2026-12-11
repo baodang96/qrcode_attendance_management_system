@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { classService } from '../services/classService';
+import { classService, StudentScheduleConflictDto } from '../services/classService';
 import {
   ParsedStudent,
   downloadStudentTemplate,
   parseStudentFile,
 } from '../utils/fileUtils';
+import { ParsedLessonRow } from '../utils/scheduleUtils';
 import { validateStudentsForRow } from '../utils/classListUtils';
 
 interface StudentListPreviewModalProps {
@@ -16,10 +17,19 @@ interface StudentListPreviewModalProps {
   onChange: (students: ParsedStudent[], fileName?: string) => void;
   onClose: () => void;
   confirmLabel?: string;
-  onConfirm?: (studentsToAdd: ParsedStudent[]) => void;
+  onConfirm?: (studentsToAdd: ParsedStudent[], acceptScheduleConflicts: boolean) => void;
   confirmLoading?: boolean;
   requireExistingAccounts?: boolean;
   existingClassStudents?: Array<{ studentId?: string; email?: string }>;
+  conflictCourseId?: string;
+  conflictDraftClasses?: Array<{
+    rowKey: string;
+    className: string;
+    subjectName: string;
+    lessons: ParsedLessonRow[];
+    students: ParsedStudent[];
+  }>;
+  currentRowKey?: string;
   onExistenceStatusChange?: (status: {
     checking: boolean;
     nonExistentCount: number;
@@ -79,6 +89,9 @@ export default function StudentListPreviewModal({
   confirmLoading = false,
   requireExistingAccounts = false,
   existingClassStudents = [],
+  conflictCourseId,
+  conflictDraftClasses,
+  currentRowKey,
   onExistenceStatusChange,
   onAccountsRegistered,
 }: StudentListPreviewModalProps) {
@@ -96,6 +109,12 @@ export default function StudentListPreviewModal({
   const [showRegisterConfirmModal, setShowRegisterConfirmModal] = useState(false);
   const [registeringMissing, setRegisteringMissing] = useState(false);
   const [showAlreadyInClassConfirmModal, setShowAlreadyInClassConfirmModal] = useState(false);
+
+  // State kiểm tra trùng lịch học của sinh viên
+  const [checkingScheduleConflicts, setCheckingScheduleConflicts] = useState(false);
+  const [scheduleConflictError, setScheduleConflictError] = useState('');
+  const [studentConflictsByIndex, setStudentConflictsByIndex] = useState<Record<number, StudentScheduleConflictDto>>({});
+  const [acceptScheduleConflicts, setAcceptScheduleConflicts] = useState(false);
 
   const validation = useMemo(() => validateStudentsForRow(students), [students]);
   const invalidSet = useMemo(() => new Set(validation.invalidEmailIndices), [validation.invalidEmailIndices]);
@@ -254,6 +273,86 @@ export default function StudentListPreviewModal({
     }
   }, [isOpen, requireExistingAccounts, students.length, checkingExistence, existenceChecked, existenceError, nonExistentRows.length]);
 
+  // Kiểm tra trùng lịch học của danh sách sinh viên (debounce 350ms)
+  useEffect(() => {
+    setAcceptScheduleConflicts(false);
+    const canCheckCourse = Boolean(conflictCourseId);
+    const canCheckDraft = Boolean(conflictDraftClasses && currentRowKey);
+    if (!isOpen || students.length === 0 || (!canCheckCourse && !canCheckDraft)) {
+      setCheckingScheduleConflicts(false);
+      setScheduleConflictError('');
+      setStudentConflictsByIndex({});
+      return;
+    }
+
+    const candidatesWithIdx = students
+      .map((st, idx) => ({ st, idx }))
+      .filter(({ idx }) => !alreadyInClassIndices.has(idx));
+
+    if (candidatesWithIdx.length === 0) {
+      setCheckingScheduleConflicts(false);
+      setScheduleConflictError('');
+      setStudentConflictsByIndex({});
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setCheckingScheduleConflicts(true);
+      setScheduleConflictError('');
+      try {
+        let map: Record<number, StudentScheduleConflictDto> = {};
+        if (canCheckCourse && conflictCourseId) {
+          const res = await classService.checkStudentScheduleConflicts({
+            courseId: Number(conflictCourseId),
+            students: candidatesWithIdx.map((x) => x.st),
+          });
+          if (cancelled) return;
+          (res.conflicts || []).forEach((c) => {
+            const origIdx = candidatesWithIdx[c.studentIndex]?.idx;
+            if (origIdx !== undefined) {
+              map[origIdx] = c;
+            }
+          });
+        } else if (canCheckDraft && conflictDraftClasses && currentRowKey) {
+          const classesPayload = conflictDraftClasses
+            .map((cls) => ({
+              rowKey: cls.rowKey,
+              className: cls.className,
+              subjectName: cls.subjectName,
+              lessons: (cls.lessons || []).filter(
+                (l) => Boolean(l.lessonDate) && l.startPeriod >= 1 && l.numPeriods >= 1
+              ),
+              students: cls.rowKey === currentRowKey ? students : cls.students,
+            }))
+            .filter((cls) => cls.lessons.length > 0 && cls.students.length > 0);
+
+          if (classesPayload.some((c) => c.rowKey === currentRowKey)) {
+            const res = await classService.checkStudentScheduleConflicts({ classes: classesPayload });
+            if (cancelled) return;
+            (res.conflicts || [])
+              .filter((c) => c.rowKey === currentRowKey)
+              .forEach((c) => {
+                map[c.studentIndex] = c;
+              });
+          }
+        }
+        setStudentConflictsByIndex(map);
+      } catch (err) {
+        if (cancelled) return;
+        console.error('Lỗi kiểm tra trùng lịch học sinh viên:', err);
+        setScheduleConflictError('Không thể kiểm tra trùng lịch học của sinh viên với máy chủ.');
+      } finally {
+        if (!cancelled) setCheckingScheduleConflicts(false);
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isOpen, students, conflictCourseId, conflictDraftClasses, currentRowKey, alreadyInClassIndices]);
+
   if (!isOpen) return null;
 
   const processStudentFile = async (file: File) => {
@@ -361,17 +460,26 @@ export default function StudentListPreviewModal({
 
   const handleConfirmClick = () => {
     if (!onConfirm) return;
+    if (hasScheduleConflicts && !acceptScheduleConflicts) {
+      return;
+    }
     if (alreadyInClassIndices.size > 0) {
       setShowAlreadyInClassConfirmModal(true);
       return;
     }
-    onConfirm(students);
+    onConfirm(students, acceptScheduleConflicts);
   };
 
+  const conflictEntries = Object.values(studentConflictsByIndex);
+  const hasScheduleConflicts = conflictEntries.length > 0;
   const hasAnyValidationError = !validation.isValid || invalidDobIndices.size > 0;
   const blockedByNonExistent =
     requireExistingAccounts &&
     (checkingExistence || !existenceChecked || Boolean(existenceError) || nonExistentRows.length > 0);
+  const blockedByScheduleConflict =
+    checkingScheduleConflicts ||
+    Boolean(scheduleConflictError) ||
+    (hasScheduleConflicts && !acceptScheduleConflicts);
 
   return createPortal(
     <>
@@ -469,6 +577,33 @@ export default function StudentListPreviewModal({
               )}
             </div>
           )}
+          {checkingScheduleConflicts && (
+            <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-[#0055c9] text-[11px] font-bold animate-pulse">
+              Đang kiểm tra trùng lịch học của sinh viên với các môn khác...
+            </div>
+          )}
+          {scheduleConflictError && (
+            <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold">
+              {scheduleConflictError}
+            </div>
+          )}
+          {hasScheduleConflicts && (
+            <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-[11px] font-semibold space-y-0.5">
+              <div>
+                Phát hiện <strong>{conflictEntries.length} sinh viên</strong> bị trùng lịch học với môn khác:
+              </div>
+              {conflictEntries.slice(0, 3).map((c, i) => (
+                <div key={i} className="text-[11px] pl-4">
+                  • <strong>{c.studentName || c.studentId || c.email}</strong>: {c.message}
+                </div>
+              ))}
+              {conflictEntries.length > 3 && (
+                <div className="text-[10px] italic pl-4">
+                  ... và {conflictEntries.length - 3} sinh viên bị trùng lịch khác (xem chi tiết ở bảng bên dưới).
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Editable Table */}
           <div className="overflow-y-auto flex-1 border border-slate-200 rounded-xl bg-white">
@@ -484,6 +619,9 @@ export default function StudentListPreviewModal({
                     <th className="px-2 py-2 min-w-[105px]">SĐT</th>
                     <th className="px-2 py-2 min-w-[110px]">Ngày sinh (dd/MM/yyyy)</th>
                     <th className="px-2 py-2 min-w-[105px]">Lớp DN</th>
+                    {hasScheduleConflicts && (
+                      <th className="px-2 py-2 min-w-[195px]">Cảnh báo lịch học</th>
+                    )}
                     <th className="px-2 py-2 text-center w-10">Xóa</th>
                   </tr>
                 </thead>
@@ -494,8 +632,11 @@ export default function StudentListPreviewModal({
                     const isDup = dupSet.has(idx);
                     const isNonExistent = nonExistentIndices.has(idx);
                     const isAlreadyInClass = alreadyInClassIndices.has(idx);
+                    const scheduleConflict = studentConflictsByIndex[idx];
                     const rowClass = isBadEmail || isBadDob || isAlreadyInClass
                       ? 'bg-rose-50/80 hover:bg-rose-100/60'
+                      : scheduleConflict
+                      ? 'bg-amber-50/90 hover:bg-amber-100/60'
                       : isNonExistent
                       ? 'bg-amber-50/90 hover:bg-amber-100/60'
                       : isDup
@@ -508,6 +649,8 @@ export default function StudentListPreviewModal({
                         title={
                           isAlreadyInClass
                             ? 'Sinh viên này đã tồn tại trong lớp'
+                            : scheduleConflict
+                            ? scheduleConflict.message
                             : isNonExistent
                             ? 'Sinh viên này chưa tồn tại trong hệ thống'
                             : undefined
@@ -585,6 +728,25 @@ export default function StudentListPreviewModal({
                             className="w-full px-2 py-1 rounded-lg border border-slate-200 bg-white font-semibold focus:outline-none focus:border-[#0055c9]"
                           />
                         </td>
+                        {hasScheduleConflicts && (
+                          <td className="px-2 py-1.5">
+                            {scheduleConflict ? (
+                              <span
+                                title={(scheduleConflict.details || [])
+                                  .map(
+                                    (d) =>
+                                      `Ngày ${d.lessonDate}: Tiết ${d.targetStartPeriod}-${d.targetEndPeriod} trùng Tiết ${d.conflictStartPeriod}-${d.conflictEndPeriod} (${d.conflictSubjectName})`
+                                  )
+                                  .join('\n')}
+                                className="inline-block text-[10px] font-bold text-amber-800 bg-amber-100 border border-amber-300 px-2 py-1 rounded-lg leading-snug"
+                              >
+                                ⚠️ {scheduleConflict.message}
+                              </span>
+                            ) : (
+                              <span className="text-[10px] text-emerald-700 font-semibold">✓ Không trùng</span>
+                            )}
+                          </td>
+                        )}
                         <td className="px-1.5 py-1.5 text-center">
                           <button
                             type="button"
@@ -674,6 +836,17 @@ export default function StudentListPreviewModal({
                   ⛔ Có {alreadyInClassIndices.size} sinh viên đã tồn tại trong lớp
                 </span>
               )}
+              {hasScheduleConflicts && onConfirm && (
+                <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={acceptScheduleConflicts}
+                    onChange={(e) => setAcceptScheduleConflicts(e.target.checked)}
+                    className="w-4 h-4 accent-[#0055c9] cursor-pointer"
+                  />
+                  <span>Chấp nhận cho sinh viên trùng lịch học</span>
+                </label>
+              )}
             </div>
 
             <div className="flex justify-end gap-2.5 shrink-0">
@@ -694,7 +867,8 @@ export default function StudentListPreviewModal({
                       confirmLoading ||
                       students.length === 0 ||
                       hasAnyValidationError ||
-                      blockedByNonExistent
+                      blockedByNonExistent ||
+                      blockedByScheduleConflict
                     }
                     className="btn-primary px-6 py-2.5 text-xs font-bold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
@@ -793,7 +967,7 @@ export default function StudentListPreviewModal({
                     type="button"
                     onClick={() => {
                       setShowAlreadyInClassConfirmModal(false);
-                      onConfirm?.(studentsToAdd);
+                      onConfirm?.(studentsToAdd, acceptScheduleConflicts);
                     }}
                     className="btn-primary flex-1 py-2.5 text-xs font-bold shadow-md cursor-pointer"
                   >

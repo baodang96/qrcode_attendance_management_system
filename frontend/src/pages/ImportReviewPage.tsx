@@ -16,6 +16,8 @@ interface ValidatedStudent {
   isValid: boolean;
   // Chuỗi mô tả chi tiết lý do hợp lệ hoặc nguyên nhân bị từ chối / trùng lặp
   reason?: string;
+  // Thông báo trùng lịch học với môn khác nếu có
+  scheduleConflictMessage?: string;
 }
 
 /**
@@ -63,6 +65,8 @@ export default function ImportReviewPage() {
   const [showValidationModal, setShowValidationModal] = useState(false);
   // State lưu mảng kết quả kiểm tra hợp lệ kèm lý do chi tiết của từng sinh viên để hiển thị trong modal đối soát
   const [validationResults, setValidationResults] = useState<ValidatedStudent[]>([]);
+  // State xác nhận chấp nhận cho sinh viên bị trùng lịch học (chỉ dùng khi phát hiện trùng lịch)
+  const [acceptScheduleConflicts, setAcceptScheduleConflicts] = useState(false);
 
   // State điều khiển việc đóng/mở hộp thoại tạo lớp học phần mới (CreateCourseModal) dành riêng cho Quản trị viên
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -224,8 +228,19 @@ export default function ImportReviewPage() {
    * @author baodang96
    */
   const proceedClassRosterValidation = async () => {
+    setAcceptScheduleConflicts(false);
     // Danh sách sinh viên hiện đang thuộc lớp học phần được chọn tải từ máy chủ (trả về mảng rỗng nếu gọi API lỗi)
-    const existingRoster = await classService.getClassGroupStudents(selectedClassId).catch(() => []);
+    const [existingRoster, conflictRes] = await Promise.all([
+      classService.getClassGroupStudents(selectedClassId).catch(() => []),
+      classService.checkStudentScheduleConflicts({
+        courseId: Number(selectedClassId),
+        students,
+      }),
+    ]);
+    const conflictByIdx = new Map<number, string>();
+    (conflictRes.conflicts || []).forEach((c) => {
+      conflictByIdx.set(c.studentIndex, c.message);
+    });
     // Tập hợp các mã số sinh viên đã chuẩn hóa chữ thường của lớp hiện tại dùng để kiểm tra trùng MSSV nhanh
     const existingIds = new Set(existingRoster.map((s) => s.studentId?.toLowerCase().trim()));
     // Tập hợp các địa chỉ email đã chuẩn hóa chữ thường của lớp hiện tại dùng để kiểm tra trùng Email nhanh
@@ -237,7 +252,7 @@ export default function ImportReviewPage() {
     const seenImportEmails = new Set<string>();
 
     // Mảng lưu kết quả đánh giá hợp lệ và nguyên nhân chi tiết của từng sinh viên sau khi đối soát
-    const results: ValidatedStudent[] = students.map((s) => {
+    const results: ValidatedStudent[] = students.map((s, idx) => {
       // Mã số sinh viên của dòng đang xét đã chuyển về chữ thường và loại bỏ khoảng trắng hai đầu
       const normId = s.studentId?.toLowerCase().trim();
       // Địa chỉ email của dòng đang xét đã chuyển về chữ thường và loại bỏ khoảng trắng hai đầu
@@ -261,7 +276,13 @@ export default function ImportReviewPage() {
 
       if (normId) seenImportIds.add(normId);
       if (normEmail) seenImportEmails.add(normEmail);
-      return { student: s, isValid: true, reason: 'Hợp lệ (Chưa có trong lớp)' };
+      const conflictMsg = conflictByIdx.get(idx);
+      return {
+        student: s,
+        isValid: true,
+        reason: conflictMsg || 'Hợp lệ (Chưa có trong lớp)',
+        scheduleConflictMessage: conflictMsg,
+      };
     });
 
     setValidationResults(results);
@@ -361,7 +382,7 @@ export default function ImportReviewPage() {
     const selectedGroup = classGroups.find((g) => String(g.id) === String(selectedClassId));
 
     try {
-      await classService.addStudentsToClassGroup(selectedClassId, validStudents);
+      await classService.addStudentsToClassGroup(selectedClassId, validStudents, acceptScheduleConflicts);
       alert(`Thành công! Đã chèn thêm ${validStudents.length} sinh viên hợp lệ vào lớp "${selectedGroup?.name || 'đã chọn'}".`);
       setShowValidationModal(false);
       navigate(`/classes/${selectedClassId}/students`, {
@@ -782,23 +803,43 @@ export default function ImportReviewPage() {
                   {validationResults.map((item, idx) => (
                     <tr
                       key={idx}
-                      className={item.isValid ? 'hover:bg-emerald-50/50' : 'bg-rose-50/40 hover:bg-rose-50/70'}
+                      className={
+                        !item.isValid
+                          ? 'bg-rose-50/40 hover:bg-rose-50/70'
+                          : item.scheduleConflictMessage
+                          ? 'bg-amber-50/60 hover:bg-amber-50'
+                          : 'hover:bg-emerald-50/50'
+                      }
                     >
                       <td className="px-4 py-2.5 font-bold text-slate-500">{idx + 1}</td>
                       <td className="px-4 py-2.5 font-mono font-bold text-[#022448]">{item.student.studentId}</td>
                       <td className="px-4 py-2.5 font-bold text-[#022448]">{item.student.name}</td>
                       <td className="px-4 py-2.5 text-center">
                         {item.isValid ? (
-                          <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black uppercase tracking-wider">
-                             Hợp Lệ
-                          </span>
+                          item.scheduleConflictMessage ? (
+                            <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black uppercase tracking-wider">
+                              Trùng lịch học
+                            </span>
+                          ) : (
+                            <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black uppercase tracking-wider">
+                              Hợp Lệ
+                            </span>
+                          )
                         ) : (
                           <span className="px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 text-[10px] font-black uppercase tracking-wider">
-                             Trùng Lặp
+                            Trùng Lặp
                           </span>
                         )}
                       </td>
-                      <td className={`px-4 py-2.5 text-xs ${item.isValid ? 'text-emerald-700 font-semibold' : 'text-rose-700 font-bold'}`}>
+                      <td
+                        className={`px-4 py-2.5 text-xs ${
+                          !item.isValid
+                            ? 'text-rose-700 font-bold'
+                            : item.scheduleConflictMessage
+                            ? 'text-amber-800 font-bold'
+                            : 'text-emerald-700 font-semibold'
+                        }`}
+                      >
                         {item.reason}
                       </td>
                     </tr>
@@ -806,6 +847,23 @@ export default function ImportReviewPage() {
                 </tbody>
               </table>
             </div>
+
+            {validationResults.some((r) => r.isValid && Boolean(r.scheduleConflictMessage)) && (
+              <div className="p-3 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span className="font-bold">
+                  Có sinh viên bị trùng lịch học với môn khác trong danh sách hợp lệ.
+                </span>
+                <label className="inline-flex items-center gap-2 font-extrabold cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={acceptScheduleConflicts}
+                    onChange={(e) => setAcceptScheduleConflicts(e.target.checked)}
+                    className="w-4 h-4 accent-[#0055c9] cursor-pointer"
+                  />
+                  <span>Chấp nhận cho sinh viên trùng lịch học</span>
+                </label>
+              </div>
+            )}
 
             {/* Action Footer */}
             <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
@@ -820,7 +878,12 @@ export default function ImportReviewPage() {
               <button
                 type="button"
                 onClick={handleExecuteImportValidOnly}
-                disabled={submitting || validationResults.filter((r) => r.isValid).length === 0}
+                disabled={
+                  submitting ||
+                  validationResults.filter((r) => r.isValid).length === 0 ||
+                  (validationResults.some((r) => r.isValid && Boolean(r.scheduleConflictMessage)) &&
+                    !acceptScheduleConflicts)
+                }
                 className="btn-accent text-xs py-2.5 px-6 font-bold flex items-center gap-2 shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {submitting ? (

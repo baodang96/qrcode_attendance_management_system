@@ -8,9 +8,13 @@ import com.example.attendance.entity.User;
 import com.example.attendance.service.MessageService;
 import com.example.attendance.service.UserService;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 import java.util.Map;
@@ -145,6 +149,34 @@ public class MessageController {
     }
 
     /**
+     * API gửi tin nhắn kèm tối đa 5 tệp đính kèm (Ảnh JPG/PNG/WebP <= 5MB, PDF <= 10MB) lưu trữ trên AWS S3.
+     */
+    @PostMapping(value = "/send-with-attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<MessageDTO> sendMessageWithAttachments(
+            @RequestParam(value = "conversationId", required = false) Long conversationId,
+            @RequestParam(value = "courseId", required = false) Long courseId,
+            @RequestParam(value = "recipientId", required = false) Long recipientId,
+            @RequestParam(value = "content", required = false) String content,
+            @RequestParam("files") List<MultipartFile> files,
+            Authentication authentication) {
+        Long senderId = getUserId(authentication);
+        return ResponseEntity.ok(
+                messageService.sendMessageWithAttachments(senderId, conversationId, courseId, recipientId, content, files)
+        );
+    }
+
+    /**
+     * API làm mới cặp Presigned GET URL (viewUrl & downloadUrl) cho một tệp đính kèm khi URL cũ hết hạn.
+     */
+    @GetMapping("/attachments/{attachmentId}/urls")
+    public ResponseEntity<Map<String, Object>> refreshAttachmentUrls(
+            @PathVariable Long attachmentId,
+            Authentication authentication) {
+        Long userId = getUserId(authentication);
+        return ResponseEntity.ok(messageService.refreshAttachmentUrls(attachmentId, userId));
+    }
+
+    /**
      * API đánh dấu tất cả các tin nhắn chưa đọc từ đối phương trong một cuộc hội thoại thành trạng thái đã đọc.
      * Nhận conversationId từ đường dẫn và userId từ Authentication, gọi MessageService cập nhật trạng thái đọc
      * và trả về thông điệp xác nhận hoàn tất.
@@ -170,5 +202,17 @@ public class MessageController {
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, String>> handleIllegalArgument(IllegalArgumentException ex) {
         return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
+    }
+
+    @ExceptionHandler(IllegalStateException.class)
+    public ResponseEntity<Map<String, String>> handleIllegalState(IllegalStateException ex) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(Map.of("message", ex.getMessage()));
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<Map<String, String>> handleMaxUploadSize(MaxUploadSizeExceededException ex) {
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+                .body(Map.of("message", "Dung lượng tệp vượt quá giới hạn cho phép (Ảnh tối đa 5 MB, PDF tối đa 10 MB, tối đa 5 tệp/tin nhắn)"));
     }
 }

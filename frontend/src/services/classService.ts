@@ -42,6 +42,44 @@ export interface ClassGroupDto {
   isActive?: boolean;
 }
 
+export interface LecturerScheduleConflictDto {
+  rowKey: string;
+  lessonIndex: number;
+  lessonDate: string;
+  startPeriod: number;
+  endPeriod: number;
+  lecturerId: number;
+  lecturerName: string;
+  conflictCourseName: string;
+  conflictSubjectName: string;
+  conflictStartPeriod: number;
+  conflictEndPeriod: number;
+  conflictSource: 'DB' | 'BATCH';
+  message: string;
+}
+
+export interface StudentScheduleConflictDetailDto {
+  lessonDate: string;
+  targetStartPeriod: number;
+  targetEndPeriod: number;
+  conflictStartPeriod: number;
+  conflictEndPeriod: number;
+  conflictCourseName: string;
+  conflictSubjectName: string;
+  source: 'DB' | 'BATCH';
+}
+
+export interface StudentScheduleConflictDto {
+  rowKey: string;
+  studentIndex: number;
+  studentId: string;
+  studentName: string;
+  email: string;
+  conflictingSubjects: string[];
+  message: string;
+  details: StudentScheduleConflictDetailDto[];
+}
+
 /**
  * Cấu trúc dữ liệu khung giờ của một tiết học tiêu chuẩn trong ngày.
  * @author baodang96
@@ -473,6 +511,7 @@ export const classService = {
    */
   async createCourseSectionsBulk(payload: {
     semesterId: number;
+    acceptStudentScheduleConflicts?: boolean;
     classes: Array<{
       name: string;
       subjectId: number;
@@ -499,6 +538,50 @@ export const classService = {
     classes: ClassGroupDto[];
   }> {
     const res = await api.post('/admin/class-groups/bulk', payload);
+    return res.data;
+  },
+
+  async checkLecturerScheduleConflicts(
+    classes: Array<{
+      rowKey: string;
+      className: string;
+      lecturerId: number;
+      excludeCourseId?: number;
+      lessons: Array<{ lessonDate: string; startPeriod: number; numPeriods: number }>;
+    }>
+  ): Promise<{ hasConflicts: boolean; conflicts: LecturerScheduleConflictDto[] }> {
+    const res = await api.post('/admin/schedules/check-lecturer-conflicts', { classes });
+    return res.data;
+  },
+
+  async checkStudentScheduleConflicts(payload: {
+    courseId?: number;
+    students?: Array<{
+      studentId?: string;
+      name: string;
+      email: string;
+      gender?: string;
+      phone?: string;
+      dob?: string;
+      classGroupName?: string;
+    }>;
+    classes?: Array<{
+      rowKey: string;
+      className: string;
+      subjectName?: string;
+      lessons: Array<{ lessonDate: string; startPeriod: number; numPeriods: number }>;
+      students: Array<{
+        studentId?: string;
+        name: string;
+        email: string;
+        gender?: string;
+        phone?: string;
+        dob?: string;
+        classGroupName?: string;
+      }>;
+    }>;
+  }): Promise<{ hasConflicts: boolean; conflicts: StudentScheduleConflictDto[] }> {
+    const res = await api.post('/students/check-schedule-conflicts', payload);
     return res.data;
   },
 
@@ -617,10 +700,13 @@ export const classService = {
    */
   async addStudentsToClassGroup(
     classGroupId: string,
-    students: Array<{ studentId: string; name: string; email: string; gender?: string; phone?: string; dob?: string; classGroupName?: string }>
+    students: Array<{ studentId: string; name: string; email: string; gender?: string; phone?: string; dob?: string; classGroupName?: string }>,
+    acceptScheduleConflicts: boolean = false
   ) {
     // Biến cục bộ lưu phản hồi HTTP sau khi thêm danh sách sinh viên vào lớp học phần
-    const res = await api.post(`/class-groups/${classGroupId}/students`, students);
+    const res = await api.post(`/class-groups/${classGroupId}/students`, students, {
+      params: { acceptScheduleConflicts },
+    });
     return res.data;
   },
 

@@ -258,6 +258,24 @@ export interface ReportResponse {
 // REAL-TIME MESSAGING & NOTIFICATION TYPES
 // ==========================================
 
+export interface MessageAttachmentDto {
+  id: number;
+  type: 'IMAGE' | 'PDF';
+  fileName: string;
+  contentType: string;
+  fileSize: number;
+  viewUrl: string;
+  downloadUrl: string;
+}
+
+export interface LocalAttachmentFile {
+  uri: string;
+  name: string;
+  mimeType: string;
+  size?: number;
+  kind: 'IMAGE' | 'PDF';
+}
+
 export interface MessageDto {
   id: number;
   conversationId: number;
@@ -265,6 +283,8 @@ export interface MessageDto {
   senderName: string;
   senderRole: 'STUDENT' | 'LECTURER' | 'ADMIN' | string;
   content: string;
+  messageType?: 'TEXT' | 'IMAGE' | 'PDF' | 'MIXED';
+  attachments?: MessageAttachmentDto[];
   isRead: boolean;
   createdAt: string;
 }

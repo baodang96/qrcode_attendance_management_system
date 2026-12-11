@@ -8,6 +8,16 @@ import api from './api';
  * Cấu trúc dữ liệu của một tin nhắn đơn lẻ trong cuộc hội thoại.
  * @author baodang96
  */
+export interface MessageAttachmentItem {
+  id: number;
+  type: 'IMAGE' | 'PDF';
+  fileName: string;
+  contentType: string;
+  fileSize: number;
+  viewUrl: string;
+  downloadUrl: string;
+}
+
 export interface MessageItem {
   // Mã định danh duy nhất của tin nhắn
   id: number;
@@ -21,6 +31,10 @@ export interface MessageItem {
   senderRole: string;
   // Nội dung văn bản của tin nhắn
   content: string;
+  // Loại tin nhắn (TEXT, IMAGE, PDF, MIXED)
+  messageType?: 'TEXT' | 'IMAGE' | 'PDF' | 'MIXED';
+  // Danh sách tệp đính kèm (Ảnh / PDF)
+  attachments?: MessageAttachmentItem[];
   // Cờ đánh dấu người nhận đã đọc tin nhắn này hay chưa
   isRead: boolean;
   // Thời điểm tin nhắn được tạo (chuỗi thời gian ISO)
@@ -127,6 +141,53 @@ export const chatService = {
   async sendMessage(payload: SendMessagePayload): Promise<MessageItem> {
     // Biến cục bộ lưu phản hồi HTTP trả về thông tin tin nhắn vừa gửi thành công
     const response = await api.post('/messages/send', payload);
+    return response.data;
+  },
+
+  /**
+   * Gửi tin nhắn kèm tối đa 5 tệp đính kèm (Ảnh JPG/PNG/WebP <= 5MB, PDF <= 10MB).
+   */
+  async sendMessageWithAttachments(
+    params: { conversationId?: number; courseId?: number; recipientId?: number; content?: string },
+    files: File[],
+    onUploadProgress?: (percent: number) => void
+  ): Promise<MessageItem> {
+    const formData = new FormData();
+    if (params.conversationId !== undefined) {
+      formData.append('conversationId', String(params.conversationId));
+    }
+    if (params.courseId !== undefined) {
+      formData.append('courseId', String(params.courseId));
+    }
+    if (params.recipientId !== undefined) {
+      formData.append('recipientId', String(params.recipientId));
+    }
+    if (params.content !== undefined && params.content.trim().length > 0) {
+      formData.append('content', params.content.trim());
+    }
+    files.forEach((file) => {
+      formData.append('files', file);
+    });
+
+    const response = await api.post('/messages/send-with-attachments', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress: (progressEvent) => {
+        if (onUploadProgress && progressEvent.total) {
+          const percent = Math.min(100, Math.round((progressEvent.loaded * 100) / progressEvent.total));
+          onUploadProgress(percent);
+        }
+      },
+    });
+    return response.data;
+  },
+
+  /**
+   * Làm mới cặp Presigned GET URL (viewUrl & downloadUrl) cho một tệp đính kèm khi URL cũ hết hạn.
+   */
+  async refreshAttachmentUrls(
+    attachmentId: number
+  ): Promise<{ attachmentId: number; viewUrl: string; downloadUrl: string }> {
+    const response = await api.get(`/messages/attachments/${attachmentId}/urls`);
     return response.data;
   },
 

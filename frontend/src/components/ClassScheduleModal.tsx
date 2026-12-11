@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { classService } from '../services/classService';
 import ScheduleReviewEditor from './ScheduleReviewEditor';
 import { ParsedLessonRow, sortLessonsChronologically } from '../utils/scheduleUtils';
 
@@ -12,6 +13,8 @@ interface ClassScheduleModalProps {
   totalPeriods: number;
   semesterStartDate?: string;
   semesterEndDate?: string;
+  lecturerId?: string;
+  peerClassesSameLecturer?: Array<{ rowKey: string; className: string; lessons: ParsedLessonRow[] }>;
   onSave: (lessons: ParsedLessonRow[], fileName?: string) => void;
   onClose: () => void;
 }
@@ -29,17 +32,89 @@ export default function ClassScheduleModal({
   totalPeriods,
   semesterStartDate,
   semesterEndDate,
+  lecturerId,
+  peerClassesSameLecturer = [],
   onSave,
   onClose,
 }: ClassScheduleModalProps) {
   const [draftLessons, setDraftLessons] = useState<ParsedLessonRow[]>([]);
   const [draftFileName, setDraftFileName] = useState<string>('');
+  const [checkingLecturerConflicts, setCheckingLecturerConflicts] = useState(false);
+  const [lecturerConflictErrors, setLecturerConflictErrors] = useState<string[]>([]);
+  const [lecturerConflictRowErrors, setLecturerConflictRowErrors] = useState<Record<number, string>>({});
 
   useEffect(() => {
     if (!isOpen) return;
     setDraftLessons(lessons.map((l) => ({ ...l })));
     setDraftFileName(fileName || '');
   }, [isOpen, lessons, fileName]);
+
+  useEffect(() => {
+    if (!isOpen || !lecturerId || draftLessons.length === 0) {
+      setCheckingLecturerConflicts(false);
+      setLecturerConflictErrors([]);
+      setLecturerConflictRowErrors({});
+      return;
+    }
+    const validWithIdx = draftLessons
+      .map((l, origIdx) => ({ l, origIdx }))
+      .filter(({ l }) => Boolean(l.lessonDate) && l.startPeriod >= 1 && l.numPeriods >= 1);
+
+    if (validWithIdx.length === 0) {
+      setCheckingLecturerConflicts(false);
+      setLecturerConflictErrors([]);
+      setLecturerConflictRowErrors({});
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setCheckingLecturerConflicts(true);
+      try {
+        const classesPayload = [
+          {
+            rowKey: 'modal-current',
+            className: classNameLabel || 'Lớp hiện tại',
+            lecturerId: Number(lecturerId),
+            lessons: validWithIdx.map((x) => x.l),
+          },
+          ...peerClassesSameLecturer
+            .map((p) => ({
+              rowKey: p.rowKey,
+              className: p.className,
+              lecturerId: Number(lecturerId),
+              lessons: p.lessons.filter((l) => Boolean(l.lessonDate) && l.startPeriod >= 1 && l.numPeriods >= 1),
+            }))
+            .filter((p) => p.lessons.length > 0),
+        ];
+        const res = await classService.checkLecturerScheduleConflicts(classesPayload);
+        if (cancelled) return;
+        const errs: string[] = [];
+        const rowMap: Record<number, string> = {};
+        (res.conflicts || [])
+          .filter((c) => c.rowKey === 'modal-current')
+          .forEach((c) => {
+            if (!errs.includes(c.message)) errs.push(c.message);
+            const origIdx = validWithIdx[c.lessonIndex]?.origIdx;
+            if (origIdx !== undefined) {
+              rowMap[origIdx] = rowMap[origIdx] ? `${rowMap[origIdx]}; ${c.message}` : c.message;
+            }
+          });
+        setLecturerConflictErrors(errs);
+        setLecturerConflictRowErrors(rowMap);
+      } catch (err) {
+        if (cancelled) return;
+        console.error('Lỗi kiểm tra trùng lịch giảng viên:', err);
+      } finally {
+        if (!cancelled) setCheckingLecturerConflicts(false);
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isOpen, lecturerId, draftLessons, classNameLabel, peerClassesSameLecturer]);
 
   if (!isOpen) return null;
 
@@ -84,6 +159,9 @@ export default function ClassScheduleModal({
             semesterEndDate={semesterEndDate}
             initialFileName={draftFileName}
             onFileNameChange={setDraftFileName}
+            externalErrors={lecturerConflictErrors}
+            externalRowErrors={lecturerConflictRowErrors}
+            checkingExternal={checkingLecturerConflicts}
           />
         </div>
 

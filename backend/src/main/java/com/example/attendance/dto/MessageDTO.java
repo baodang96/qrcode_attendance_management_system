@@ -2,6 +2,8 @@ package com.example.attendance.dto;
 
 import com.example.attendance.entity.Message;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * DTO biểu diễn thông tin chi tiết của một tin nhắn trong cuộc trò chuyện giữa giảng viên và sinh viên,
@@ -21,6 +23,10 @@ public class MessageDTO {
     private String senderRole;
     // Nội dung văn bản của tin nhắn
     private String content;
+    // Loại tin nhắn (TEXT, IMAGE, PDF, MIXED)
+    private String messageType = "TEXT";
+    // Danh sách tệp đính kèm (Ảnh / PDF) kèm Presigned URL
+    private List<MessageAttachmentDTO> attachments = new ArrayList<>();
     // Trạng thái đánh dấu người nhận đã đọc tin nhắn hay chưa (true: đã đọc, false: chưa đọc)
     private Boolean isRead;
     // Thời điểm tin nhắn được khởi tạo và gửi đi trên hệ thống
@@ -39,12 +45,18 @@ public class MessageDTO {
      * Tác giả: baodang96
      */
     public MessageDTO(Message message) {
+        this(message, new ArrayList<>());
+    }
+
+    public MessageDTO(Message message, List<MessageAttachmentDTO> attachments) {
         this.id = message.getId();
         this.conversationId = message.getConversation().getId();
         this.senderId = message.getSender().getId();
         this.senderName = message.getSender().getName();
         this.senderRole = message.getSender().getRole().name();
-        this.content = message.getContent();
+        this.content = message.getContent() != null ? message.getContent() : "";
+        this.messageType = message.getMessageType().name();
+        this.attachments = attachments != null ? attachments : new ArrayList<>();
         this.isRead = message.getIsRead();
         this.createdAt = message.getCreatedAt();
     }
@@ -160,4 +172,12 @@ public class MessageDTO {
      * Tác giả: baodang96
      */
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
+
+    public String getMessageType() { return messageType; }
+    public void setMessageType(String messageType) { this.messageType = messageType; }
+
+    public List<MessageAttachmentDTO> getAttachments() { return attachments; }
+    public void setAttachments(List<MessageAttachmentDTO> attachments) {
+        this.attachments = attachments != null ? attachments : new ArrayList<>();
+    }
 }

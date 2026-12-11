@@ -10,6 +10,8 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
@@ -204,6 +206,20 @@ public class GlobalExceptionHandler {
      * @return Đối tượng ResponseEntity chứa JSON thông báo lỗi hệ thống với mã HTTP 500 (Internal Server Error)
      * @author baodang96
      */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<Map<String, Object>> handleMaxUploadSize(MaxUploadSizeExceededException ex) {
+        return buildResponse(
+                HttpStatus.PAYLOAD_TOO_LARGE,
+                "Dung lượng tệp vượt quá giới hạn cho phép (Ảnh tối đa 5 MB, PDF tối đa 10 MB, tối đa 5 tệp/tin nhắn).");
+    }
+
+    @ExceptionHandler(MissingServletRequestPartException.class)
+    public ResponseEntity<Map<String, Object>> handleMissingRequestPart(MissingServletRequestPartException ex) {
+        return buildResponse(
+                HttpStatus.BAD_REQUEST,
+                "Thiếu dữ liệu tệp đính kèm bắt buộc (" + ex.getRequestPartName() + ").");
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, Object>> handleGeneral(Exception ex) {
         log.error("Unhandled exception", ex);

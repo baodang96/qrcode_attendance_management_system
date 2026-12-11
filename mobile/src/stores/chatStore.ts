@@ -1,6 +1,37 @@
 import { create } from 'zustand';
-import { ConversationDto, MessageDto, SendMessageRequest } from '@/types';
+import {
+  ConversationDto,
+  LocalAttachmentFile,
+  MessageDto,
+  SendMessageRequest,
+} from '@/types';
 import messageService from '@/services/messageService';
+
+export function formatMessagePreview(msg: MessageDto): string {
+  const trimmed = msg.content?.trim();
+  if (trimmed) return trimmed;
+
+  const attachments = msg.attachments || [];
+  const images = attachments.filter((a) => a.type === 'IMAGE');
+  const pdfs = attachments.filter((a) => a.type === 'PDF');
+
+  if (images.length > 0 && pdfs.length > 0) {
+    return `[${images.length} ảnh, ${pdfs.length} PDF]`;
+  }
+  if (images.length === 1) {
+    return '[Hình ảnh]';
+  }
+  if (images.length > 1) {
+    return `[${images.length} hình ảnh]`;
+  }
+  if (pdfs.length === 1) {
+    return `[PDF] ${pdfs[0].fileName}`;
+  }
+  if (pdfs.length > 1) {
+    return `[${pdfs.length} tệp PDF]`;
+  }
+  return msg.content || '';
+}
 
 interface ChatState {
   conversations: ConversationDto[];
@@ -13,6 +44,15 @@ interface ChatState {
   fetchConversations: () => Promise<void>;
   fetchMessages: (conversationId: number, silent?: boolean) => Promise<void>;
   sendMessage: (request: SendMessageRequest) => Promise<void>;
+  sendMessageWithAttachments: (
+    params: {
+      conversationId?: number;
+      courseId?: number;
+      recipientId?: number;
+      content?: string;
+    },
+    files: LocalAttachmentFile[]
+  ) => Promise<void>;
   setActiveConversation: (id: number | null) => void;
   handleIncomingMessage: (msg: MessageDto, currentUserId: number) => void;
   markAsRead: (conversationId: number) => Promise<void>;
@@ -61,6 +101,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const sentMsg = await messageService.sendMessage(request);
       const convId = Number(sentMsg.conversationId ?? request.conversationId);
       if (!isNaN(convId) && convId > 0) {
+        const preview = formatMessagePreview(sentMsg);
         set((state) => {
           const currentMsgs = state.messages[convId] || [];
           const nextMsgs = currentMsgs.some((m) => m.id === sentMsg.id)
@@ -70,7 +111,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             c.id === convId
               ? {
                   ...c,
-                  lastMessage: sentMsg.content,
+                  lastMessage: preview,
                   lastMessageTime: sentMsg.createdAt,
                 }
               : c
@@ -86,6 +127,41 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }
     } catch (e) {
       console.error('Failed to send message:', e);
+      throw e;
+    }
+  },
+
+  sendMessageWithAttachments: async (params, files) => {
+    try {
+      const sentMsg = await messageService.sendMessageWithAttachments(params, files);
+      const convId = Number(sentMsg.conversationId ?? params.conversationId);
+      if (!isNaN(convId) && convId > 0) {
+        const preview = formatMessagePreview(sentMsg);
+        set((state) => {
+          const currentMsgs = state.messages[convId] || [];
+          const nextMsgs = currentMsgs.some((m) => m.id === sentMsg.id)
+            ? currentMsgs
+            : [...currentMsgs, sentMsg];
+          const updatedConvs = state.conversations.map((c) =>
+            c.id === convId
+              ? {
+                  ...c,
+                  lastMessage: preview,
+                  lastMessageTime: sentMsg.createdAt,
+                }
+              : c
+          );
+          return {
+            messages: {
+              ...state.messages,
+              [convId]: nextMsgs,
+            },
+            conversations: updatedConvs,
+          };
+        });
+      }
+    } catch (e) {
+      console.error('Failed to send message with attachments:', e);
       throw e;
     }
   },
@@ -116,12 +192,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // 2. Cập nhật lastMessage và unreadCount của conversation list
     const isCurrentActive = activeConversationId === convId;
     const isFromMe = senderId === Number(currentUserId);
+    const preview = formatMessagePreview(msg);
 
     const updatedConvs = conversations.map((c) => {
       if (c.id === convId) {
         return {
           ...c,
-          lastMessage: msg.content,
+          lastMessage: preview,
           lastMessageTime: msg.createdAt,
           unreadCount: isCurrentActive || isFromMe ? 0 : (c.unreadCount || 0) + 1,
         };

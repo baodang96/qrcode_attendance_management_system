@@ -2,7 +2,12 @@
  * Bộ tiện ích đọc, tạo file mẫu và kiểm tra hợp lệ cho danh sách lớp học phần nhập hàng loạt.
  */
 import * as XLSX from 'xlsx';
-import { ClassGroupDto, SemesterDto, SubjectDto } from '../services/classService';
+import {
+  ClassGroupDto,
+  SemesterDto,
+  StudentScheduleConflictDto,
+  SubjectDto,
+} from '../services/classService';
 import { ParsedStudent } from './fileUtils';
 import {
   ParsedLessonRow,
@@ -30,6 +35,13 @@ export interface DraftClassRow {
   nonExistentStudentCount?: number;
   checkingStudentExistence?: boolean;
   studentExistenceError?: string;
+  lecturerScheduleConflicts?: string[];
+  lecturerScheduleRowErrors?: Record<number, string>;
+  checkingLecturerConflicts?: boolean;
+  lecturerConflictCheckError?: string;
+  studentScheduleConflicts?: Record<number, StudentScheduleConflictDto>;
+  checkingStudentScheduleConflicts?: boolean;
+  studentScheduleConflictError?: string;
   serverError?: string;
 }
 
@@ -380,6 +392,16 @@ export function validateClassRows(
       }
     }
 
+    if (row.checkingLecturerConflicts) {
+      errs.push('Đang kiểm tra trùng lịch giảng viên...');
+    } else if (row.lecturerConflictCheckError) {
+      errs.push(row.lecturerConflictCheckError);
+    } else if (row.lecturerScheduleConflicts && row.lecturerScheduleConflicts.length > 0) {
+      row.lecturerScheduleConflicts.forEach((msg) => {
+        if (!errs.includes(msg)) errs.push(msg);
+      });
+    }
+
     if (row.serverError) {
       errs.push(`Lỗi từ máy chủ: ${row.serverError}`);
     }
@@ -388,6 +410,50 @@ export function validateClassRows(
       rowErrors[idx] = errs;
     }
   });
+
+  // Kiểm tra đồng bộ tức thì trùng lịch giảng viên giữa các lớp trong cùng bảng tải lên
+  for (let i = 0; i < rows.length; i++) {
+    for (let j = i + 1; j < rows.length; j++) {
+      const aRow = rows[i];
+      const bRow = rows[j];
+      if (!aRow.lecturerId || !bRow.lecturerId || String(aRow.lecturerId) !== String(bRow.lecturerId)) {
+        continue;
+      }
+      if (!aRow.lessons.length || !bRow.lessons.length) continue;
+
+      let foundMsgA: string | null = null;
+      let foundMsgB: string | null = null;
+      for (const a of aRow.lessons) {
+        if (!a.lessonDate || a.startPeriod < 1 || a.numPeriods < 1) continue;
+        const aEnd = a.startPeriod + a.numPeriods - 1;
+        for (const b of bRow.lessons) {
+          if (!b.lessonDate || b.lessonDate !== a.lessonDate || b.startPeriod < 1 || b.numPeriods < 1) continue;
+          const bEnd = b.startPeriod + b.numPeriods - 1;
+          if (a.startPeriod <= bEnd && b.startPeriod <= aEnd) {
+            const bLabel = bRow.name.trim() || `Lớp thứ ${j + 1}`;
+            const aLabel = aRow.name.trim() || `Lớp thứ ${i + 1}`;
+            foundMsgA = `Trùng lịch giảng viên ngày ${a.lessonDate}: Tiết ${a.startPeriod}-${aEnd} giao với lớp "${bLabel}" (Tiết ${b.startPeriod}-${bEnd}).`;
+            foundMsgB = `Trùng lịch giảng viên ngày ${b.lessonDate}: Tiết ${b.startPeriod}-${bEnd} giao với lớp "${aLabel}" (Tiết ${a.startPeriod}-${aEnd}).`;
+            break;
+          }
+        }
+        if (foundMsgA) break;
+      }
+
+      if (foundMsgA && foundMsgB) {
+        const listA = rowErrors[i] || [];
+        const hasServerBatchMsgA = (aRow.lecturerScheduleConflicts || []).some((m) => m.includes('trong danh sách'));
+        if (!hasServerBatchMsgA && !listA.includes(foundMsgA)) {
+          rowErrors[i] = [...listA, foundMsgA];
+        }
+        const listB = rowErrors[j] || [];
+        const hasServerBatchMsgB = (bRow.lecturerScheduleConflicts || []).some((m) => m.includes('trong danh sách'));
+        if (!hasServerBatchMsgB && !listB.includes(foundMsgB)) {
+          rowErrors[j] = [...listB, foundMsgB];
+        }
+      }
+    }
+  }
 
   const errorRowCount = Object.keys(rowErrors).length;
 

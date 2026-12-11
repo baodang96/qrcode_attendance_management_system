@@ -39,7 +39,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       supportsTablet: true,
       bundleIdentifier: 'vn.edu.iuh.attendance',
       infoPlist: {
-        NSCameraUsageDescription: 'Ứng dụng cần quyền sử dụng Camera để quét mã QR điểm danh.',
+        NSCameraUsageDescription: 'Ứng dụng cần quyền sử dụng Camera để quét mã QR điểm danh và chụp ảnh gửi tin nhắn.',
+        NSPhotoLibraryUsageDescription: 'Ứng dụng cần quyền truy cập thư viện ảnh để đính kèm hình ảnh trong tin nhắn.',
       },
     },
     android: {
@@ -70,6 +71,13 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         'expo-camera',
         {
           cameraPermission: 'Ứng dụng cần quyền sử dụng Camera để quét mã QR điểm danh.',
+        },
+      ],
+      [
+        'expo-image-picker',
+        {
+          photosPermission: 'Ứng dụng cần quyền truy cập thư viện ảnh để đính kèm hình ảnh trong tin nhắn.',
+          cameraPermission: 'Ứng dụng cần quyền sử dụng Camera để chụp ảnh gửi tin nhắn.',
         },
       ],
       [

@@ -1,6 +1,7 @@
 package com.example.attendance.service;
 
 import com.example.attendance.dto.ConversationDTO;
+import com.example.attendance.dto.MessageAttachmentDTO;
 import com.example.attendance.dto.MessageDTO;
 import com.example.attendance.dto.SendMessageRequest;
 import com.example.attendance.entity.*;
@@ -10,11 +11,17 @@ import org.slf4j.LoggerFactory;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
@@ -35,6 +42,12 @@ public class MessageService {
 
     // Repository thao tác dữ liệu bảng tin nhắn (Message) trong cơ sở dữ liệu
     private final MessageRepository messageRepository;
+
+    // Repository thao tác dữ liệu tệp đính kèm tin nhắn (MessageAttachment)
+    private final MessageAttachmentRepository messageAttachmentRepository;
+
+    // Dịch vụ lưu trữ tệp đính kèm trên AWS S3 và sinh Presigned GET URL
+    private final S3StorageService s3StorageService;
 
     // Repository truy vấn thông tin người dùng (Sinh viên, Giảng viên, Quản trị viên)
     private final UserRepository userRepository;
@@ -67,6 +80,8 @@ public class MessageService {
      */
     public MessageService(ConversationRepository conversationRepository,
                           MessageRepository messageRepository,
+                          MessageAttachmentRepository messageAttachmentRepository,
+                          S3StorageService s3StorageService,
                           UserRepository userRepository,
                           CourseRepository courseRepository,
                           StudentEnrollmentRepository studentEnrollmentRepository,
@@ -74,6 +89,8 @@ public class MessageService {
                           SimpMessagingTemplate messagingTemplate) {
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
+        this.messageAttachmentRepository = messageAttachmentRepository;
+        this.s3StorageService = s3StorageService;
         this.userRepository = userRepository;
         this.courseRepository = courseRepository;
         this.studentEnrollmentRepository = studentEnrollmentRepository;
@@ -178,18 +195,32 @@ public class MessageService {
      */
     @Transactional(readOnly = true)
     public List<ConversationDTO> getConversationsForUser(Long userId) {
-        // Danh sách các thực thể cuộc hội thoại mà người dùng có tham gia được lấy từ cơ sở dữ liệu
         List<Conversation> conversations = conversationRepository.findAllByUserId(userId);
-        // Danh sách kết quả các DTO hội thoại đã bổ sung thông tin tin nhắn cuối và số tin chưa đọc
         List<ConversationDTO> dtos = new ArrayList<>();
 
-        // Duyệt qua từng cuộc hội thoại conv để tổng hợp tin nhắn cuối cùng và số lượng chưa đọc
+        Map<Long, Message> lastMessageByConvId = new HashMap<>();
+        List<Long> lastMessageIds = new ArrayList<>();
         for (Conversation conv : conversations) {
-            // Tin nhắn gần đây nhất trong cuộc hội thoại hiện tại (hoặc null nếu hội thoại chưa có tin nhắn nào)
             Message lastMsg = messageRepository.findFirstByConversationIdOrderByCreatedAtDesc(conv.getId()).orElse(null);
-            // Số lượng tin nhắn chưa đọc trong cuộc hội thoại không phải do chính người dùng hiện tại gửi
+            if (lastMsg != null) {
+                lastMessageByConvId.put(conv.getId(), lastMsg);
+                lastMessageIds.add(lastMsg.getId());
+            }
+        }
+
+        Map<Long, List<MessageAttachment>> attachmentsByMsgId = lastMessageIds.isEmpty()
+                ? Collections.emptyMap()
+                : messageAttachmentRepository.findByMessageIdInOrderByDisplayOrderAscIdAsc(lastMessageIds)
+                        .stream()
+                        .collect(Collectors.groupingBy(a -> a.getMessage().getId()));
+
+        for (Conversation conv : conversations) {
+            Message lastMsg = lastMessageByConvId.get(conv.getId());
+            List<MessageAttachment> lastAttachments = lastMsg != null
+                    ? attachmentsByMsgId.getOrDefault(lastMsg.getId(), Collections.emptyList())
+                    : Collections.emptyList();
             long unread = messageRepository.countByConversationIdAndSenderIdNotAndIsReadFalse(conv.getId(), userId);
-            dtos.add(ConversationDTO.from(conv, userId, lastMsg, unread));
+            dtos.add(ConversationDTO.from(conv, userId, lastMsg, lastAttachments, unread));
         }
 
         return dtos;
@@ -220,10 +251,228 @@ public class MessageService {
             throw new IllegalArgumentException("Bạn không có quyền truy cập cuộc hội thoại này");
         }
 
-        return messageRepository.findByConversationIdOrderByCreatedAtAsc(conversationId)
+        List<Message> messages = messageRepository.findByConversationIdOrderByCreatedAtAsc(conversationId);
+        if (messages.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        List<Long> messageIds = messages.stream().map(Message::getId).collect(Collectors.toList());
+        Map<Long, List<MessageAttachment>> attachmentsByMsgId = messageAttachmentRepository
+                .findByMessageIdInOrderByDisplayOrderAscIdAsc(messageIds)
                 .stream()
-                .map(MessageDTO::new)
+                .collect(Collectors.groupingBy(a -> a.getMessage().getId()));
+
+        return messages.stream()
+                .map(msg -> toMessageDTO(msg, attachmentsByMsgId.getOrDefault(msg.getId(), Collections.emptyList())))
                 .collect(Collectors.toList());
+    }
+
+    /**
+     * Gửi tin nhắn kèm nhiều tệp đính kèm (Ảnh JPG/PNG/WebP <= 5MB, PDF <= 10MB, tối đa 5 tệp/tin nhắn).
+     * Thực hiện kiểm tra toàn bộ tệp trước khi upload lên AWS S3, tự động rollback xóa S3 nếu lưu CSDL thất bại.
+     */
+    @Transactional
+    public MessageDTO sendMessageWithAttachments(Long senderId,
+                                                 Long conversationId,
+                                                 Long courseId,
+                                                 Long recipientId,
+                                                 String content,
+                                                 List<MultipartFile> files) {
+        List<MultipartFile> validInputFiles = files == null
+                ? Collections.emptyList()
+                : files.stream().filter(Objects::nonNull).collect(Collectors.toList());
+
+        if (validInputFiles.isEmpty()) {
+            throw new IllegalArgumentException("Vui lòng chọn ít nhất một tệp đính kèm");
+        }
+        if (validInputFiles.size() > S3StorageService.MAX_FILES_PER_MESSAGE) {
+            throw new IllegalArgumentException("Mỗi tin nhắn chỉ được gửi tối đa "
+                    + S3StorageService.MAX_FILES_PER_MESSAGE + " tệp đính kèm");
+        }
+
+        Conversation conversation = resolveAndAuthorizeConversationForSend(senderId, conversationId, courseId, recipientId);
+
+        User sender = userRepository.findById(senderId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy người gửi"));
+
+        // Kiểm tra toàn bộ tệp (dung lượng + Magic Bytes) trước khi upload lên S3
+        List<S3StorageService.ValidatedAttachment> validatedList = new ArrayList<>();
+        for (MultipartFile file : validInputFiles) {
+            validatedList.add(s3StorageService.validateFile(file));
+        }
+
+        if (!s3StorageService.isEnabled()) {
+            throw new IllegalStateException("Chức năng lưu trữ tệp AWS S3 chưa được cấu hình trên máy chủ");
+        }
+
+        List<String> uploadedKeys = new ArrayList<>();
+        boolean syncRegistered = false;
+        Message savedMessage;
+        try {
+            String trimmedContent = content != null ? content.trim() : "";
+            Message message = new Message(conversation, sender, trimmedContent);
+            message.setMessageType(resolveMessageType(validatedList));
+
+            int order = 0;
+            for (S3StorageService.ValidatedAttachment validated : validatedList) {
+                String s3Key = s3StorageService.uploadChatAttachment(conversation.getId(), validated);
+                uploadedKeys.add(s3Key);
+                MessageAttachment attachment = new MessageAttachment(
+                        message,
+                        validated.type(),
+                        s3Key,
+                        validated.originalFileName(),
+                        validated.contentType(),
+                        validated.fileSize(),
+                        order++
+                );
+                message.addAttachment(attachment);
+            }
+
+            savedMessage = messageRepository.save(message);
+            conversation.setUpdatedAt(Instant.now());
+            conversationRepository.save(conversation);
+
+            MessageDTO dto = toMessageDTO(savedMessage, savedMessage.getAttachments());
+            String previewText = ConversationDTO.buildLastMessagePreview(savedMessage, savedMessage.getAttachments());
+
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                final List<String> keysForCleanup = new ArrayList<>(uploadedKeys);
+                final Message committedMessage = savedMessage;
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        dispatchRealtimeAndPush(conversation, sender, committedMessage, dto, previewText);
+                    }
+
+                    @Override
+                    public void afterCompletion(int status) {
+                        if (status != STATUS_COMMITTED) {
+                            s3StorageService.deleteObjects(keysForCleanup);
+                        }
+                    }
+                });
+                syncRegistered = true;
+            } else {
+                dispatchRealtimeAndPush(conversation, sender, savedMessage, dto, previewText);
+            }
+
+            return dto;
+        } catch (RuntimeException ex) {
+            if (!syncRegistered) {
+                s3StorageService.deleteObjects(uploadedKeys);
+            }
+            throw ex;
+        }
+    }
+
+    /**
+     * Làm mới cặp Presigned GET URL (viewUrl & downloadUrl) cho một tệp đính kèm khi URL cũ hết hạn.
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> refreshAttachmentUrls(Long attachmentId, Long currentUserId) {
+        MessageAttachment attachment = messageAttachmentRepository.findByIdWithConversation(attachmentId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy tệp đính kèm"));
+
+        Conversation conversation = attachment.getMessage().getConversation();
+        if (!conversation.getStudent().getId().equals(currentUserId)
+                && !conversation.getLecturer().getId().equals(currentUserId)) {
+            throw new IllegalArgumentException("Bạn không có quyền truy cập tệp đính kèm này");
+        }
+
+        if (!s3StorageService.isEnabled()) {
+            throw new IllegalStateException("Chức năng lưu trữ tệp AWS S3 chưa được cấu hình trên máy chủ");
+        }
+
+        String viewUrl = s3StorageService.generateViewUrl(attachment.getS3Key(), attachment.getContentType());
+        String downloadUrl = s3StorageService.generateDownloadUrl(
+                attachment.getS3Key(), attachment.getContentType(), attachment.getFileName());
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("attachmentId", attachment.getId());
+        result.put("viewUrl", viewUrl);
+        result.put("downloadUrl", downloadUrl);
+        return result;
+    }
+
+    private Conversation resolveAndAuthorizeConversationForSend(Long senderId,
+                                                                Long conversationId,
+                                                                Long courseId,
+                                                                Long recipientId) {
+        Conversation conversation;
+        if (conversationId != null) {
+            conversation = conversationRepository.findById(conversationId)
+                    .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy cuộc hội thoại"));
+
+            if (!conversation.getStudent().getId().equals(senderId) &&
+                !conversation.getLecturer().getId().equals(senderId)) {
+                throw new IllegalArgumentException("Bạn không tham gia cuộc hội thoại này");
+            }
+        } else if (courseId != null && recipientId != null) {
+            conversation = getOrCreateConversation(courseId, senderId, recipientId);
+        } else {
+            throw new IllegalArgumentException("Cần cung cấp conversationId hoặc courseId và recipientId");
+        }
+
+        if (conversation.getCourse() != null && conversation.getCourse().getSemester() != null
+                && conversation.getCourse().getSemester().getEndDate() != null
+                && java.time.LocalDate.now().isAfter(conversation.getCourse().getSemester().getEndDate())) {
+            throw new IllegalArgumentException("Học kỳ của lớp học phần này đã kết thúc. Cuộc trò chuyện đang ở chế độ chỉ xem, không thể gửi tin nhắn mới");
+        }
+        return conversation;
+    }
+
+    private MessageType resolveMessageType(List<S3StorageService.ValidatedAttachment> validatedList) {
+        boolean hasImage = validatedList.stream().anyMatch(v -> v.type() == AttachmentType.IMAGE);
+        boolean hasPdf = validatedList.stream().anyMatch(v -> v.type() == AttachmentType.PDF);
+        if (hasImage && hasPdf) {
+            return MessageType.MIXED;
+        }
+        return hasPdf ? MessageType.PDF : MessageType.IMAGE;
+    }
+
+    private MessageDTO toMessageDTO(Message message, List<MessageAttachment> attachments) {
+        List<MessageAttachmentDTO> attachmentDTOs = new ArrayList<>();
+        if (attachments != null && !attachments.isEmpty()) {
+            for (MessageAttachment att : attachments) {
+                String viewUrl = s3StorageService.generateViewUrl(att.getS3Key(), att.getContentType());
+                String downloadUrl = s3StorageService.generateDownloadUrl(
+                        att.getS3Key(), att.getContentType(), att.getFileName());
+                attachmentDTOs.add(new MessageAttachmentDTO(att, viewUrl, downloadUrl));
+            }
+        }
+        return new MessageDTO(message, attachmentDTOs);
+    }
+
+    private void dispatchRealtimeAndPush(Conversation conversation,
+                                         User sender,
+                                         Message message,
+                                         MessageDTO dto,
+                                         String notificationBody) {
+        User recipient = conversation.getStudent().getId().equals(sender.getId())
+                ? conversation.getLecturer()
+                : conversation.getStudent();
+
+        try {
+            messagingTemplate.convertAndSend("/queue/messages/" + recipient.getId(), dto);
+            messagingTemplate.convertAndSend("/queue/messages/" + sender.getId(), dto);
+            log.info("Broadcasted message {} via WebSocket to recipient {} and sender {}",
+                    message.getId(), recipient.getId(), sender.getId());
+        } catch (Exception e) {
+            log.warn("Failed to broadcast WebSocket message: {}", e.getMessage());
+        }
+
+        try {
+            String notiTitle = sender.getName() + " (" + conversation.getCourse().getName() + ")";
+            Map<String, String> data = Map.of(
+                    "type", "MESSAGE",
+                    "conversationId", conversation.getId().toString(),
+                    "senderId", sender.getId().toString()
+            );
+            notificationService.sendPushOnlyToUser(recipient.getId(), notiTitle, notificationBody, data);
+        } catch (Exception e) {
+            log.warn("Failed to trigger push notification for message: {}", e.getMessage());
+        }
     }
 
     /**

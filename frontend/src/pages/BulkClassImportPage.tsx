@@ -6,6 +6,7 @@ import {
   classService,
   ClassGroupDto,
   SemesterDto,
+  StudentScheduleConflictDto,
   SubjectDto,
 } from '../services/classService';
 import {
@@ -52,6 +53,8 @@ export default function BulkClassImportPage() {
   const [isDraggingClassFile, setIsDraggingClassFile] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [serverBannerError, setServerBannerError] = useState<string>('');
+  const [acceptStudentScheduleConflicts, setAcceptStudentScheduleConflicts] = useState(false);
+  const [studentScheduleCheckError, setStudentScheduleCheckError] = useState('');
 
   // Modal state cho lịch học và danh sách sinh viên của từng hàng
   const [scheduleModalRowKey, setScheduleModalRowKey] = useState<string | null>(null);
@@ -61,6 +64,8 @@ export default function BulkClassImportPage() {
   const rowScheduleInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const rowStudentInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const studentCheckSeqRef = useRef<Record<string, number>>({});
+  const lecturerCheckSeqRef = useRef<number>(0);
+  const studentScheduleSeqRef = useRef<number>(0);
   const rowsRef = useRef<DraftClassRow[]>(rows);
   rowsRef.current = rows;
 
@@ -119,6 +124,217 @@ export default function BulkClassImportPage() {
     () => rows.find((r) => r.key === studentModalRowKey) || null,
     [rows, studentModalRowKey]
   );
+
+  const lecturerCheckSignature = useMemo(
+    () =>
+      rows
+        .map((r) => `${r.key}|${r.lecturerId}|${r.name}|${JSON.stringify(r.lessons)}`)
+        .join(';;'),
+    [rows]
+  );
+
+  const studentScheduleCheckSignature = useMemo(
+    () =>
+      rows
+        .map(
+          (r) =>
+            `${r.key}|${r.subjectId}|${r.name}|${JSON.stringify(r.lessons)}|${JSON.stringify(
+              r.students.map((s) => `${s.studentId}|${s.email}|${s.name}`)
+            )}`
+        )
+        .join(';;'),
+    [rows]
+  );
+
+  // Kiểm tra trùng lịch giảng viên với DB và giữa các lớp trong bảng (debounce 350ms)
+  useEffect(() => {
+    const seq = ++lecturerCheckSeqRef.current;
+    const currentRows = rowsRef.current;
+    const classesPayload = currentRows
+      .filter((r) => r.lecturerId && r.lessons.length > 0)
+      .map((r) => ({
+        rowKey: r.key,
+        className: r.name.trim() || 'Lớp chưa đặt tên',
+        lecturerId: Number(r.lecturerId),
+        lessons: r.lessons.filter((l) => Boolean(l.lessonDate) && l.startPeriod >= 1 && l.numPeriods >= 1),
+      }))
+      .filter((c) => c.lessons.length > 0);
+
+    if (classesPayload.length === 0) {
+      setRows((prev) =>
+        prev.map((r) =>
+          r.checkingLecturerConflicts ||
+          r.lecturerConflictCheckError ||
+          (r.lecturerScheduleConflicts && r.lecturerScheduleConflicts.length > 0)
+            ? {
+                ...r,
+                checkingLecturerConflicts: false,
+                lecturerConflictCheckError: undefined,
+                lecturerScheduleConflicts: undefined,
+                lecturerScheduleRowErrors: undefined,
+              }
+            : r
+        )
+      );
+      return;
+    }
+
+    const activeKeys = new Set(classesPayload.map((c) => c.rowKey));
+    const timer = setTimeout(async () => {
+      setRows((prev) =>
+        prev.map((r) =>
+          activeKeys.has(r.key)
+            ? { ...r, checkingLecturerConflicts: true, lecturerConflictCheckError: undefined }
+            : {
+                ...r,
+                checkingLecturerConflicts: false,
+                lecturerConflictCheckError: undefined,
+                lecturerScheduleConflicts: undefined,
+                lecturerScheduleRowErrors: undefined,
+              }
+        )
+      );
+
+      try {
+        const res = await classService.checkLecturerScheduleConflicts(classesPayload);
+        if (lecturerCheckSeqRef.current !== seq) return;
+
+        const msgsByRow = new Map<string, string[]>();
+        const rowLessonErrs = new Map<string, Record<number, string>>();
+        (res.conflicts || []).forEach((c) => {
+          const list = msgsByRow.get(c.rowKey) || [];
+          if (!list.includes(c.message)) list.push(c.message);
+          msgsByRow.set(c.rowKey, list);
+
+          const lMap = rowLessonErrs.get(c.rowKey) || {};
+          lMap[c.lessonIndex] = lMap[c.lessonIndex] ? `${lMap[c.lessonIndex]}; ${c.message}` : c.message;
+          rowLessonErrs.set(c.rowKey, lMap);
+        });
+
+        setRows((prev) =>
+          prev.map((r) => ({
+            ...r,
+            checkingLecturerConflicts: false,
+            lecturerConflictCheckError: undefined,
+            lecturerScheduleConflicts: msgsByRow.get(r.key) || undefined,
+            lecturerScheduleRowErrors: rowLessonErrs.get(r.key) || undefined,
+          }))
+        );
+      } catch (err) {
+        if (lecturerCheckSeqRef.current !== seq) return;
+        console.error('Lỗi kiểm tra trùng lịch giảng viên:', err);
+        setRows((prev) =>
+          prev.map((r) =>
+            activeKeys.has(r.key)
+              ? {
+                  ...r,
+                  checkingLecturerConflicts: false,
+                  lecturerConflictCheckError: 'Không thể kiểm tra trùng lịch giảng viên với máy chủ.',
+                }
+              : r
+          )
+        );
+      }
+    }, 350);
+
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [lecturerCheckSignature]);
+
+  // Kiểm tra trùng lịch học của sinh viên trên toàn bộ các lớp có danh sách SV (debounce 350ms)
+  useEffect(() => {
+    const seq = ++studentScheduleSeqRef.current;
+    setAcceptStudentScheduleConflicts(false);
+    setStudentScheduleCheckError('');
+
+    const currentRows = rowsRef.current;
+    const subjectNameMap = new Map(subjects.map((s) => [String(s.id), s.name]));
+    const classesPayload = currentRows
+      .filter((r) => r.lessons.length > 0 && r.students.length > 0)
+      .map((r) => ({
+        rowKey: r.key,
+        className: r.name.trim() || 'Lớp chưa đặt tên',
+        subjectName: (r.subjectId && subjectNameMap.get(String(r.subjectId))) || r.name.trim(),
+        lessons: r.lessons.filter((l) => Boolean(l.lessonDate) && l.startPeriod >= 1 && l.numPeriods >= 1),
+        students: r.students,
+      }))
+      .filter((c) => c.lessons.length > 0);
+
+    if (classesPayload.length === 0) {
+      setRows((prev) =>
+        prev.map((r) =>
+          r.checkingStudentScheduleConflicts ||
+          r.studentScheduleConflictError ||
+          (r.studentScheduleConflicts && Object.keys(r.studentScheduleConflicts).length > 0)
+            ? {
+                ...r,
+                checkingStudentScheduleConflicts: false,
+                studentScheduleConflictError: undefined,
+                studentScheduleConflicts: undefined,
+              }
+            : r
+        )
+      );
+      return;
+    }
+
+    const activeKeys = new Set(classesPayload.map((c) => c.rowKey));
+    const timer = setTimeout(async () => {
+      setRows((prev) =>
+        prev.map((r) =>
+          activeKeys.has(r.key)
+            ? { ...r, checkingStudentScheduleConflicts: true, studentScheduleConflictError: undefined }
+            : {
+                ...r,
+                checkingStudentScheduleConflicts: false,
+                studentScheduleConflictError: undefined,
+                studentScheduleConflicts: undefined,
+              }
+        )
+      );
+
+      try {
+        const res = await classService.checkStudentScheduleConflicts({ classes: classesPayload });
+        if (studentScheduleSeqRef.current !== seq) return;
+
+        const mapByRow = new Map<string, Record<number, StudentScheduleConflictDto>>();
+        (res.conflicts || []).forEach((c) => {
+          const rowMap = mapByRow.get(c.rowKey) || {};
+          rowMap[c.studentIndex] = c;
+          mapByRow.set(c.rowKey, rowMap);
+        });
+
+        setRows((prev) =>
+          prev.map((r) => ({
+            ...r,
+            checkingStudentScheduleConflicts: false,
+            studentScheduleConflictError: undefined,
+            studentScheduleConflicts: mapByRow.get(r.key) || undefined,
+          }))
+        );
+      } catch (err) {
+        if (studentScheduleSeqRef.current !== seq) return;
+        console.error('Lỗi kiểm tra trùng lịch học sinh viên:', err);
+        setStudentScheduleCheckError('Không thể kiểm tra trùng lịch học sinh viên với máy chủ.');
+        setRows((prev) =>
+          prev.map((r) =>
+            activeKeys.has(r.key)
+              ? {
+                  ...r,
+                  checkingStudentScheduleConflicts: false,
+                  studentScheduleConflictError: 'Không thể kiểm tra trùng lịch học sinh viên.',
+                }
+              : r
+          )
+        );
+      }
+    }, 350);
+
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [studentScheduleCheckSignature, subjects]);
 
   const processClassListFile = async (file: File) => {
     const lowerName = file.name.toLowerCase();
@@ -371,12 +587,21 @@ export default function BulkClassImportPage() {
       alert('Vui lòng hoàn tất và sửa các lỗi trên bảng trước khi khởi tạo toàn bộ lớp học!');
       return;
     }
+    if (checkingAnyLecturerConflicts || checkingAnyStudentConflicts) {
+      alert('Hệ thống đang kiểm tra trùng lịch, vui lòng đợi giây lát!');
+      return;
+    }
+    if (hasAnyStudentScheduleConflict && !acceptStudentScheduleConflicts) {
+      alert('Có sinh viên bị trùng lịch học. Vui lòng tích chọn "Chấp nhận cho sinh viên trùng lịch học" để tiếp tục!');
+      return;
+    }
 
     setSubmitting(true);
     setServerBannerError('');
     try {
       const payload = {
         semesterId: Number(selectedSemesterId),
+        acceptStudentScheduleConflicts,
         classes: rows.map((r) => ({
           name: r.name.trim(),
           subjectId: Number(r.subjectId),
@@ -431,6 +656,30 @@ export default function BulkClassImportPage() {
         .sort((a, b) => a - b),
     [validation.rowErrors]
   );
+
+  const checkingAnyLecturerConflicts = useMemo(
+    () => rows.some((r) => Boolean(r.checkingLecturerConflicts)),
+    [rows]
+  );
+
+  const checkingAnyStudentConflicts = useMemo(
+    () => rows.some((r) => Boolean(r.checkingStudentScheduleConflicts)),
+    [rows]
+  );
+
+  const allStudentConflicts = useMemo(() => {
+    const items: Array<{ className: string; rowKey: string; conflict: StudentScheduleConflictDto }> = [];
+    rows.forEach((r, idx) => {
+      if (!r.studentScheduleConflicts) return;
+      const classLabel = r.name.trim() || `Lớp thứ ${idx + 1}`;
+      Object.values(r.studentScheduleConflicts).forEach((conflict) => {
+        items.push({ className: classLabel, rowKey: r.key, conflict });
+      });
+    });
+    return items;
+  }, [rows]);
+
+  const hasAnyStudentScheduleConflict = allStudentConflicts.length > 0;
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 text-[#022448]">
@@ -756,6 +1005,18 @@ export default function BulkClassImportPage() {
                             >
                               Chưa có lịch học
                             </span>
+                          ) : row.checkingLecturerConflicts ? (
+                            <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-blue-50 text-[#0055c9] animate-pulse">
+                              Đang kiểm tra lịch GV...
+                            </span>
+                          ) : (row.lecturerScheduleConflicts && row.lecturerScheduleConflicts.length > 0) ||
+                            errs.some((e) => e.includes('Trùng lịch giảng viên') || e.includes('trùng lịch dạy')) ? (
+                            <span
+                              title={[...(row.lecturerScheduleConflicts || []), ...errs].join('\n')}
+                              className="inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-700"
+                            >
+                              ⛔ Trùng lịch GV
+                            </span>
                           ) : schedVal?.isValid ? (
                             <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-700">
                               ✓ {schedVal.totalRows}/{row.totalSessions} buổi · {schedVal.sumPeriods}/{row.totalPeriods} tiết
@@ -852,6 +1113,24 @@ export default function BulkClassImportPage() {
                                       {row.studentsFileName || `${row.students.length} sinh viên`}
                                     </span>
                                   ) : null}
+
+                                  {row.checkingStudentScheduleConflicts ? (
+                                    <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-blue-50 text-[#0055c9] animate-pulse">
+                                      Kiểm tra trùng lịch SV...
+                                    </span>
+                                  ) : row.studentScheduleConflicts &&
+                                    Object.keys(row.studentScheduleConflicts).length > 0 ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => setStudentModalRowKey(row.key)}
+                                      title={Object.values(row.studentScheduleConflicts)
+                                        .map((c) => `${c.studentName || c.studentId || c.email}: ${c.message}`)
+                                        .join('\n')}
+                                      className="inline-block text-left text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200/80 text-amber-900 border border-amber-300 cursor-pointer"
+                                    >
+                                      ⚠️ {Object.keys(row.studentScheduleConflicts).length} SV trùng lịch học
+                                    </button>
+                                  ) : null}
                                 </div>
                               )}
                             </>
@@ -932,15 +1211,66 @@ export default function BulkClassImportPage() {
         )}
       </div>
 
+      {/* Student Schedule Conflicts Banner + Acceptance Checkbox (Only when conflicts exist) */}
+      {studentScheduleCheckError && (
+        <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+          {studentScheduleCheckError}
+        </div>
+      )}
+      {hasAnyStudentScheduleConflict && (
+        <div className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-300 text-amber-950 text-xs space-y-3 shadow-sm">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
+            <div>
+              <div className="font-black text-sm flex items-center gap-2">
+                <span>Phát Hiện {allStudentConflicts.length} Trường Hợp Sinh Viên Bị Trùng Lịch Học</span>
+              </div>
+              <p className="text-[11px] text-amber-800 font-medium mt-0.5">
+                Hệ thống đã đối chiếu lịch học của toàn bộ sinh viên với các lớp hiện có và các lớp trong danh sách.
+              </p>
+            </div>
+            <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-amber-400 text-[#022448] text-xs font-extrabold cursor-pointer select-none shadow-sm shrink-0">
+              <input
+                type="checkbox"
+                checked={acceptStudentScheduleConflicts}
+                onChange={(e) => setAcceptStudentScheduleConflicts(e.target.checked)}
+                className="w-4 h-4 accent-[#0055c9] cursor-pointer"
+              />
+              <span>Chấp nhận cho sinh viên trùng lịch học</span>
+            </label>
+          </div>
+          <div className="max-h-40 overflow-y-auto bg-white/80 rounded-xl border border-amber-200 p-2.5 space-y-1 text-[11px]">
+            {allStudentConflicts.map((item, idx) => (
+              <div key={idx} className="flex flex-wrap items-center gap-1.5">
+                <span className="font-bold text-[#0055c9]">[{item.className}]</span>
+                <span className="font-bold text-[#022448]">
+                  {item.conflict.studentName || item.conflict.studentId || item.conflict.email}:
+                </span>
+                <span className="text-amber-900 font-semibold">{item.conflict.message}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Footer Submit Bar */}
       <div className="bg-white p-4 rounded-2xl shadow-sm border border-iuh-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="text-xs font-medium text-slate-600">
           {rows.length === 0 ? (
             'Hãy tải lên file danh sách lớp hoặc thêm lớp mới để bắt đầu.'
-          ) : validation.isAllValid ? (
-            <span className="text-emerald-700 font-bold">
-              ✓ Tất cả {rows.length} lớp học đã đủ lịch hợp lệ và sẵn sàng khởi tạo!
+          ) : checkingAnyLecturerConflicts || checkingAnyStudentConflicts ? (
+            <span className="text-[#0055c9] font-bold animate-pulse">
+              Đang kiểm tra trùng lịch giảng viên và sinh viên...
             </span>
+          ) : validation.isAllValid ? (
+            hasAnyStudentScheduleConflict && !acceptStudentScheduleConflicts ? (
+              <span className="text-amber-700 font-bold">
+                Có sinh viên bị trùng lịch học. Hãy tích chọn "Chấp nhận cho sinh viên trùng lịch học" để tiếp tục.
+              </span>
+            ) : (
+              <span className="text-emerald-700 font-bold">
+                ✓ Tất cả {rows.length} lớp học đã đủ lịch hợp lệ và sẵn sàng khởi tạo!
+              </span>
+            )
           ) : (
             <span className="text-rose-600 font-bold">
               {invalidRowNumbers.length > 0
@@ -959,6 +1289,7 @@ export default function BulkClassImportPage() {
                   setRows([]);
                   setClassListFileName('');
                   setServerBannerError('');
+                  setAcceptStudentScheduleConflicts(false);
                 }
               }}
               disabled={submitting}
@@ -970,7 +1301,16 @@ export default function BulkClassImportPage() {
           <button
             type="button"
             onClick={handleSubmitAll}
-            disabled={submitting || rows.length === 0 || !validation.isAllValid || !selectedSemesterId}
+            disabled={
+              submitting ||
+              rows.length === 0 ||
+              !validation.isAllValid ||
+              !selectedSemesterId ||
+              checkingAnyLecturerConflicts ||
+              checkingAnyStudentConflicts ||
+              Boolean(studentScheduleCheckError) ||
+              (hasAnyStudentScheduleConflict && !acceptStudentScheduleConflicts)
+            }
             className="btn-primary px-6 py-2.5 text-xs font-extrabold shadow-md disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             {submitting
@@ -990,6 +1330,23 @@ export default function BulkClassImportPage() {
         totalPeriods={scheduleModalRow?.totalPeriods || 45}
         semesterStartDate={activeSemester?.startDate}
         semesterEndDate={activeSemester?.endDate}
+        lecturerId={scheduleModalRow?.lecturerId}
+        peerClassesSameLecturer={
+          scheduleModalRow?.lecturerId
+            ? rows
+                .filter(
+                  (r) =>
+                    r.key !== scheduleModalRow.key &&
+                    String(r.lecturerId) === String(scheduleModalRow.lecturerId) &&
+                    r.lessons.length > 0
+                )
+                .map((r) => ({
+                  rowKey: r.key,
+                  className: r.name.trim() || 'Lớp khác trong danh sách',
+                  lessons: r.lessons,
+                }))
+            : []
+        }
         onSave={handleSaveScheduleModal}
         onClose={() => setScheduleModalRowKey(null)}
       />
@@ -1001,6 +1358,17 @@ export default function BulkClassImportPage() {
         students={studentModalRow?.students || []}
         fileName={studentModalRow?.studentsFileName}
         requireExistingAccounts={true}
+        currentRowKey={studentModalRow?.key}
+        conflictDraftClasses={rows.map((r) => ({
+          rowKey: r.key,
+          className: r.name.trim() || 'Lớp chưa đặt tên',
+          subjectName:
+            subjects.find((s) => String(s.id) === String(r.subjectId))?.name ||
+            r.name.trim() ||
+            'Môn học',
+          lessons: r.lessons,
+          students: r.students,
+        }))}
         onChange={handleUpdateStudentsModal}
         onExistenceStatusChange={(status) => {
           if (!studentModalRowKey) return;
