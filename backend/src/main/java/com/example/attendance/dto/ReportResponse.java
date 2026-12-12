@@ -18,6 +18,8 @@ public class ReportResponse {
     private String courseCode;
     // Học kỳ diễn ra lớp học phần (ví dụ: HK1 2026-2027)
     private String semester;
+    // Họ và tên giảng viên phụ trách lớp học phần
+    private String lecturerName;
     // Tổng số phiên điểm danh thực tế đã được giảng viên tổ chức cho lớp học phần
     private long totalSessions;
     // Tổng số buổi học theo kế hoạch toàn khóa của môn học
@@ -106,6 +108,10 @@ public class ReportResponse {
      * Tác giả: baodang96
      */
     public void setSemester(String semester) { this.semester = semester; }
+
+    public String getLecturerName() { return lecturerName; }
+
+    public void setLecturerName(String lecturerName) { this.lecturerName = lecturerName; }
 
     /**
      * Lấy tổng số phiên điểm danh đã thực hiện của lớp.

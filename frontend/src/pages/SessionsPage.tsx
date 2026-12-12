@@ -717,7 +717,7 @@ export default function SessionsPage() {
                   }`}
                 >
                   {filteredClassGroupsForModal.length === 0 ? (
-                    <option value="" disabled>⚠️ Chưa có lớp học phần thuộc học kỳ này</option>
+                    <option value="" disabled> Chưa có lớp học phần thuộc học kỳ này</option>
                   ) : (
                     filteredClassGroupsForModal.map(g => (
                       <option key={g.id} value={g.id} className="bg-white text-[#022448] py-2">

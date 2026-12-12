@@ -19,6 +19,7 @@ import {
   parseStudentCSV,
   SAMPLE_IMPORT_STUDENTS,
   shareStudentTemplateMobile,
+  saveAndShareExcelMobile,
 } from '@/utils/fileUtils';
 
 interface ValidatedStudent {
@@ -35,6 +36,8 @@ export default function AdminImportReviewScreen() {
   const [students, setStudents] = useState<ParsedStudent[]>([]);
   const [fileName, setFileName] = useState<string>('');
   const [isReadingFile, setIsReadingFile] = useState(false);
+  const [downloadingClassTemplate, setDownloadingClassTemplate] = useState(false);
+  const [downloadingScheduleTemplate, setDownloadingScheduleTemplate] = useState(false);
 
   // Validation State
   const [isValidating, setIsValidating] = useState(false);
@@ -356,6 +359,58 @@ export default function AdminImportReviewScreen() {
     );
   };
 
+  const handleShareClassListTemplate = async () => {
+    setDownloadingClassTemplate(true);
+    try {
+      const buffer = await apiService.downloadClassListTemplate();
+      const shared = await saveAndShareExcelMobile(
+        'mau_danh_sach_lop_hoc.xlsx',
+        buffer,
+        'Tải file mẫu danh sách lớp học phần'
+      );
+      if (shared) {
+        Toast.show({
+          type: 'success',
+          text1: 'Đã tạo file mẫu lớp học phần',
+          text2: 'Tệp mau_danh_sach_lop_hoc.xlsx đã sẵn sàng để lưu/chia sẻ.',
+        });
+      }
+    } catch (err: any) {
+      Alert.alert(
+        'Lỗi tải file mẫu',
+        err?.response?.data?.message || err?.message || 'Không thể tải file mẫu lớp học phần.'
+      );
+    } finally {
+      setDownloadingClassTemplate(false);
+    }
+  };
+
+  const handleShareScheduleTemplate = async () => {
+    setDownloadingScheduleTemplate(true);
+    try {
+      const buffer = await apiService.downloadScheduleTemplate(10, 30);
+      const shared = await saveAndShareExcelMobile(
+        'mau_lich_hoc_10buoi_30tiet.xlsx',
+        buffer,
+        'Tải file mẫu lịch học từng buổi'
+      );
+      if (shared) {
+        Toast.show({
+          type: 'success',
+          text1: 'Đã tạo file mẫu lịch học',
+          text2: 'Tệp mau_lich_hoc_10buoi_30tiet.xlsx đã sẵn sàng để lưu/chia sẻ.',
+        });
+      }
+    } catch (err: any) {
+      Alert.alert(
+        'Lỗi tải file mẫu',
+        err?.response?.data?.message || err?.message || 'Không thể tải file mẫu lịch học.'
+      );
+    } finally {
+      setDownloadingScheduleTemplate(false);
+    }
+  };
+
   // Submit valid students into class
   const handleConfirmImport = async () => {
     const validStudents = validationResults.filter((r) => r.isValid).map((r) => r.student);
@@ -479,6 +534,30 @@ export default function AdminImportReviewScreen() {
             >
               <Ionicons name="download-outline" size={13} color="#0055c9" />
               <Text className="text-[10px] font-bold text-iuh-600 ml-1">Tải mẫu CSV</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Dynamic Excel Templates Row (Class List & Schedule) */}
+          <View className="flex-row gap-2 mb-3">
+            <TouchableOpacity
+              onPress={handleShareClassListTemplate}
+              disabled={downloadingClassTemplate}
+              className="flex-1 flex-row items-center justify-center bg-blue-50 border border-blue-200 px-2.5 py-2 rounded-xl"
+            >
+              <Ionicons name="school-outline" size={14} color="#0055c9" />
+              <Text className="text-[11px] font-bold text-iuh-600 ml-1" numberOfLines={1}>
+                {downloadingClassTemplate ? 'Đang tạo...' : 'Mẫu DS lớp (.xlsx)'}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={handleShareScheduleTemplate}
+              disabled={downloadingScheduleTemplate}
+              className="flex-1 flex-row items-center justify-center bg-emerald-50 border border-emerald-200 px-2.5 py-2 rounded-xl"
+            >
+              <Ionicons name="calendar-outline" size={14} color="#047857" />
+              <Text className="text-[11px] font-bold text-emerald-700 ml-1" numberOfLines={1}>
+                {downloadingScheduleTemplate ? 'Đang tạo...' : 'Mẫu lịch học (.xlsx)'}
+              </Text>
             </TouchableOpacity>
           </View>
 
@@ -748,7 +827,7 @@ export default function AdminImportReviewScreen() {
       <Modal
         visible={showNonExistentModal}
         onClose={() => setShowNonExistentModal(false)}
-        title="⚠️ Sinh viên chưa tồn tại trong hệ thống"
+        title=" Sinh viên chưa tồn tại trong hệ thống"
       >
         <View className="mb-3">
           <View className="bg-amber-50 border border-amber-300 rounded-2xl p-3 mb-3">

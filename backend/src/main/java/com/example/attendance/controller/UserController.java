@@ -283,6 +283,55 @@ public class UserController {
     }
 
     /**
+     * API tải tệp Excel (.xlsx) mẫu danh sách lớp học phần (sinh động từ danh mục môn học & giảng viên hiện có).
+     */
+    @GetMapping("/admin/class-groups/import-template")
+    @PreAuthorize("hasAnyRole('ADMIN', 'LECTURER')")
+    public ResponseEntity<byte[]> downloadClassListImportTemplate() {
+        byte[] excelBytes = userService.generateClassListImportTemplate();
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"mau_danh_sach_lop_hoc.xlsx\"")
+                .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .body(excelBytes);
+    }
+
+    /**
+     * API tải tệp Excel (.xlsx) mẫu lịch học từng buổi (sinh động theo số buổi, số tiết và ngày bắt đầu học kỳ).
+     */
+    @GetMapping("/admin/schedules/import-template")
+    @PreAuthorize("hasAnyRole('ADMIN', 'LECTURER')")
+    public ResponseEntity<byte[]> downloadScheduleImportTemplate(
+            @RequestParam(required = false, defaultValue = "10") Integer totalSessions,
+            @RequestParam(required = false, defaultValue = "30") Integer totalPeriods,
+            @RequestParam(required = false) String semesterStartDate) {
+        byte[] excelBytes = userService.generateScheduleImportTemplate(totalSessions, totalPeriods, semesterStartDate);
+        String filename = "mau_lich_hoc_" + totalSessions + "buoi_" + totalPeriods + "tiet.xlsx";
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+                .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .body(excelBytes);
+    }
+
+    /**
+     * API xem trước dữ liệu người dùng đọc từ tệp Excel (.xlsx / .xls) trước khi lưu vào hệ thống (chỉ dành cho ADMIN).
+     */
+    @PostMapping(value = "/admin/users/import-excel/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Map<String, Object>> previewUsersFromExcel(@RequestParam("file") MultipartFile file) {
+        List<Map<String, String>> rows = userService.previewUsersFromExcel(file);
+        return ResponseEntity.ok(Map.of("rows", rows, "totalRows", rows.size()));
+    }
+
+    /**
+     * API nhập hàng loạt người dùng từ danh sách JSON đã xem trước và chỉnh sửa (chỉ dành cho ADMIN).
+     */
+    @PostMapping("/admin/users/import-batch")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Map<String, Object>> importUsersBatch(@RequestBody List<Map<String, Object>> users) {
+        return ResponseEntity.ok(userService.importUsersBatch(users));
+    }
+
+    /**
      * API nhập hàng loạt người dùng từ tệp Excel (.xlsx / .xls) vào bảng users (chỉ dành cho ADMIN).
      */
     @PostMapping(value = "/admin/users/import-excel", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

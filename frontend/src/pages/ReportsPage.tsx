@@ -4,7 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { reportService, ReportResponse } from '../services/reportService';
 import { classService, SemesterDto } from '../services/classService';
 import { scoreService, ScoreConfig, StudentScoreSummary } from '../services/scoreService';
-import { exportReportToCSV } from '../utils/fileUtils';
+import { exportReportToCSV, exportScoreReportToExcel } from '../utils/fileUtils';
 
 /**
  * Component trang Báo Cáo Điểm Danh Lớp Học Phần (ReportsPage).
@@ -42,6 +42,8 @@ export default function ReportsPage() {
 
   // State cờ đánh dấu trạng thái đang xử lý xuất báo cáo điểm danh ra file Excel/CSV
   const [isExporting, setIsExporting] = useState(false);
+  // State cờ đánh dấu trạng thái đang xử lý xuất bảng điểm chuyên cần ra file Excel (.xlsx)
+  const [isExportingScores, setIsExportingScores] = useState(false);
   // State cờ đánh dấu trạng thái đang gửi email/SMS cảnh báo sinh viên vắng quá quy định
   const [isSendingWarning, setIsSendingWarning] = useState(false);
 
@@ -332,6 +334,31 @@ export default function ReportsPage() {
     }
   };
 
+  const handleExportScoreExcel = () => {
+    if (!selectedReport) {
+      alert('Không có lớp học phần được chọn để xuất điểm chuyên cần!');
+      return;
+    }
+    if (!scoreConfig?.enabled) {
+      alert('Lớp học phần này hiện đang tắt tính năng tính điểm chuyên cần.');
+      return;
+    }
+    if (studentScores.length === 0) {
+      alert('Chưa có dữ liệu điểm chuyên cần sinh viên để xuất!');
+      return;
+    }
+    setIsExportingScores(true);
+    try {
+      const fallbackLecturer = user?.role === 'LECTURER' ? user.name : undefined;
+      exportScoreReportToExcel(selectedReport, studentScores, fallbackLecturer);
+    } catch (e) {
+      console.error('Lỗi xuất Excel điểm chuyên cần:', e);
+      alert('Không thể xuất tệp Excel điểm chuyên cần!');
+    } finally {
+      setTimeout(() => setIsExportingScores(false), 600);
+    }
+  };
+
   /**
    * Hàm xử lý sự kiện gửi thông báo cảnh báo vắng học (email & SMS) tới sinh viên và phụ huynh.
    * Cách thức hoạt động:
@@ -395,16 +422,32 @@ export default function ReportsPage() {
         <div className="flex items-center gap-2 flex-wrap">
           <button
             onClick={handleExportExcel}
-            disabled={isExporting}
-            className="btn-accent text-xs py-2.5 px-4 flex items-center gap-2 shadow-sm"
+            disabled={isExporting || !selectedReport}
+            className="btn-accent text-xs py-2.5 px-4 flex items-center gap-2 shadow-sm disabled:opacity-50"
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
             </svg>
-            {isExporting ? 'Đang Xuất Excel...' : 'Xuất Excel Báo Cáo'}
+            {isExporting ? 'Đang Xuất Excel...' : 'Xuất Excel Báo Cáo Điểm Danh'}
           </button>
 
           <button
+            onClick={handleExportScoreExcel}
+            disabled={isExportingScores || loadingScores || !selectedReport || !scoreConfig?.enabled}
+            title={
+              !scoreConfig?.enabled
+                ? 'Lớp học phần này chưa bật tính điểm chuyên cần'
+                : 'Xuất file Excel (.xlsx) thống kê điểm chuyên cần của lớp đang chọn'
+            }
+            className="btn-primary text-xs py-2.5 px-4 flex items-center gap-2 shadow-sm disabled:opacity-50"
+          >
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+            </svg>
+            {isExportingScores ? 'Đang Xuất Điểm...' : 'Xuất Excel Điểm Chuyên Cần'}
+          </button>
+
+          {/* <button
             onClick={handleSendWarning}
             disabled={isSendingWarning}
             className="btn-danger text-xs py-2.5 px-4 flex items-center gap-2 shadow-sm"
@@ -413,7 +456,7 @@ export default function ReportsPage() {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
             </svg>
             {isSendingWarning ? 'Đang Gửi...' : 'Gửi Cảnh Báo Vắng'}
-          </button>
+          </button> */}
         </div>
       </div>
 
@@ -563,6 +606,7 @@ export default function ReportsPage() {
                   </h2>
                   <p className="text-sm font-semibold text-slate-600 mt-0.5">
                     Môn học: {selectedReport.courseName}
+                    {selectedReport.lecturerName ? ` · Giảng viên: ${selectedReport.lecturerName}` : ''}
                   </p>
                 </div>
 

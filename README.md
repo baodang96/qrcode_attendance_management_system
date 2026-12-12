@@ -102,7 +102,7 @@ Chạy toàn bộ hệ thống (PostgreSQL + Backend + Frontend Web) chỉ bằn
    ```bash
    cp .env.example .env      # Trên Windows PowerShell hoặc CMD: copy .env.example .env
    ```
-   > ⚠️ **Lưu ý:** Đổi giá trị `JWT_SECRET` trong file `.env` thành một chuỗi ngẫu nhiên dài $\ge 32$ ký tự (ví dụ: `dGhpc19pc19hX3Zlcnlfc2VjdXJlX2p3dF9zZWNyZXRfa2V5XzIwMjY=`).
+   >  **Lưu ý:** Đổi giá trị `JWT_SECRET` trong file `.env` thành một chuỗi ngẫu nhiên dài $\ge 32$ ký tự (ví dụ: `dGhpc19pc19hX3Zlcnlfc2VjdXJlX2p3dF9zZWNyZXRfa2V5XzIwMjY=`).
 
 2. **Khởi chạy các container:**
    ```bash

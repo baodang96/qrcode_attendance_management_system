@@ -273,7 +273,7 @@ export default function ScheduleReviewEditor({
       {validation.warnings.length > 0 && (
         <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] space-y-0.5 font-medium">
           {validation.warnings.slice(0, 3).map((w, i) => (
-            <div key={i}>⚠️ {w}</div>
+            <div key={i}> {w}</div>
           ))}
           {validation.warnings.length > 3 && (
             <div className="text-[10px] italic">... và {validation.warnings.length - 3} cảnh báo ngày học kỳ khác.</div>
@@ -283,7 +283,7 @@ export default function ScheduleReviewEditor({
 
       {/* Editable Lessons Table */}
       {lessons.length > 0 ? (
-        <div className="overflow-x-auto max-h-64 overflow-y-auto bg-white rounded-xl border border-slate-200">
+        <div className="overflow-auto max-h-[460px] bg-white rounded-xl border border-slate-200">
           <table className="w-full text-left border-collapse text-[11px]">
             <thead className="sticky top-0 bg-[#f0f4fc] text-[#022448] font-extrabold border-b border-slate-200 z-10">
               <tr>

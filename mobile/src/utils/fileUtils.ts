@@ -156,7 +156,8 @@ export async function shareStudentTemplateMobile(): Promise<boolean> {
 
 export async function saveAndShareExcelMobile(
   fileName: string,
-  buffer: ArrayBuffer
+  buffer: ArrayBuffer,
+  dialogTitle: string = 'Tải tệp Excel mẫu'
 ): Promise<boolean> {
   try {
     const file = new File(Paths.document, fileName);
@@ -168,7 +169,7 @@ export async function saveAndShareExcelMobile(
     if (await Sharing.isAvailableAsync()) {
       await Sharing.shareAsync(file.uri, {
         mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        dialogTitle: 'Tải tệp Excel mẫu danh sách người dùng',
+        dialogTitle,
         UTI: 'org.openxmlformats.spreadsheetml.sheet',
       });
       return true;

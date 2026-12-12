@@ -289,13 +289,34 @@ public class UserService {
 
             List<Department> departments = departmentRepository.findAll();
             List<ClassGroup> nominalClasses = classGroupRepository.findAll();
-            String sampleDeptId = departments.isEmpty() ? "" : String.valueOf(departments.get(0).getId());
-            String sampleClassId = nominalClasses.isEmpty() ? "" : String.valueOf(nominalClasses.get(0).getId());
+            String dept1 = departments.size() > 0 ? String.valueOf(departments.get(0).getId()) : "";
+            String dept2 = departments.size() > 1 ? String.valueOf(departments.get(1).getId()) : dept1;
+            String dept3 = departments.size() > 2 ? String.valueOf(departments.get(2).getId()) : dept1;
+            String class1 = nominalClasses.size() > 0 ? String.valueOf(nominalClasses.get(0).getId()) : "";
+            String class2 = nominalClasses.size() > 1 ? String.valueOf(nominalClasses.get(1).getId()) : class1;
+            String class3 = nominalClasses.size() > 2 ? String.valueOf(nominalClasses.get(2).getId()) : class1;
 
             String[][] sampleRows = {
-                    {"SV2025001", "Nguyễn Văn An", "an.nguyen.import@student.iuh.edu.vn", "1111", "STUDENT", "Nam", "0903123456", "2004-05-15", sampleClassId, sampleDeptId},
-                    {"GV2025001", "Trần Thị Bình", "binh.tran.import@iuh.edu.vn", "1111", "LECTURER", "Nữ", "0903654321", "1988-09-20", "", sampleDeptId},
-                    {"AD2025001", "Lê Quản Trị", "quantri.le.import@iuh.edu.vn", "1111", "ADMIN", "Nam", "0903999888", "1990-01-10", "", sampleDeptId}
+                    {"SV2025001", "Nguyễn Văn An", "an.nguyen.import@student.iuh.edu.vn", "1111", "STUDENT", "Nam", "0903123001", "2004-01-15", class1, dept1},
+                    {"SV2025002", "Trần Thị Bình", "binh.tran.import@student.iuh.edu.vn", "1111", "STUDENT", "Nữ", "0903123002", "2004-02-20", class1, dept1},
+                    {"SV2025003", "Lê Hoàng Cường", "cuong.le.import@student.iuh.edu.vn", "1111", "STUDENT", "Nam", "0903123003", "2004-03-12", class1, dept1},
+                    {"SV2025004", "Phạm Minh Đức", "duc.pham.import@student.iuh.edu.vn", "1111", "STUDENT", "Nam", "0903123004", "2004-04-05", class1, dept1},
+                    {"SV2025005", "Vũ Thanh Em", "em.vu.import@student.iuh.edu.vn", "1111", "STUDENT", "Nữ", "0903123005", "2004-05-18", class1, dept1},
+                    {"SV2025006", "Đỗ Gia Phúc", "phuc.do.import@student.iuh.edu.vn", "1111", "STUDENT", "Nam", "0903123006", "2004-06-22", class2, dept1},
+                    {"SV2025007", "Hoàng Hương Giang", "giang.hoang.import@student.iuh.edu.vn", "1111", "STUDENT", "Nữ", "0903123007", "2004-07-09", class2, dept1},
+                    {"SV2025008", "Bùi Quốc Hùng", "hung.bui.import@student.iuh.edu.vn", "1111", "STUDENT", "Nam", "0903123008", "2004-08-14", class2, dept2},
+                    {"SV2025009", "Đặng Hải Yến", "yen.dang.import@student.iuh.edu.vn", "1111", "STUDENT", "Nữ", "0903123009", "2004-09-25", class2, dept2},
+                    {"SV2025010", "Hồ Đăng Khoa", "khoa.ho.import@student.iuh.edu.vn", "1111", "STUDENT", "Nam", "0903123010", "2004-10-30", class2, dept2},
+                    {"SV2025011", "Ngô Tùng Lâm", "lam.ngo.import@student.iuh.edu.vn", "1111", "STUDENT", "Nam", "0903123011", "2004-11-11", class3, dept2},
+                    {"SV2025012", "Dương Phương Nam", "nam.duong.import@student.iuh.edu.vn", "1111", "STUDENT", "Nam", "0903123012", "2004-12-04", class3, dept3},
+                    {"SV2025013", "Lý Kim Oanh", "oanh.ly.import@student.iuh.edu.vn", "1111", "STUDENT", "Nữ", "0904012801", "2004-01-28", class3, dept3},
+                    {"SV2025014", "Võ Thanh Phong", "phong.vo.import@student.iuh.edu.vn", "1111", "STUDENT", "Nam", "0903123014", "2004-02-17", class3, dept3},
+                    {"GV2025001", "TS. Nguyễn Minh Hải", "hai.nguyen.import@iuh.edu.vn", "1111", "LECTURER", "Nam", "0903654001", "1985-04-12", "", dept1},
+                    {"GV2025002", "ThS. Trần Thị Lan", "lan.tran.import@iuh.edu.vn", "1111", "LECTURER", "Nữ", "0903654002", "1988-09-20", "", dept1},
+                    {"GV2025003", "ThS. Phạm Quốc Việt", "viet.pham.import@iuh.edu.vn", "1111", "LECTURER", "Nam", "0903654003", "1987-06-15", "", dept2},
+                    {"GV2025004", "TS. Lê Thị Thu Hà", "ha.le.import@iuh.edu.vn", "1111", "LECTURER", "Nữ", "0903654004", "1984-11-08", "", dept3},
+                    {"AD2025001", "Lê Quản Trị", "quantri1.le.import@iuh.edu.vn", "1111", "ADMIN", "Nam", "0903999801", "1990-01-10", "", dept1},
+                    {"AD2025002", "Nguyễn Thanh Thảo", "quantri2.nguyen.import@iuh.edu.vn", "1111", "ADMIN", "Nữ", "0903999802", "1992-07-22", "", dept1}
             };
 
             for (int r = 0; r < sampleRows.length; r++) {
@@ -373,6 +394,449 @@ public class UserService {
         } catch (IOException e) {
             throw new RuntimeException("Không thể tạo tệp Excel mẫu: " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * Sinh động tệp Excel (.xlsx) mẫu nhập danh sách lớp học phần (lấy mã môn học và email giảng viên thực tế từ CSDL).
+     */
+    @Transactional(readOnly = true)
+    public byte[] generateClassListImportTemplate() {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+
+            Sheet sheet = workbook.createSheet("DanhSachLopHoc");
+
+            CellStyle headerStyle = workbook.createCellStyle();
+            Font headerFont = workbook.createFont();
+            headerFont.setBold(true);
+            headerFont.setColor(IndexedColors.WHITE.getIndex());
+            headerStyle.setFont(headerFont);
+            headerStyle.setFillForegroundColor(IndexedColors.ROYAL_BLUE.getIndex());
+            headerStyle.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+            headerStyle.setAlignment(HorizontalAlignment.CENTER);
+            headerStyle.setVerticalAlignment(VerticalAlignment.CENTER);
+
+            String[] headers = {
+                    "STT",
+                    "Mã môn học",
+                    "Tên lớp học phần",
+                    "Email giảng viên",
+                    "Tổng số buổi",
+                    "Tổng số tiết"
+            };
+            Row headerRow = sheet.createRow(0);
+            headerRow.setHeightInPoints(24);
+            for (int i = 0; i < headers.length; i++) {
+                Cell cell = headerRow.createCell(i);
+                cell.setCellValue(headers[i]);
+                cell.setCellStyle(headerStyle);
+            }
+
+            List<Subject> subjects = subjectRepository.findAll();
+            List<User> lecturers = userRepository.findByRole(Role.LECTURER);
+            String sub1 = !subjects.isEmpty() ? subjects.get(0).getCode() : "CS205";
+            String sub2 = subjects.size() > 1 ? subjects.get(1).getCode() : sub1;
+            String lec1 = !lecturers.isEmpty() ? lecturers.get(0).getEmail() : "lecturer@attendance.com";
+            String lec2 = lecturers.size() > 1 ? lecturers.get(1).getEmail() : lec1;
+
+            Object[][] sampleRows = {
+                    {1, sub1, "DHKTPM18A - Nhóm 1", lec1, 15, 45},
+                    {2, sub2, "DHKTPM18B - Nhóm 2", lec2, 15, 45}
+            };
+
+            for (int r = 0; r < sampleRows.length; r++) {
+                Row row = sheet.createRow(r + 1);
+                for (int c = 0; c < sampleRows[r].length; c++) {
+                    Object val = sampleRows[r][c];
+                    if (val instanceof Number num) {
+                        row.createCell(c).setCellValue(num.doubleValue());
+                    } else {
+                        row.createCell(c).setCellValue(val != null ? val.toString() : "");
+                    }
+                }
+            }
+
+            int[] widths = {2400, 4800, 7800, 8200, 4400, 4400};
+            for (int i = 0; i < widths.length; i++) {
+                sheet.setColumnWidth(i, widths[i]);
+            }
+
+            workbook.write(out);
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new RuntimeException("Không thể tạo tệp Excel mẫu danh sách lớp học: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Sinh động tệp Excel (.xlsx) mẫu lịch học từng buổi theo số buổi, số tiết và ngày bắt đầu học kỳ.
+     */
+    @Transactional(readOnly = true)
+    public byte[] generateScheduleImportTemplate(Integer totalSessions, Integer totalPeriods, String semesterStartDate) {
+        int sessionsCount = (totalSessions != null && totalSessions > 0) ? totalSessions : 10;
+        int periodsCount = (totalPeriods != null && totalPeriods >= sessionsCount) ? totalPeriods : sessionsCount * 3;
+        int basePeriods = periodsCount / sessionsCount;
+        int remainder = periodsCount % sessionsCount;
+
+        LocalDate baseDate = null;
+        if (semesterStartDate != null && !semesterStartDate.isBlank()) {
+            baseDate = parseDob(semesterStartDate);
+        }
+        if (baseDate == null) {
+            baseDate = semesterRepository.findAll().stream()
+                    .filter(s -> Boolean.TRUE.equals(s.isCurrent()) && s.getStartDate() != null)
+                    .map(Semester::getStartDate)
+                    .findFirst()
+                    .orElse(LocalDate.now().plusDays(1));
+        }
+
+        String[] periodStarts = {"06:30", "07:20", "08:10", "09:10", "10:00", "10:50", "12:30", "13:20", "14:10", "15:10", "16:00", "16:50", "18:00", "18:50", "19:40"};
+        String[] periodEnds = {"07:20", "08:10", "09:00", "10:00", "10:50", "11:40", "13:20", "14:10", "15:00", "16:00", "16:50", "17:40", "18:50", "19:40", "20:30"};
+
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+
+            Sheet sheet = workbook.createSheet("LichBuoiHoc");
+
+            CellStyle headerStyle = workbook.createCellStyle();
+            Font headerFont = workbook.createFont();
+            headerFont.setBold(true);
+            headerFont.setColor(IndexedColors.WHITE.getIndex());
+            headerStyle.setFont(headerFont);
+            headerStyle.setFillForegroundColor(IndexedColors.ROYAL_BLUE.getIndex());
+            headerStyle.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+            headerStyle.setAlignment(HorizontalAlignment.CENTER);
+            headerStyle.setVerticalAlignment(VerticalAlignment.CENTER);
+
+            String[] headers = {
+                    "Buổi",
+                    "Ngày học",
+                    "Tiết bắt đầu",
+                    "Số tiết học",
+                    "Tiết kết thúc (tham khảo)",
+                    "Khung giờ (tham khảo)"
+            };
+            Row headerRow = sheet.createRow(0);
+            headerRow.setHeightInPoints(24);
+            for (int i = 0; i < headers.length; i++) {
+                Cell cell = headerRow.createCell(i);
+                cell.setCellValue(headers[i]);
+                cell.setCellStyle(headerStyle);
+            }
+
+            for (int i = 0; i < sessionsCount; i++) {
+                int numPeriods = basePeriods + (remainder > 0 ? 1 : 0);
+                if (remainder > 0) remainder--;
+                LocalDate lessonDate = baseDate.plusWeeks(i);
+                int startPeriod = 1;
+                int endPeriod = Math.min(6, startPeriod + numPeriods - 1);
+                String timeRange = periodStarts[startPeriod - 1] + " - " + periodEnds[endPeriod - 1];
+
+                Row row = sheet.createRow(i + 1);
+                row.createCell(0).setCellValue(i + 1);
+                row.createCell(1).setCellValue(lessonDate.toString());
+                row.createCell(2).setCellValue(startPeriod);
+                row.createCell(3).setCellValue(numPeriods);
+                row.createCell(4).setCellValue(endPeriod);
+                row.createCell(5).setCellValue(timeRange);
+            }
+
+            int[] widths = {2400, 4800, 4200, 4200, 6800, 6200};
+            for (int i = 0; i < widths.length; i++) {
+                sheet.setColumnWidth(i, widths[i]);
+            }
+
+            workbook.write(out);
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new RuntimeException("Không thể tạo tệp Excel mẫu lịch học: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Đọc và phân tích tệp Excel (.xlsx / .xls) thành danh sách dòng dữ liệu người dùng để xem trước và chỉnh sửa trên giao diện.
+     */
+    @Transactional(readOnly = true)
+    public List<Map<String, String>> previewUsersFromExcel(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new IllegalArgumentException("Vui lòng chọn tệp Excel để nhập danh sách người dùng!");
+        }
+
+        DataFormatter formatter = new DataFormatter();
+        List<Map<String, String>> rows = new ArrayList<>();
+
+        try (InputStream is = file.getInputStream();
+             Workbook workbook = WorkbookFactory.create(is)) {
+
+            Sheet sheet = workbook.getNumberOfSheets() > 0 ? workbook.getSheetAt(0) : null;
+            if (sheet == null || sheet.getPhysicalNumberOfRows() <= 1) {
+                throw new IllegalArgumentException("Tệp Excel không có dữ liệu người dùng!");
+            }
+
+            Row headerRow = sheet.getRow(0);
+            if (headerRow == null) {
+                throw new IllegalArgumentException("Tệp Excel thiếu dòng tiêu đề cột!");
+            }
+
+            int studentCodeCol = -1;
+            int nameCol = -1;
+            int emailCol = -1;
+            int passwordCol = -1;
+            int roleCol = -1;
+            int genderCol = -1;
+            int phoneCol = -1;
+            int dobCol = -1;
+            int classGroupCol = -1;
+            int departmentCol = -1;
+
+            for (int c = 0; c < headerRow.getLastCellNum(); c++) {
+                String rawHeader = formatter.formatCellValue(headerRow.getCell(c));
+                if (rawHeader == null) continue;
+                String h = rawHeader.trim().toLowerCase(Locale.ROOT);
+                if (h.equals("student_code") || h.equals("studentcode") || h.contains("mã sinh viên") || h.contains("mã người dùng") || h.contains("mssv") || h.contains("mã sv")) {
+                    studentCodeCol = c;
+                } else if (h.equals("name") || h.contains("họ và tên") || h.contains("họ tên")) {
+                    nameCol = c;
+                } else if (h.equals("email") || h.contains("email")) {
+                    emailCol = c;
+                } else if (h.equals("password") || h.equals("password_hash") || h.contains("mật khẩu")) {
+                    passwordCol = c;
+                } else if (h.equals("role") || h.contains("vai trò") || h.contains("quyền")) {
+                    roleCol = c;
+                } else if (h.equals("gender") || h.contains("giới tính")) {
+                    genderCol = c;
+                } else if (h.equals("phone") || h.contains("điện thoại") || h.contains("sđt")) {
+                    phoneCol = c;
+                } else if (h.equals("dob") || h.contains("ngày sinh") || h.contains("birth")) {
+                    dobCol = c;
+                } else if (h.equals("class_group_id") || h.equals("classgroupid") || h.equals("class_group") || h.contains("lớp danh nghĩa") || h.contains("lớp")) {
+                    classGroupCol = c;
+                } else if (h.equals("department_id") || h.equals("departmentid") || h.equals("department") || h.contains("khoa") || h.contains("viện")) {
+                    departmentCol = c;
+                }
+            }
+
+            if (nameCol == -1 || emailCol == -1) {
+                throw new IllegalArgumentException("Tệp Excel phải có tối thiểu các cột 'name' và 'email' (hãy tải tệp Excel mẫu để tham khảo).");
+            }
+
+            for (int r = 1; r <= sheet.getLastRowNum(); r++) {
+                Row row = sheet.getRow(r);
+                if (row == null) continue;
+
+                String studentCode = getCellString(row, studentCodeCol, formatter);
+                String name = getCellString(row, nameCol, formatter);
+                String email = getCellString(row, emailCol, formatter);
+                String password = getCellString(row, passwordCol, formatter);
+                String roleStr = getCellString(row, roleCol, formatter);
+                String genderStr = getCellString(row, genderCol, formatter);
+                String phone = getCellString(row, phoneCol, formatter);
+                LocalDate parsedDob = getCellLocalDate(row, dobCol, formatter);
+                String dobStr = parsedDob != null ? parsedDob.toString() : getCellString(row, dobCol, formatter);
+                String classGroupVal = getCellString(row, classGroupCol, formatter);
+                String departmentVal = getCellString(row, departmentCol, formatter);
+
+                if (studentCode.isEmpty() && name.isEmpty() && email.isEmpty() && phone.isEmpty()) {
+                    continue;
+                }
+
+                Role parsedRole = parseRoleFromExcel(roleStr);
+                String normalizedRole = parsedRole != null ? parsedRole.name() : roleStr;
+
+                String normalizedGender = "Nam";
+                if (!genderStr.isEmpty()) {
+                    String g = genderStr.toLowerCase(Locale.ROOT);
+                    if (g.contains("nữ") || g.equals("nu") || g.equals("female") || g.equals("f")) {
+                        normalizedGender = "Nữ";
+                    }
+                }
+
+                // Quy đổi class_group_id / department_id sang ID chuẩn nếu người dùng nhập mã/tên
+                String resolvedDeptId = departmentVal;
+                if (!departmentVal.isEmpty()) {
+                    Department dept = resolveDepartmentFromExcel(departmentVal);
+                    if (dept != null) {
+                        resolvedDeptId = String.valueOf(dept.getId());
+                    }
+                }
+
+                String resolvedClassId = classGroupVal;
+                if (!classGroupVal.isEmpty()) {
+                    Long cid = parseLong(classGroupVal);
+                    if (cid != null && classGroupRepository.existsById(cid)) {
+                        resolvedClassId = String.valueOf(cid);
+                    } else {
+                        Optional<ClassGroup> byName = classGroupRepository.findByName(classGroupVal.trim());
+                        if (byName.isPresent()) {
+                            resolvedClassId = String.valueOf(byName.get().getId());
+                        }
+                    }
+                }
+
+                Map<String, String> item = new LinkedHashMap<>();
+                item.put("studentCode", studentCode);
+                item.put("name", name);
+                item.put("email", email);
+                item.put("password", password.isEmpty() ? "1111" : password);
+                item.put("role", normalizedRole);
+                item.put("gender", normalizedGender);
+                item.put("phone", phone);
+                item.put("dob", dobStr);
+                item.put("classGroupId", resolvedClassId);
+                item.put("departmentId", resolvedDeptId);
+                rows.add(item);
+            }
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Không thể đọc tệp Excel. Vui lòng kiểm tra định dạng .xlsx/.xls: " + e.getMessage());
+        }
+
+        return rows;
+    }
+
+    /**
+     * Nhập hàng loạt người dùng từ danh sách JSON đã xem trước và chỉnh sửa trên giao diện.
+     */
+    @Transactional
+    public Map<String, Object> importUsersBatch(List<Map<String, Object>> rows) {
+        if (rows == null || rows.isEmpty()) {
+            throw new IllegalArgumentException("Danh sách người dùng trống!");
+        }
+
+        List<String> errors = new ArrayList<>();
+        int importedCount = 0;
+        int totalRows = 0;
+        Set<String> seenEmails = new HashSet<>();
+        Set<String> seenCodes = new HashSet<>();
+
+        for (int i = 0; i < rows.size(); i++) {
+            Map<String, Object> row = rows.get(i);
+            if (row == null) continue;
+
+            String studentCode = getMapString(row, "studentCode");
+            String name = getMapString(row, "name");
+            String email = getMapString(row, "email");
+            String password = getMapString(row, "password");
+            String roleStr = getMapString(row, "role");
+            String genderStr = getMapString(row, "gender");
+            String phone = getMapString(row, "phone");
+            String dobStr = getMapString(row, "dob");
+            String classGroupVal = getMapString(row, "classGroupId");
+            String departmentVal = getMapString(row, "departmentId");
+
+            if (studentCode.isEmpty() && name.isEmpty() && email.isEmpty() && phone.isEmpty()) {
+                continue;
+            }
+
+            totalRows++;
+            int rowNum = i + 1;
+
+            if (name.isEmpty()) {
+                errors.add("Dòng " + rowNum + ": Thiếu họ và tên (name).");
+                continue;
+            }
+            if (email.isEmpty() || !isValidEmail(email)) {
+                errors.add("Dòng " + rowNum + " (" + name + "): Email không hợp lệ (" + email + ").");
+                continue;
+            }
+            String normalizedEmail = email.toLowerCase(Locale.ROOT);
+            if (seenEmails.contains(normalizedEmail) || userRepository.existsByEmail(email)) {
+                errors.add("Dòng " + rowNum + " (" + email + "): Email đã tồn tại.");
+                continue;
+            }
+            if (!studentCode.isEmpty()) {
+                String normalizedCode = studentCode.toLowerCase(Locale.ROOT);
+                if (seenCodes.contains(normalizedCode) || userRepository.existsByStudentCode(studentCode)) {
+                    errors.add("Dòng " + rowNum + " (" + studentCode + "): Mã người dùng đã tồn tại.");
+                    continue;
+                }
+            }
+
+            Role role = parseRoleFromExcel(roleStr);
+            if (role == null) {
+                errors.add("Dòng " + rowNum + " (" + email + "): Vai trò không hợp lệ (" + roleStr + ").");
+                continue;
+            }
+
+            String pwdToEncode = password.isEmpty() ? "1111" : password;
+            if (pwdToEncode.length() < 4) {
+                errors.add("Dòng " + rowNum + " (" + email + "): Mật khẩu phải có ít nhất 4 ký tự.");
+                continue;
+            }
+
+            String gender = "Nam";
+            if (!genderStr.isEmpty()) {
+                String g = genderStr.toLowerCase(Locale.ROOT);
+                if (g.contains("nữ") || g.equals("nu") || g.equals("female") || g.equals("f")) {
+                    gender = "Nữ";
+                }
+            }
+
+            LocalDate dob = parseDob(dobStr);
+            if (!dobStr.isEmpty() && dob == null) {
+                errors.add("Dòng " + rowNum + " (" + email + "): Ngày sinh không hợp lệ (" + dobStr + ").");
+                continue;
+            }
+
+            Department department = resolveDepartmentFromExcel(departmentVal);
+            if (!departmentVal.isEmpty() && department == null) {
+                errors.add("Dòng " + rowNum + " (" + email + "): Không tìm thấy Khoa/Viện '" + departmentVal + "'.");
+                continue;
+            }
+
+            ClassGroup classGroup = null;
+            if (role == Role.STUDENT && !classGroupVal.isEmpty()) {
+                classGroup = resolveClassGroupFromExcel(classGroupVal, department);
+            }
+
+            if (department == null && classGroup != null && classGroup.getDepartment() != null) {
+                department = classGroup.getDepartment();
+            }
+
+            User user = new User(
+                    name,
+                    email,
+                    passwordEncoder.encode(pwdToEncode),
+                    role,
+                    gender,
+                    phone.isEmpty() ? null : phone,
+                    dob
+            );
+            user.setStatus(true);
+            if (!studentCode.isEmpty()) {
+                user.setStudentCode(studentCode);
+            }
+            if (classGroup != null) {
+                user.setClassGroup(classGroup);
+            }
+            if (department != null) {
+                user.setDepartment(department);
+            }
+
+            userRepository.save(user);
+            seenEmails.add(normalizedEmail);
+            if (!studentCode.isEmpty()) {
+                seenCodes.add(studentCode.toLowerCase(Locale.ROOT));
+            }
+            importedCount++;
+        }
+
+        int failedCount = totalRows - importedCount;
+        Map<String, Object> result = new HashMap<>();
+        result.put("importedCount", importedCount);
+        result.put("failedCount", failedCount);
+        result.put("totalRows", totalRows);
+        result.put("errors", errors);
+        result.put("message", failedCount > 0
+                ? "Đã nhập thành công " + importedCount + "/" + totalRows + " người dùng (" + failedCount + " dòng lỗi)."
+                : "Đã nhập thành công " + importedCount + " người dùng vào hệ thống.");
+        return result;
+    }
+
+    private String getMapString(Map<String, Object> map, String key) {
+        Object val = map.get(key);
+        return val != null ? val.toString().trim() : "";
     }
 
     /**

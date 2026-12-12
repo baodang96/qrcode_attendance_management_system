@@ -881,7 +881,7 @@ function AdminDashboard() {
                   return (
                     <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 text-xs flex items-center gap-3 shadow-sm">
                       <div className="w-8 h-8 rounded-xl bg-amber-100 flex items-center justify-center flex-shrink-0 text-amber-600 font-bold">
-                        ⚠️
+                        
                       </div>
                       <div>
                         <p className="font-extrabold text-amber-900 text-sm">Học phần đã kết thúc (Học kỳ đã qua thời gian đào tạo)</p>

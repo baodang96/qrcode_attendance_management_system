@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, RefreshControl, Switch, Alert, ScrollView } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, RefreshControl, Switch, Alert, ScrollView, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import * as DocumentPicker from 'expo-document-picker';
 import Toast from 'react-native-toast-message';
 import { Card, Badge, SearchBar, Button, Modal, Input, EmptyState, Skeleton } from '@/components/ui';
-import { apiService, BulkImportUsersResponse } from '@/services/api';
+import { apiService, BulkImportUsersResponse, EditableImportUserRow } from '@/services/api';
 import { saveAndShareExcelMobile } from '@/utils/fileUtils';
 import { useUsersQuery } from '@/hooks/queries/useUsersQuery';
 import {
@@ -129,12 +129,9 @@ export default function AdminUsersScreen() {
 
   // Bulk Excel Import Users Modal
   const [showImportModal, setShowImportModal] = useState(false);
-  const [selectedImportFile, setSelectedImportFile] = useState<{
-    uri: string;
-    name: string;
-    mimeType?: string;
-    size?: number;
-  } | null>(null);
+  const [selectedFileName, setSelectedFileName] = useState('');
+  const [previewRows, setPreviewRows] = useState<EditableImportUserRow[]>([]);
+  const [isParsingExcel, setIsParsingExcel] = useState(false);
   const [isDownloadingTemplate, setIsDownloadingTemplate] = useState(false);
   const [isImportingExcel, setIsImportingExcel] = useState(false);
   const [importResult, setImportResult] = useState<BulkImportUsersResponse | null>(null);
@@ -225,7 +222,8 @@ export default function AdminUsersScreen() {
   };
 
   const handleOpenImport = () => {
-    setSelectedImportFile(null);
+    setSelectedFileName('');
+    setPreviewRows([]);
     setImportResult(null);
     setShowImportModal(true);
   };
@@ -265,28 +263,84 @@ export default function AdminUsersScreen() {
 
       if (result.canceled || !result.assets || result.assets.length === 0) return;
       const asset = result.assets[0];
-      setSelectedImportFile({
-        uri: asset.uri,
-        name: asset.name,
-        mimeType: asset.mimeType,
-        size: asset.size,
-      });
+      setIsParsingExcel(true);
       setImportResult(null);
+      try {
+        const parsed = await apiService.previewUsersExcel({
+          uri: asset.uri,
+          name: asset.name,
+          mimeType: asset.mimeType,
+        });
+        setSelectedFileName(asset.name);
+        setPreviewRows(parsed.rows || []);
+        if (!parsed.rows || parsed.rows.length === 0) {
+          Alert.alert('Tệp trống', 'Không tìm thấy dữ liệu người dùng nào trong tệp Excel.');
+        }
+      } catch (err: any) {
+        Alert.alert(
+          'Lỗi đọc tệp Excel',
+          err?.response?.data?.message || err?.message || 'Không thể đọc tệp Excel đã chọn.'
+        );
+      } finally {
+        setIsParsingExcel(false);
+      }
     } catch (err: any) {
       Alert.alert('Lỗi chọn tệp', err?.message || 'Không thể chọn tệp Excel.');
     }
   };
 
+  const handleUpdatePreviewRow = (
+    index: number,
+    field: keyof EditableImportUserRow,
+    value: string
+  ) => {
+    setPreviewRows((prev) =>
+      prev.map((row, idx) => {
+        if (idx !== index) return row;
+        const updated = { ...row, [field]: value };
+        if (field === 'role' && value !== 'STUDENT') {
+          updated.classGroupId = '';
+        }
+        return updated;
+      })
+    );
+    setImportResult(null);
+  };
+
+  const handleAddPreviewRow = () => {
+    setPreviewRows((prev) => [
+      ...prev,
+      {
+        studentCode: '',
+        name: '',
+        email: '',
+        password: '1111',
+        role: 'STUDENT',
+        gender: 'Nam',
+        phone: '',
+        dob: '',
+        classGroupId: '',
+        departmentId: '',
+      },
+    ]);
+    setImportResult(null);
+  };
+
+  const handleRemovePreviewRow = (index: number) => {
+    setPreviewRows((prev) => prev.filter((_, idx) => idx !== index));
+    setImportResult(null);
+  };
+
   const handleSubmitImportExcel = async () => {
-    if (!selectedImportFile) {
-      Alert.alert('Chưa chọn tệp', 'Vui lòng chọn tệp Excel (.xlsx hoặc .xls) trước khi nhập.');
+    if (previewRows.length === 0) {
+      Alert.alert('Danh sách trống', 'Vui lòng chọn tệp Excel hoặc thêm dòng trước khi nhập.');
       return;
     }
 
     setIsImportingExcel(true);
     setImportResult(null);
     try {
-      const res = await apiService.importUsersExcel(selectedImportFile);
+      const res = await apiService.importUsersBatch(previewRows);
       setImportResult(res);
       if (res.importedCount > 0) {
         refetch();
@@ -295,6 +349,11 @@ export default function AdminUsersScreen() {
           text1: 'Nhập danh sách thành công',
           text2: res.message,
         });
+        if (res.failedCount === 0) {
+          setShowImportModal(false);
+          setPreviewRows([]);
+          setSelectedFileName('');
+        }
       } else {
         Toast.show({
           type: 'error',
@@ -305,7 +364,7 @@ export default function AdminUsersScreen() {
     } catch (err: any) {
       Alert.alert(
         'Lỗi nhập danh sách',
-        err?.response?.data?.message || err?.message || 'Không thể nhập danh sách người dùng từ tệp Excel.'
+        err?.response?.data?.message || err?.message || 'Không thể nhập danh sách người dùng.'
       );
     } finally {
       setIsImportingExcel(false);
@@ -680,49 +739,53 @@ export default function AdminUsersScreen() {
         )}
       </Modal>
 
-      {/* Bulk Excel Import Users Modal */}
+      {/* Bulk Excel Import Users Preview & Edit Modal */}
       <Modal
         visible={showImportModal}
         onClose={() => setShowImportModal(false)}
-        title="Nhập danh sách người dùng (Excel)"
+        title={`Nhập danh sách người dùng (${previewRows.length})`}
       >
-        <ScrollView style={{ maxHeight: 460 }} showsVerticalScrollIndicator={false}>
-          <View className="bg-iuh-50 p-3.5 rounded-2xl border border-iuh-200 mb-3.5">
-            <Text className="text-xs font-extrabold text-figma-navy mb-1">
-              Tệp Excel mẫu chuẩn bảng users
+        <ScrollView style={{ maxHeight: 480 }} showsVerticalScrollIndicator={false}>
+          {/* Action Toolbar */}
+          <View className="bg-iuh-50 p-3 rounded-2xl border border-iuh-200 mb-3">
+            <Text className="text-[11px] text-figma-subtext mb-2">
+              {selectedFileName
+                ? `Tệp: ${selectedFileName} • Chỉnh sửa trực tiếp từng ô bên dưới trước khi lưu.`
+                : 'Tải file mẫu, chọn tệp Excel (.xlsx/.xls) hoặc thêm dòng để xem trước và chỉnh sửa.'}
             </Text>
-            <Text className="text-[11px] text-figma-subtext leading-4 mb-2.5">
-              Gồm các cột: student_code, name, email, password, role, gender, phone, dob, class_group_id, department_id. Hệ thống tự động tạo id, status, created_at, updated_at.
-            </Text>
-            <Button
-              title="Tải file Excel mẫu (.xlsx)"
-              variant="outline"
-              size="sm"
-              loading={isDownloadingTemplate}
-              icon={<Ionicons name="download-outline" size={15} color="#0055c9" />}
-              onPress={handleDownloadTemplate}
-            />
+            <View className="flex-row flex-wrap gap-1.5">
+              <TouchableOpacity
+                onPress={handleDownloadTemplate}
+                disabled={isDownloadingTemplate}
+                className="px-3 py-1.5 rounded-full bg-white border border-emerald-300 flex-row items-center"
+              >
+                <Ionicons name="download-outline" size={13} color="#047857" />
+                <Text className="text-[11px] font-bold text-emerald-700 ml-1">
+                  {isDownloadingTemplate ? 'Đang tải...' : 'File mẫu (.xlsx)'}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handlePickExcelFile}
+                disabled={isParsingExcel}
+                className="px-3 py-1.5 rounded-full bg-iuh-500 flex-row items-center"
+              >
+                <Ionicons name="document-text-outline" size={13} color="#ffffff" />
+                <Text className="text-[11px] font-bold text-white ml-1">
+                  {isParsingExcel ? 'Đang đọc...' : 'Tải / Thay file'}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleAddPreviewRow}
+                className="px-3 py-1.5 rounded-full bg-blue-50 border border-blue-200 flex-row items-center"
+              >
+                <Text className="text-[11px] font-bold text-iuh-600">+ Thêm dòng</Text>
+              </TouchableOpacity>
+            </View>
           </View>
-
-          <TouchableOpacity
-            onPress={handlePickExcelFile}
-            activeOpacity={0.8}
-            className="p-4 rounded-2xl border-2 border-dashed border-iuh-300 bg-gray-50 items-center justify-center mb-3.5"
-          >
-            <Ionicons name="document-text-outline" size={28} color="#0055c9" />
-            <Text className="text-xs font-bold text-figma-navy mt-1.5 text-center">
-              {selectedImportFile ? selectedImportFile.name : 'Nhấn để chọn tệp Excel (.xlsx, .xls)'}
-            </Text>
-            <Text className="text-[10px] text-figma-muted mt-0.5">
-              {selectedImportFile && selectedImportFile.size
-                ? `${(selectedImportFile.size / 1024).toFixed(1)} KB`
-                : 'Chọn tệp từ thiết bị của bạn'}
-            </Text>
-          </TouchableOpacity>
 
           {importResult && (
             <View
-              className={`p-3.5 rounded-2xl border mb-3.5 ${
+              className={`p-3 rounded-2xl border mb-3 ${
                 importResult.failedCount > 0
                   ? 'bg-amber-50 border-amber-200'
                   : 'bg-emerald-50 border-emerald-200'
@@ -735,42 +798,177 @@ export default function AdminUsersScreen() {
               >
                 {importResult.message}
               </Text>
-              <View className="flex-row items-center gap-3 mt-1.5">
-                <Text className="text-[11px] font-bold text-emerald-700">
-                  Thành công: {importResult.importedCount}
-                </Text>
-                <Text className="text-[11px] font-bold text-rose-600">
-                  Lỗi: {importResult.failedCount}
-                </Text>
-                <Text className="text-[11px] font-bold text-slate-500">
-                  Tổng: {importResult.totalRows}
-                </Text>
-              </View>
               {importResult.errors && importResult.errors.length > 0 && (
-                <View className="mt-2 bg-white p-2.5 rounded-xl border border-amber-200">
-                  {importResult.errors.slice(0, 15).map((errMsg, idx) => (
+                <View className="mt-1.5 bg-white p-2 rounded-xl border border-amber-200">
+                  {importResult.errors.slice(0, 10).map((errMsg, idx) => (
                     <Text key={idx} className="text-[10px] text-rose-700 mb-0.5">
                       • {errMsg}
                     </Text>
                   ))}
-                  {importResult.errors.length > 15 && (
-                    <Text className="text-[10px] text-slate-500 mt-1">
-                      ...và {importResult.errors.length - 15} lỗi khác.
-                    </Text>
-                  )}
                 </View>
               )}
             </View>
           )}
+
+          {previewRows.length === 0 ? (
+            <TouchableOpacity
+              onPress={handlePickExcelFile}
+              activeOpacity={0.8}
+              className="p-6 rounded-2xl border-2 border-dashed border-iuh-300 bg-gray-50 items-center justify-center mb-3"
+            >
+              <Ionicons name="cloud-upload-outline" size={30} color="#0055c9" />
+              <Text className="text-xs font-bold text-figma-navy mt-1.5 text-center">
+                Nhấn để chọn tệp Excel (.xlsx, .xls)
+              </Text>
+              <Text className="text-[10px] text-figma-muted mt-0.5 text-center">
+                Dữ liệu sẽ hiện ngay bên dưới để bạn xem trước và chỉnh sửa từng ô
+              </Text>
+            </TouchableOpacity>
+          ) : (
+            previewRows.map((row, idx) => (
+              <View
+                key={idx}
+                className="p-3 mb-2.5 rounded-2xl bg-slate-50 border border-slate-200"
+              >
+                <View className="flex-row items-center justify-between mb-2">
+                  <Text className="text-xs font-extrabold text-iuh-600">
+                    Người dùng #{idx + 1}
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => handleRemovePreviewRow(idx)}
+                    className="p-1 rounded-lg bg-rose-50"
+                  >
+                    <Ionicons name="close" size={14} color="#e11d48" />
+                  </TouchableOpacity>
+                </View>
+
+                <View className="flex-row gap-2 mb-1.5">
+                  <TextInput
+                    value={row.studentCode}
+                    onChangeText={(v) => handleUpdatePreviewRow(idx, 'studentCode', v)}
+                    placeholder="Mã ND"
+                    placeholderTextColor="#94a3b8"
+                    className="flex-1 bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-figma-navy"
+                  />
+                  <TextInput
+                    value={row.password}
+                    onChangeText={(v) => handleUpdatePreviewRow(idx, 'password', v)}
+                    placeholder="Mật khẩu (1111)"
+                    placeholderTextColor="#94a3b8"
+                    className="flex-1 bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-xs text-figma-navy"
+                  />
+                </View>
+
+                <TextInput
+                  value={row.name}
+                  onChangeText={(v) => handleUpdatePreviewRow(idx, 'name', v)}
+                  placeholder="Họ và tên (*)"
+                  placeholderTextColor="#94a3b8"
+                  className="bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-figma-navy mb-1.5"
+                />
+
+                <TextInput
+                  value={row.email}
+                  onChangeText={(v) => handleUpdatePreviewRow(idx, 'email', v)}
+                  placeholder="Email (*)"
+                  placeholderTextColor="#94a3b8"
+                  autoCapitalize="none"
+                  keyboardType="email-address"
+                  className="bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-xs text-figma-navy mb-1.5"
+                />
+
+                <View className="flex-row gap-1.5 mb-1.5">
+                  {(['STUDENT', 'LECTURER', 'ADMIN'] as const).map((r) => (
+                    <TouchableOpacity
+                      key={r}
+                      onPress={() => handleUpdatePreviewRow(idx, 'role', r)}
+                      className={`flex-1 py-1.5 rounded-lg items-center border ${
+                        row.role === r
+                          ? 'bg-iuh-500 border-iuh-500'
+                          : 'bg-white border-gray-200'
+                      }`}
+                    >
+                      <Text
+                        className={`text-[10px] font-bold ${
+                          row.role === r ? 'text-white' : 'text-figma-subtext'
+                        }`}
+                      >
+                        {r}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                <View className="flex-row gap-2 mb-1.5">
+                  <View className="flex-row flex-1 gap-1">
+                    {(['Nam', 'Nữ'] as const).map((g) => (
+                      <TouchableOpacity
+                        key={g}
+                        onPress={() => handleUpdatePreviewRow(idx, 'gender', g)}
+                        className={`flex-1 py-1.5 rounded-lg items-center border ${
+                          row.gender === g
+                            ? 'bg-iuh-500 border-iuh-500'
+                            : 'bg-white border-gray-200'
+                        }`}
+                      >
+                        <Text
+                          className={`text-[10px] font-bold ${
+                            row.gender === g ? 'text-white' : 'text-figma-subtext'
+                          }`}
+                        >
+                          {g}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                  <TextInput
+                    value={row.phone}
+                    onChangeText={(v) => handleUpdatePreviewRow(idx, 'phone', v)}
+                    placeholder="SĐT"
+                    placeholderTextColor="#94a3b8"
+                    keyboardType="phone-pad"
+                    className="flex-1 bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-xs text-figma-navy"
+                  />
+                </View>
+
+                <View className="flex-row gap-2">
+                  <TextInput
+                    value={row.dob}
+                    onChangeText={(v) => handleUpdatePreviewRow(idx, 'dob', v)}
+                    placeholder="Ngày sinh (dd/MM/yyyy)"
+                    placeholderTextColor="#94a3b8"
+                    className="flex-1 bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-xs text-figma-navy"
+                  />
+                  <TextInput
+                    value={row.departmentId}
+                    onChangeText={(v) => handleUpdatePreviewRow(idx, 'departmentId', v)}
+                    placeholder="ID/Mã Khoa"
+                    placeholderTextColor="#94a3b8"
+                    className="flex-1 bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-xs text-figma-navy"
+                  />
+                </View>
+
+                {row.role === 'STUDENT' && (
+                  <TextInput
+                    value={row.classGroupId}
+                    onChangeText={(v) => handleUpdatePreviewRow(idx, 'classGroupId', v)}
+                    placeholder="ID hoặc Tên lớp danh nghĩa"
+                    placeholderTextColor="#94a3b8"
+                    className="bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-xs text-figma-navy mt-1.5"
+                  />
+                )}
+              </View>
+            ))
+          )}
         </ScrollView>
 
         <Button
-          title="Nhập danh sách người dùng"
+          title={`Nhập vào hệ thống (${previewRows.length})`}
           variant="primary"
           size="lg"
           fullWidth
           loading={isImportingExcel}
-          disabled={!selectedImportFile}
+          disabled={previewRows.length === 0}
           onPress={handleSubmitImportExcel}
           className="mt-2"
         />
