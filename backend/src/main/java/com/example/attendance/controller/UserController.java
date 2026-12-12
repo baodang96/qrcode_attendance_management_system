@@ -283,6 +283,25 @@ public class UserController {
     }
 
     /**
+     * API xem trước dữ liệu người dùng đọc từ tệp Excel (.xlsx / .xls) trước khi lưu vào hệ thống (chỉ dành cho ADMIN).
+     */
+    @PostMapping(value = "/admin/users/import-excel/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Map<String, Object>> previewUsersFromExcel(@RequestParam("file") MultipartFile file) {
+        List<Map<String, String>> rows = userService.previewUsersFromExcel(file);
+        return ResponseEntity.ok(Map.of("rows", rows, "totalRows", rows.size()));
+    }
+
+    /**
+     * API nhập hàng loạt người dùng từ danh sách JSON đã xem trước và chỉnh sửa (chỉ dành cho ADMIN).
+     */
+    @PostMapping("/admin/users/import-batch")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Map<String, Object>> importUsersBatch(@RequestBody List<Map<String, Object>> users) {
+        return ResponseEntity.ok(userService.importUsersBatch(users));
+    }
+
+    /**
      * API nhập hàng loạt người dùng từ tệp Excel (.xlsx / .xls) vào bảng users (chỉ dành cho ADMIN).
      */
     @PostMapping(value = "/admin/users/import-excel", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

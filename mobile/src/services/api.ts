@@ -794,12 +794,59 @@ export async function getAdminDashboardApi() {
 // 4. OBJECT EXPORT
 // ==========================================
 
+export interface EditableImportUserRow {
+  studentCode: string;
+  name: string;
+  email: string;
+  password: string;
+  role: 'STUDENT' | 'LECTURER' | 'ADMIN' | string;
+  gender: 'Nam' | 'Nữ' | string;
+  phone: string;
+  dob: string;
+  classGroupId: string;
+  departmentId: string;
+}
+
 export interface BulkImportUsersResponse {
   importedCount: number;
   failedCount: number;
   totalRows: number;
   errors: string[];
   message: string;
+}
+
+export async function previewUsersExcelApi(file: {
+  uri: string;
+  name: string;
+  mimeType?: string;
+}): Promise<{ rows: EditableImportUserRow[]; totalRows: number }> {
+  const formData = new FormData();
+  formData.append('file', {
+    uri: file.uri,
+    name: file.name || 'users.xlsx',
+    type:
+      file.mimeType ||
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  } as any);
+
+  const res = await api.post<{ rows: EditableImportUserRow[]; totalRows: number }>(
+    '/admin/users/import-excel/preview',
+    formData,
+    {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 60000,
+    }
+  );
+  return res.data;
+}
+
+export async function importUsersBatchApi(
+  rows: EditableImportUserRow[]
+): Promise<BulkImportUsersResponse> {
+  const res = await api.post<BulkImportUsersResponse>('/admin/users/import-batch', rows, {
+    timeout: 60000,
+  });
+  return res.data;
 }
 
 export async function downloadUsersImportTemplateApi(): Promise<ArrayBuffer> {
@@ -907,6 +954,8 @@ export const apiService = {
 
   // Admin bulk users Excel import
   downloadUsersImportTemplate: downloadUsersImportTemplateApi,
+  previewUsersExcel: previewUsersExcelApi,
+  importUsersBatch: importUsersBatchApi,
   importUsersExcel: importUsersExcelApi,
 };
 

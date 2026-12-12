@@ -36,6 +36,8 @@ export interface ReportResponse {
   courseCode: string;
   // Tên học kỳ diễn ra lớp học phần (tùy chọn)
   semester?: string;
+  // Họ và tên giảng viên phụ trách lớp học phần (tùy chọn)
+  lecturerName?: string;
   // Tổng số phiên điểm danh thực tế đã được mở của lớp học phần
   totalSessions: number;
   // Tổng số buổi học theo kế hoạch của cả khóa học (tùy chọn)

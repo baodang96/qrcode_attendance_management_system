@@ -148,6 +148,9 @@ public class ReportService {
         if (course.getSemester() != null) {
             report.setSemester(course.getSemester().getName());
         }
+        if (course.getLecturer() != null) {
+            report.setLecturerName(course.getLecturer().getName());
+        }
         report.setTotalSessions(sessions.size());
         report.setCourseTotalSessions(courseTotalSessions);
         report.setTotalEnrolled(enrolledCount);

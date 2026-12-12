@@ -358,6 +358,127 @@ export function exportSessionAttendanceToCSV(
 }
 
 /**
+ * Xuất bảng thống kê điểm chuyên cần của một lớp học phần ra tệp Excel (.xlsx)
+ * gồm đầy đủ thông tin lớp, môn học, học kỳ, giảng viên, ngày xuất báo cáo và chi tiết điểm từng buổi của từng sinh viên.
+ */
+export function exportScoreReportToExcel(
+  report: {
+    classGroupName: string;
+    courseName: string;
+    courseCode: string;
+    semester?: string;
+    lecturerName?: string;
+    totalEnrolled: number;
+    totalSessions: number;
+    courseTotalSessions?: number;
+  },
+  studentScores: Array<{
+    studentId: string;
+    studentName: string;
+    studentEmail: string;
+    totalScore?: number;
+    averageScore?: number;
+    sessionScores: Array<{
+      sessionId: string;
+      sessionNumber?: number;
+      sessionStartedAt?: string;
+      score: number;
+      reason?: string;
+      isManuallyAdjusted?: boolean;
+    }>;
+  }>,
+  fallbackLecturerName?: string
+) {
+  const exportDateStr = new Date().toLocaleString('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
+  const lecturerDisplay = report.lecturerName || fallbackLecturerName || 'Chưa phân công';
+  const sessionColumns = studentScores[0]?.sessionScores || [];
+
+  const sessionHeaders = sessionColumns.map((ss, idx) => {
+    const num = ss.sessionNumber || idx + 1;
+    if (ss.sessionStartedAt) {
+      const dateStr = new Date(ss.sessionStartedAt).toLocaleDateString('vi-VN', {
+        day: '2-digit',
+        month: '2-digit',
+      });
+      return `Buổi ${num} (${dateStr})`;
+    }
+    return `Buổi ${num}`;
+  });
+
+  const sheetData: Array<Array<string | number>> = [
+    ['BẢNG THỐNG KÊ ĐIỂM CHUYÊN CẦN LỚP HỌC PHẦN - IUH'],
+    ['Lớp học phần:', report.classGroupName || ''],
+    ['Môn học:', report.courseName || ''],
+    ['Mã học phần:', report.courseCode || ''],
+    ['Học kỳ:', report.semester || 'N/A'],
+    ['Giảng viên:', lecturerDisplay],
+    ['Sĩ số lớp:', `${report.totalEnrolled} sinh viên`],
+    ['Số buổi đã giảng dạy:', `${report.totalSessions} / ${report.courseTotalSessions || 15} buổi`],
+    ['Ngày xuất báo cáo:', exportDateStr],
+    [],
+    ['STT', 'Họ và Tên', 'Email', ...sessionHeaders, 'Điểm Chuyên Cần'],
+  ];
+
+  let totalClassScore = 0;
+  let scoredStudentCount = 0;
+
+  studentScores.forEach((student, idx) => {
+    const finalScore = student.totalScore ?? student.averageScore ?? 0;
+    totalClassScore += finalScore;
+    scoredStudentCount++;
+
+    const perSessionValues = student.sessionScores.map((ss) => {
+      const scoreLabel = ss.score > 0 ? `+${ss.score}` : String(ss.score);
+      return ss.isManuallyAdjusted ? `${scoreLabel} (Sửa tay)` : scoreLabel;
+    });
+
+    sheetData.push([
+      idx + 1,
+      student.studentName,
+      student.studentEmail,
+      ...perSessionValues,
+      Number(finalScore.toFixed(2)),
+    ]);
+  });
+
+  if (scoredStudentCount > 0) {
+    const avgClassScore = Number((totalClassScore / scoredStudentCount).toFixed(2));
+    sheetData.push([]);
+    sheetData.push([
+      '',
+      'Điểm chuyên cần trung bình lớp',
+      '',
+      ...sessionHeaders.map(() => ''),
+      avgClassScore,
+    ]);
+  }
+
+  const worksheet = XLSX.utils.aoa_to_sheet(sheetData);
+  worksheet['!cols'] = [
+    { wch: 22 },
+    { wch: 28 },
+    { wch: 30 },
+    ...sessionHeaders.map(() => ({ wch: 15 })),
+    { wch: 18 },
+  ];
+
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, 'DiemChuyenCan');
+
+  const safeCode = (report.courseCode || 'IUH').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const safeClass = (report.classGroupName || 'Lop').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const dateTag = new Date().toISOString().slice(0, 10);
+  XLSX.writeFile(workbook, `Thong_Ke_Diem_Chuyen_Can_${safeCode}_${safeClass}_${dateTag}.xlsx`);
+}
+
+/**
  * Sinh tự động danh sách giả lập gồm 48 sinh viên với họ tên tiếng Việt và dữ liệu chuyên cần thực tế.
  * Cách hoạt động: Kết hợp xoay vòng các mảng họ, tên đệm và tên chính để tạo 48 bản ghi sinh viên có mã số,
  * email, giới tính, trạng thái cấm thi mẫu (ở một số vị trí cố định) và số buổi có mặt trên tổng 5 buổi học,
