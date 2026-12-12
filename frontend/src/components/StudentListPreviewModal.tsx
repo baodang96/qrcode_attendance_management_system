@@ -570,7 +570,7 @@ export default function StudentListPreviewModal({
           {validation.warnings.length > 0 && (
             <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-medium space-y-0.5">
               {validation.warnings.slice(0, 3).map((w, i) => (
-                <div key={i}>⚠️ {w}</div>
+                <div key={i}> {w}</div>
               ))}
               {validation.warnings.length > 3 && (
                 <div className="text-[10px] italic">... và {validation.warnings.length - 3} cảnh báo trùng lặp khác.</div>
@@ -606,7 +606,7 @@ export default function StudentListPreviewModal({
           )}
 
           {/* Editable Table */}
-          <div className="overflow-y-auto flex-1 border border-slate-200 rounded-xl bg-white">
+          <div className="overflow-auto max-h-[460px] border border-slate-200 rounded-xl bg-white">
             {students.length > 0 ? (
               <table className="w-full text-left border-collapse text-[11px]">
                 <thead className="sticky top-0 bg-[#f0f4fc] text-[#022448] font-extrabold border-b border-slate-200 z-10">
@@ -740,7 +740,7 @@ export default function StudentListPreviewModal({
                                   .join('\n')}
                                 className="inline-block text-[10px] font-bold text-amber-800 bg-amber-100 border border-amber-300 px-2 py-1 rounded-lg leading-snug"
                               >
-                                ⚠️ {scheduleConflict.message}
+                                 {scheduleConflict.message}
                               </span>
                             ) : (
                               <span className="text-[10px] text-emerald-700 font-semibold">✓ Không trùng</span>
@@ -814,7 +814,7 @@ export default function StudentListPreviewModal({
                 ) : nonExistentRows.length > 0 ? (
                   <>
                     <div className="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-800 text-xs font-bold flex items-center gap-1.5">
-                      <span>⚠️</span>
+                      <span></span>
                       <span>Có {nonExistentRows.length} sinh viên chưa tồn tại trong hệ thống</span>
                     </div>
                     <button
@@ -895,7 +895,7 @@ export default function StudentListPreviewModal({
           <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-amber-200 space-y-4 animate-scale-up text-[#022448]">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center text-lg shrink-0 font-bold">
-                ⚠️
+                
               </div>
               <div>
                 <h4 className="text-base font-black text-[#022448]">
@@ -935,7 +935,7 @@ export default function StudentListPreviewModal({
           <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-rose-200 space-y-4 animate-scale-up text-[#022448]">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center text-lg shrink-0 font-bold">
-                ⚠️
+                
               </div>
               <div>
                 <h4 className="text-base font-black text-[#022448]">

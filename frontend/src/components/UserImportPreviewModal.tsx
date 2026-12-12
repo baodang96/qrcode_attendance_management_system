@@ -395,7 +395,7 @@ export default function UserImportPreviewModal({
           )}
 
           {/* Editable Table or Empty Dropzone */}
-          <div className="overflow-auto flex-1 border border-slate-200 rounded-2xl bg-white">
+          <div className="overflow-auto max-h-[460px] border border-slate-200 rounded-2xl bg-white">
             {rows.length > 0 ? (
               <table className="w-full text-left border-collapse text-[11px]">
                 <thead className="sticky top-0 bg-[#dfeaff] text-[#022448] font-extrabold border-b border-blue-200 z-10">
@@ -602,7 +602,7 @@ export default function UserImportPreviewModal({
           <div>
             {rows.length > 0 && invalidRowCount > 0 ? (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
-                ⚠️ Có {invalidRowCount} dòng lỗi (di chuột vào dòng đỏ để xem chi tiết)
+                 Có {invalidRowCount} dòng lỗi (di chuột vào dòng đỏ để xem chi tiết)
               </span>
             ) : rows.length > 0 ? (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">

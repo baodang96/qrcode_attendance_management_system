@@ -506,7 +506,7 @@ export default function ImportReviewPage() {
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-amber-200">
             <div className="flex items-start sm:items-center gap-3">
               <div className="w-12 h-12 rounded-2xl bg-amber-500 text-white flex items-center justify-center font-black text-2xl shrink-0 shadow-md">
-                ⚠️
+                
               </div>
               <div>
                 <h3 className="text-base font-black text-amber-950 flex items-center gap-2">
@@ -550,9 +550,9 @@ export default function ImportReviewPage() {
           </div>
 
           {/* Table of Non-Existent Students */}
-          <div className="overflow-x-auto bg-white rounded-2xl border border-amber-200">
+          <div className="overflow-auto max-h-[460px] bg-white rounded-2xl border border-amber-200">
             <table className="w-full text-left border-collapse text-xs">
-              <thead className="bg-amber-100/70 text-amber-950 font-bold border-b border-amber-200">
+              <thead className="sticky top-0 z-10 bg-amber-100 text-amber-950 font-bold border-b border-amber-200">
                 <tr>
                   <th className="px-4 py-3 w-12 text-center">STT</th>
                   <th className="px-4 py-3 w-28">MSSV</th>
@@ -620,14 +620,14 @@ export default function ImportReviewPage() {
           </button>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="overflow-auto max-h-[520px]">
           {students.length === 0 ? (
             <div className="text-center py-16 text-slate-500 font-medium">
               Không có sinh viên nào trong bảng. Nhấn "Thêm Sinh Viên" để tạo mới.
             </div>
           ) : (
             <table className="w-full text-left border-collapse">
-              <thead>
+              <thead className="sticky top-0 z-10">
                 <tr className="bg-[#f0f4fc] text-xs font-bold text-[#022448] uppercase tracking-wider border-b border-iuh-100">
                   <th className="px-4 py-3.5 w-12 text-center">STT</th>
                   <th className="px-4 py-3.5 w-28">MSSV</th>
@@ -788,7 +788,7 @@ export default function ImportReviewPage() {
             </div>
 
             {/* Detailed Table */}
-            <div className="flex-1 overflow-y-auto border border-slate-200 rounded-2xl">
+            <div className="overflow-auto max-h-[460px] border border-slate-200 rounded-2xl">
               <table className="w-full text-left border-collapse">
                 <thead className="sticky top-0 bg-[#f0f4fc] text-xs font-bold text-[#022448] uppercase tracking-wider border-b border-iuh-100">
                   <tr>

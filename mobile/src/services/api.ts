@@ -856,6 +856,29 @@ export async function downloadUsersImportTemplateApi(): Promise<ArrayBuffer> {
   return res.data;
 }
 
+export async function downloadClassListTemplateApi(): Promise<ArrayBuffer> {
+  const res = await api.get<ArrayBuffer>('/admin/class-groups/import-template', {
+    responseType: 'arraybuffer',
+  });
+  return res.data;
+}
+
+export async function downloadScheduleTemplateApi(
+  totalSessions: number = 10,
+  totalPeriods: number = 30,
+  semesterStartDate?: string
+): Promise<ArrayBuffer> {
+  const params: Record<string, string | number> = { totalSessions, totalPeriods };
+  if (semesterStartDate) {
+    params.semesterStartDate = semesterStartDate;
+  }
+  const res = await api.get<ArrayBuffer>('/admin/schedules/import-template', {
+    params,
+    responseType: 'arraybuffer',
+  });
+  return res.data;
+}
+
 export async function importUsersExcelApi(file: {
   uri: string;
   name: string;
@@ -952,8 +975,10 @@ export const apiService = {
   getLecturerDashboard: getLecturerDashboardApi,
   getAdminDashboard: getAdminDashboardApi,
 
-  // Admin bulk users Excel import
+  // Admin bulk users & dynamic Excel templates
   downloadUsersImportTemplate: downloadUsersImportTemplateApi,
+  downloadClassListTemplate: downloadClassListTemplateApi,
+  downloadScheduleTemplate: downloadScheduleTemplateApi,
   previewUsersExcel: previewUsersExcelApi,
   importUsersBatch: importUsersBatchApi,
   importUsersExcel: importUsersExcelApi,

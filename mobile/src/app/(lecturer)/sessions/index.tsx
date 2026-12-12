@@ -1072,7 +1072,7 @@ export default function LecturerSessionsScreen() {
               <View className="flex-1 py-1">
                 <Text className="text-xs text-figma-muted italic">
                   {eligibleClassesForCreate.length === 0
-                    ? '⚠️ Không có lớp học phần đang hoạt động'
+                    ? ' Không có lớp học phần đang hoạt động'
                     : 'Nhấn để chọn lớp học phần...'}
                 </Text>
               </View>

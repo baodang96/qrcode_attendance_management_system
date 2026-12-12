@@ -1004,7 +1004,7 @@ export default function ClassManagementPage() {
           {selectedClass.isActive === false && (
             <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 flex items-start gap-3.5 shadow-sm">
               <div className="w-8 h-8 rounded-xl bg-amber-200/80 flex items-center justify-center text-amber-800 font-black text-sm shrink-0">
-                ⚠️
+                
               </div>
               <div className="text-xs">
                 <div className="font-extrabold text-amber-950 text-sm flex items-center gap-2">
@@ -1732,7 +1732,7 @@ export default function ClassManagementPage() {
 
                 {singleStudentConflictMsg && (
                   <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 space-y-2">
-                    <div className="text-xs font-bold">⚠️ {singleStudentConflictMsg}</div>
+                    <div className="text-xs font-bold"> {singleStudentConflictMsg}</div>
                     <label className="inline-flex items-center gap-2 text-xs font-bold cursor-pointer select-none">
                       <input
                         type="checkbox"

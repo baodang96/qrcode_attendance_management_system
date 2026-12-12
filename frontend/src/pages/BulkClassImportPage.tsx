@@ -820,9 +820,9 @@ export default function BulkClassImportPage() {
       {/* Editable Classes Table */}
       <div className="bg-white rounded-2xl shadow-sm border border-iuh-200 overflow-hidden">
         {rows.length > 0 ? (
-          <div className="overflow-x-auto">
+          <div className="overflow-auto max-h-[520px]">
             <table className="w-full text-left border-collapse text-xs">
-              <thead className="bg-[#f0f4fc] text-[#022448] font-extrabold border-b border-slate-200">
+              <thead className="sticky top-0 z-10 bg-[#f0f4fc] text-[#022448] font-extrabold border-b border-slate-200">
                 <tr>
                   <th className="px-2 py-2.5 text-center w-10">STT</th>
                   <th className="px-2 py-2.5 min-w-[165px]">Môn học</th>
@@ -1128,7 +1128,7 @@ export default function BulkClassImportPage() {
                                         .join('\n')}
                                       className="inline-block text-left text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200/80 text-amber-900 border border-amber-300 cursor-pointer"
                                     >
-                                      ⚠️ {Object.keys(row.studentScheduleConflicts).length} SV trùng lịch học
+                                       {Object.keys(row.studentScheduleConflicts).length} SV trùng lịch học
                                     </button>
                                   ) : null}
                                 </div>
