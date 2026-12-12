@@ -113,15 +113,19 @@ public class UserController {
         // Cờ đánh dấu có xóa thông tin ngày sinh hiện tại hay không khi client gửi khóa "dob" rỗng
         boolean clearDob = body.containsKey("dob") && (dobStr == null || dobStr.isBlank());
 
-        // Không cho phép sinh viên và giảng viên thay đổi lớp danh nghĩa, chỉ có quản trị viên được thay đổi
+        // Không cho phép sinh viên và giảng viên thay đổi lớp danh nghĩa hoặc khoa, chỉ có quản trị viên được thay đổi
         // Mã lớp danh nghĩa mới (chỉ cho phép gán giá trị nếu người dùng hiện tại có quyền ADMIN)
         String classGroupId = null;
         if (currentUser.getRole() == Role.ADMIN && body.containsKey("classGroupId")) {
             classGroupId = getString(body, "classGroupId");
         }
+        String departmentId = null;
+        if (currentUser.getRole() == Role.ADMIN && body.containsKey("departmentId")) {
+            departmentId = getString(body, "departmentId");
+        }
 
         // Đối tượng người dùng sau khi đã được cập nhật hồ sơ thành công trong cơ sở dữ liệu
-        User updated = userService.updateUserProfile(userId, name, gender, phone, dob, clearDob, classGroupId);
+        User updated = userService.updateUserProfile(userId, name, gender, phone, dob, clearDob, classGroupId, departmentId);
         return ResponseEntity.ok(toUserMap(updated));
     }
 
@@ -185,6 +189,8 @@ public class UserController {
         String dobStr = getString(body, "dob");
         // Mã định danh lớp danh nghĩa mà sinh viên thuộc về
         String classGroupId = getString(body, "classGroupId");
+        // Mã định danh khoa/viện trực thuộc của người dùng
+        String departmentId = getString(body, "departmentId");
         // Mã số sinh viên (nếu tài khoản tạo mới là sinh viên)
         String studentCode = getString(body, "studentCode");
         // Đối tượng LocalDate biểu diễn ngày sinh sau khi chuyển đổi từ chuỗi dobStr
@@ -199,7 +205,7 @@ public class UserController {
         }
 
         // Thực thể người dùng mới sau khi được lưu thành công qua UserService
-        User created = userService.createUser(name, email, password, role, gender, phone, dob, classGroupId, studentCode);
+        User created = userService.createUser(name, email, password, role, gender, phone, dob, classGroupId, studentCode, departmentId);
         return ResponseEntity.ok(toUserMap(created));
     }
 
@@ -227,6 +233,8 @@ public class UserController {
         String dobStr = getString(body, "dob");
         // Mã lớp danh nghĩa cập nhật của người dùng
         String classGroupId = getString(body, "classGroupId");
+        // Mã khoa/viện trực thuộc cập nhật của người dùng
+        String departmentId = getString(body, "departmentId");
         // Mã số sinh viên cập nhật của người dùng
         String studentCode = getString(body, "studentCode");
         // Ngày sinh kiểu LocalDate sau khi phân tích cú pháp từ chuỗi dobStr
@@ -243,7 +251,7 @@ public class UserController {
         }
 
         // Thực thể người dùng sau khi được UserService cập nhật thông tin
-        User updated = userService.updateUser(id, name, email, role, gender, phone, dob, status, classGroupId, studentCode);
+        User updated = userService.updateUser(id, name, email, role, gender, phone, dob, status, classGroupId, studentCode, departmentId);
         return ResponseEntity.ok(toUserMap(updated));
     }
 
@@ -972,12 +980,12 @@ public class UserController {
         boolean isStudent = user.getRole() == Role.STUDENT;
         map.put("classGroupId", (isStudent && user.getClassGroup() != null) ? user.getClassGroup().getId() : null);
         map.put("classGroupName", (isStudent && user.getClassGroup() != null) ? user.getClassGroup().getName() : "");
-        map.put("departmentId", (user.getClassGroup() != null && user.getClassGroup().getDepartment() != null)
-                ? user.getClassGroup().getDepartment().getId() : null);
-        map.put("departmentName", (user.getClassGroup() != null && user.getClassGroup().getDepartment() != null)
-                ? user.getClassGroup().getDepartment().getName() : "");
-        map.put("departmentCode", (user.getClassGroup() != null && user.getClassGroup().getDepartment() != null)
-                ? user.getClassGroup().getDepartment().getCode() : "");
+        Department effectiveDept = user.getDepartment() != null
+                ? user.getDepartment()
+                : (user.getClassGroup() != null ? user.getClassGroup().getDepartment() : null);
+        map.put("departmentId", effectiveDept != null ? effectiveDept.getId() : null);
+        map.put("departmentName", effectiveDept != null ? effectiveDept.getName() : "");
+        map.put("departmentCode", effectiveDept != null ? effectiveDept.getCode() : "");
         map.put("role", user.getRole().name());
         map.put("status", user.getStatus() != null ? user.getStatus() : true);
         // Mã số sinh viên của người dùng dùng để ánh xạ cho cả hai khóa studentCode và studentId

@@ -51,6 +51,8 @@ public class UserService {
     private final UserRepository userRepository;
     // Repository thao tác dữ liệu bảng lớp danh nghĩa / lớp sinh hoạt (ClassGroup)
     private final ClassGroupRepository classGroupRepository;
+    // Repository thao tác dữ liệu bảng khoa/viện (Department)
+    private final DepartmentRepository departmentRepository;
     // Repository thao tác dữ liệu bảng lớp học phần (Course)
     private final CourseRepository courseRepository;
     // Repository thao tác dữ liệu bảng môn học (Subject)
@@ -78,6 +80,7 @@ public class UserService {
      */
     public UserService(UserRepository userRepository,
                        ClassGroupRepository classGroupRepository,
+                       DepartmentRepository departmentRepository,
                        CourseRepository courseRepository,
                        SubjectRepository subjectRepository,
                        StudentEnrollmentRepository studentEnrollmentRepository,
@@ -88,6 +91,7 @@ public class UserService {
                        PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
         this.classGroupRepository = classGroupRepository;
+        this.departmentRepository = departmentRepository;
         this.courseRepository = courseRepository;
         this.subjectRepository = subjectRepository;
         this.studentEnrollmentRepository = studentEnrollmentRepository;
@@ -244,6 +248,10 @@ public class UserService {
     }
 
     public User createUser(String name, String email, String password, Role role, String gender, String phone, java.time.LocalDate dob, String classGroupId, String studentCode) {
+        return createUser(name, email, password, role, gender, phone, dob, classGroupId, studentCode, null);
+    }
+
+    public User createUser(String name, String email, String password, Role role, String gender, String phone, java.time.LocalDate dob, String classGroupId, String studentCode, String departmentId) {
         if (name == null || name.isBlank()) {
             throw new IllegalArgumentException("Họ tên không được để trống!");
         }
@@ -275,6 +283,16 @@ public class UserService {
                 ClassGroup nominalClass = classGroupRepository.findById(cid).orElse(null);
                 user.setClassGroup(nominalClass);
             }
+        }
+
+        if (departmentId != null && !departmentId.isBlank()) {
+            Long did = parseLong(departmentId);
+            if (did != null) {
+                Department dept = departmentRepository.findById(did).orElse(null);
+                user.setDepartment(dept);
+            }
+        } else if (user.getClassGroup() != null && user.getClassGroup().getDepartment() != null) {
+            user.setDepartment(user.getClassGroup().getDepartment());
         }
 
         return userRepository.save(user);
@@ -319,6 +337,10 @@ public class UserService {
      * @author baodang96
      */
     public User updateUser(String id, String name, String email, Role role, String gender, String phone, java.time.LocalDate dob, Boolean status, String classGroupId, String studentCode) {
+        return updateUser(id, name, email, role, gender, phone, dob, status, classGroupId, studentCode, null);
+    }
+
+    public User updateUser(String id, String name, String email, Role role, String gender, String phone, java.time.LocalDate dob, Boolean status, String classGroupId, String studentCode, String departmentId) {
         // Đối tượng người dùng cần cập nhật được truy xuất từ cơ sở dữ liệu theo định danh id
         User user = getUserById(id);
         if (name != null && !name.isBlank()) user.setName(name);
@@ -351,6 +373,18 @@ public class UserService {
                     // Thực thể lớp danh nghĩa tìm được trong cơ sở dữ liệu để cập nhật cho người dùng
                     ClassGroup nominalClass = classGroupRepository.findById(cid).orElse(null);
                     user.setClassGroup(nominalClass);
+                }
+            }
+        }
+
+        if (departmentId != null) {
+            if (departmentId.isBlank()) {
+                user.setDepartment(null);
+            } else {
+                Long did = parseLong(departmentId);
+                if (did != null) {
+                    Department dept = departmentRepository.findById(did).orElse(null);
+                    user.setDepartment(dept);
                 }
             }
         }
@@ -1382,6 +1416,11 @@ public class UserService {
      */
     @Transactional
     public User updateUserProfile(String userId, String name, String gender, String phone, java.time.LocalDate dob, boolean clearDob, String classGroupId) {
+        return updateUserProfile(userId, name, gender, phone, dob, clearDob, classGroupId, null);
+    }
+
+    @Transactional
+    public User updateUserProfile(String userId, String name, String gender, String phone, java.time.LocalDate dob, boolean clearDob, String classGroupId, String departmentId) {
         // Thực thể người dùng cần cập nhật hồ sơ cá nhân được truy vấn theo userId
         User user = getUserById(userId);
         if (name != null && !name.isBlank()) {
@@ -1422,6 +1461,15 @@ public class UserService {
                 // Thực thể lớp danh nghĩa truy vấn từ cơ sở dữ liệu để gán cho hồ sơ người dùng
                 ClassGroup nominalClass = cid != null ? classGroupRepository.findById(cid).orElse(null) : null;
                 user.setClassGroup(nominalClass);
+            }
+        }
+        if (departmentId != null) {
+            if (departmentId.isBlank()) {
+                user.setDepartment(null);
+            } else {
+                Long did = parseLong(departmentId);
+                Department dept = did != null ? departmentRepository.findById(did).orElse(null) : null;
+                user.setDepartment(dept);
             }
         }
         return userRepository.save(user);

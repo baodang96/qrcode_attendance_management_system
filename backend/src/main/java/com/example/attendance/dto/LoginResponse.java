@@ -63,6 +63,10 @@ public class LoginResponse {
     private String classGroupId;
     // Tên lớp sinh hoạt / nhóm lớp chính của sinh viên
     private String classGroupName;
+    // Mã định danh khoa hoặc phòng ban trực thuộc của người dùng
+    private String departmentId;
+    // Mã viết tắt khoa hoặc phòng ban trực thuộc của người dùng (ví dụ: CNTT)
+    private String departmentCode;
     // Tên khoa hoặc phòng ban trực thuộc của người dùng
     private String departmentName;
     // Mã số sinh viên (MSSV) dùng để hiển thị và tra cứu học vụ
@@ -209,6 +213,14 @@ public class LoginResponse {
      * Tác giả: baodang96
      */
     public void setClassGroupName(String classGroupName) { this.classGroupName = classGroupName; }
+
+    public String getDepartmentId() { return departmentId; }
+
+    public void setDepartmentId(String departmentId) { this.departmentId = departmentId; }
+
+    public String getDepartmentCode() { return departmentCode; }
+
+    public void setDepartmentCode(String departmentCode) { this.departmentCode = departmentCode; }
 
     /**
      * Lấy tên khoa hoặc đơn vị quản lý của người dùng.

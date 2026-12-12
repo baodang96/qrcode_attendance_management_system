@@ -122,10 +122,14 @@ public class NotificationService {
      */
     public void sendPushOnlyToUser(Long userId, String title, String body, Map<String, String> data) {
         // Danh sách các FCM token thiết bị đang hoạt động của người dùng nhận thông báo
-        List<String> tokens = deviceTokenService.getActiveTokensForUser(userId);
-        if (!tokens.isEmpty()) {
-            fcmService.sendMulticastNotification(tokens, title, body, data);
+        List<String> tokens = TransactionSynchronizationManager.isActualTransactionActive()
+                ? deviceTokenService.getActiveTokensForUserAfterCommit(userId)
+                : deviceTokenService.getActiveTokensForUser(userId);
+        if (tokens.isEmpty()) {
+            log.info("No active push tokens found for user {} when dispatching push notification", userId);
+            return;
         }
+        fcmService.sendMulticastNotification(tokens, title, body, data);
     }
 
     /**
@@ -160,10 +164,11 @@ public class NotificationService {
         NotificationLog notificationLog = new NotificationLog(user, type, title, body, dataJson);
         notificationLog = notificationLogRepository.save(notificationLog);
         NotificationResponse dto = new NotificationResponse(notificationLog);
+        List<String> tokens = deviceTokenService.getActiveTokensForUser(userId);
 
         runAfterCommit(() -> {
             broadcastRealtimeNotification(userId, dto);
-            sendPushOnlyToUser(userId, title, body, data);
+            dispatchMulticastSafe(tokens, title, body, data, "user " + userId);
         });
     }
 
@@ -207,16 +212,83 @@ public class NotificationService {
                 .map(savedLog -> Map.entry(savedLog.getUser().getId(), new NotificationResponse(savedLog)))
                 .collect(Collectors.toList());
 
+        List<String> tokens = deviceTokenService.getActiveTokensForUsers(userIds);
+        if (tokens.isEmpty()) {
+            log.info("No active push tokens found for {} users (type={})", userIds.size(), type);
+        }
+
         runAfterCommit(() -> {
             for (Map.Entry<Long, NotificationResponse> entry : realtimePayloads) {
                 broadcastRealtimeNotification(entry.getKey(), entry.getValue());
             }
-            // Danh sách toàn bộ FCM token đang hoạt động của tất cả người dùng trong nhóm nhận thông báo
-            List<String> tokens = deviceTokenService.getActiveTokensForUsers(userIds);
-            if (!tokens.isEmpty()) {
-                fcmService.sendMulticastNotification(tokens, title, body, data);
-            }
+            dispatchMulticastSafe(tokens, title, body, data, userIds.size() + " users");
         });
+    }
+
+    /**
+     * Gửi push notification thử nghiệm trực tiếp qua FCM/Expo tới các thiết bị đã đăng ký của chính người dùng
+     * và trả về thông tin chẩn đoán trạng thái Firebase + loại token đang hoạt động.
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> sendTestPushToUser(Long userId) {
+        List<String> tokens = deviceTokenService.getActiveTokensForUser(userId);
+        int nativeFcmCount = 0;
+        int expoCount = 0;
+        int mockCount = 0;
+        for (String t : tokens) {
+            if (t == null || t.isBlank() || t.contains("mock")) {
+                mockCount++;
+            } else if (t.startsWith("ExponentPushToken") || t.startsWith("ExpoPushToken")) {
+                expoCount++;
+            } else {
+                nativeFcmCount++;
+            }
+        }
+
+        boolean firebaseEnabled = fcmService.isFirebaseEnabled();
+        int sentCount = 0;
+        if (!tokens.isEmpty()) {
+            sentCount = fcmService.sendMulticastNotification(
+                    tokens,
+                    "🔔 Kiểm tra Push từ Server",
+                    "Nếu thấy thông báo này khi app đang đóng/khóa màn hình thì FCM đã hoạt động bình thường.",
+                    Map.of("type", "ANNOUNCEMENT")
+            );
+        }
+
+        String summary;
+        if (!firebaseEnabled) {
+            summary = "Backend chưa nạp được Firebase credentials (đang chạy mock). Cần kiểm tra firebase-service-account.json và rebuild container backend.";
+        } else if (tokens.isEmpty()) {
+            summary = "Tài khoản chưa có device token nào đang hoạt động trên server.";
+        } else if (nativeFcmCount == 0 && expoCount == 0) {
+            summary = "Thiết bị chỉ đang đăng ký mock token, không thể nhận FCM thật (kiểm tra google-services.json khi build APK).";
+        } else if (sentCount == 0) {
+            summary = "Firebase từ chối gửi tới token hiện tại (kiểm tra log backend hoặc cấp quyền thông báo/tối ưu pin).";
+        } else {
+            summary = "Đã gửi FCM thành công tới " + sentCount + " thiết bị.";
+        }
+
+        return Map.of(
+                "firebaseEnabled", firebaseEnabled,
+                "activeTokenCount", tokens.size(),
+                "nativeFcmCount", nativeFcmCount,
+                "expoCount", expoCount,
+                "mockCount", mockCount,
+                "sentCount", sentCount,
+                "message", summary
+        );
+    }
+
+    private void dispatchMulticastSafe(List<String> tokens, String title, String body, Map<String, String> data, String targetDesc) {
+        if (tokens == null || tokens.isEmpty()) {
+            return;
+        }
+        try {
+            fcmService.sendMulticastNotification(tokens, title, body, data);
+        } catch (Exception e) {
+            log.warn("Failed to dispatch multicast push to {}: {}", targetDesc, e.getMessage());
+        }
     }
 
     private void runAfterCommit(Runnable action) {

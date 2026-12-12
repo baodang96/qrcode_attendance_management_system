@@ -2,6 +2,7 @@ package com.example.attendance.service;
 
 import com.example.attendance.dto.LoginRequest;
 import com.example.attendance.dto.LoginResponse;
+import com.example.attendance.entity.Department;
 import com.example.attendance.entity.Role;
 import com.example.attendance.entity.User;
 import com.example.attendance.repository.UserRepository;
@@ -74,8 +75,13 @@ public class AuthService {
         boolean isStudent = user.getRole() == Role.STUDENT;
         response.setClassGroupId((isStudent && user.getClassGroup() != null && user.getClassGroup().getId() != null) ? user.getClassGroup().getId().toString() : null);
         response.setClassGroupName((isStudent && user.getClassGroup() != null) ? user.getClassGroup().getName() : "");
-        response.setDepartmentName((user.getClassGroup() != null && user.getClassGroup().getDepartment() != null)
-                ? user.getClassGroup().getDepartment().getName() : "");
+        Department effectiveDept = user.getDepartment() != null
+                ? user.getDepartment()
+                : (user.getClassGroup() != null ? user.getClassGroup().getDepartment() : null);
+        response.setDepartmentId((effectiveDept != null && effectiveDept.getId() != null)
+                ? effectiveDept.getId().toString() : null);
+        response.setDepartmentCode(effectiveDept != null ? effectiveDept.getCode() : "");
+        response.setDepartmentName(effectiveDept != null ? effectiveDept.getName() : "");
         response.setStudentCode(user.getStudentCode());
         response.setStatus(user.getStatus() != null ? user.getStatus() : true);
         return response;

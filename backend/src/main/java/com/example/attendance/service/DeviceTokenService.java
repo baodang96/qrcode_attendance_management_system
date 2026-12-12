@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
@@ -113,7 +114,7 @@ public class DeviceTokenService {
     /**
      * Vô hiệu hóa hàng loạt các push token không còn hợp lệ (UNREGISTERED / INVALID_ARGUMENT / DeviceNotRegistered).
      */
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void deactivateTokens(Collection<String> fcmTokens) {
         if (fcmTokens == null || fcmTokens.isEmpty()) {
             return;
@@ -148,6 +149,14 @@ public class DeviceTokenService {
                 .map(DeviceToken::getFcmToken)
                 .distinct()
                 .collect(Collectors.toList());
+    }
+
+    /**
+     * Phiên bản mở transaction đọc mới hoàn toàn, an toàn khi gọi bên trong callback afterCommit().
+     */
+    @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
+    public List<String> getActiveTokensForUserAfterCommit(Long userId) {
+        return getActiveTokensForUser(userId);
     }
 
     /**

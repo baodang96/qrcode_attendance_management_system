@@ -211,17 +211,34 @@ export default function StudentNotificationsScreen() {
               onPress={() => {
                 Alert.alert(
                   'Thử nghiệm thông báo nổi & màn hình khóa',
-                  'Thông báo sẽ được kích hoạt sau 5 giây. Vui lòng bấm "Bắt đầu" và KHÓA MÀN HÌNH điện thoại ngay để kiểm tra!',
+                  'Chọn kiểm tra Local (5 giây) hoặc kiểm tra Push FCM thật từ Server:',
                   [
                     { text: 'Hủy', style: 'cancel' },
                     {
-                      text: 'Bắt đầu (5s)',
+                      text: 'Test Local (5s)',
                       onPress: () => {
                         notificationService.scheduleDelayedNotification(
                           5,
                           '📢 IUH Smart Campus: Thông báo mới',
                           'Giảng viên vừa mở phiên điểm danh lớp DHKTPM17A. Hãy mở app để quét mã QR!'
                         );
+                      },
+                    },
+                    {
+                      text: 'Test FCM Server',
+                      onPress: async () => {
+                        try {
+                          const res = await notificationService.sendServerTestPush();
+                          Alert.alert(
+                            res.sentCount > 0 ? 'Đã gửi Push FCM' : 'Chẩn đoán Push FCM',
+                            `${res.message}\n\n• Firebase Backend: ${res.firebaseEnabled ? 'BẬT' : 'TẮT (Mock)'}\n• Native FCM token: ${res.nativeFcmCount}\n• Expo token: ${res.expoCount}\n• Mock token: ${res.mockCount}\n• Đã gửi thành công: ${res.sentCount}`
+                          );
+                        } catch (err: any) {
+                          Alert.alert(
+                            'Không gọi được Test FCM',
+                            err?.response?.data?.message || err?.message || 'Lỗi kết nối máy chủ'
+                          );
+                        }
                       },
                     },
                   ]

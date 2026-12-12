@@ -93,6 +93,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         {
           icon: './assets/images/notification-icon.png',
           color: '#0055c9',
+          defaultChannel: 'iuh-attendance-channel',
         },
       ],
       'expo-secure-store',

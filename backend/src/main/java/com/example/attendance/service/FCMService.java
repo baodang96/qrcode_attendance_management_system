@@ -133,15 +133,7 @@ public class FCMService {
             String channelId = resolveChannelId(data);
 
             // Android specific config for sound, high priority, and lockscreen visibility
-            messageBuilder.setAndroidConfig(AndroidConfig.builder()
-                    .setPriority(AndroidConfig.Priority.HIGH)
-                    .setNotification(AndroidNotification.builder()
-                            .setChannelId(channelId)
-                            .setSound("default")
-                            .setDefaultVibrateTimings(true)
-                            .setVisibility(AndroidNotification.Visibility.PUBLIC)
-                            .build())
-                    .build());
+            messageBuilder.setAndroidConfig(buildAndroidConfig(channelId));
 
             messageBuilder.setApnsConfig(buildApnsConfig());
 
@@ -253,15 +245,7 @@ public class FCMService {
 
             String channelId = resolveChannelId(data);
 
-            builder.setAndroidConfig(AndroidConfig.builder()
-                    .setPriority(AndroidConfig.Priority.HIGH)
-                    .setNotification(AndroidNotification.builder()
-                            .setChannelId(channelId)
-                            .setSound("default")
-                            .setDefaultVibrateTimings(true)
-                            .setVisibility(AndroidNotification.Visibility.PUBLIC)
-                            .build())
-                    .build());
+            builder.setAndroidConfig(buildAndroidConfig(channelId));
 
             builder.setApnsConfig(buildApnsConfig());
 
@@ -369,6 +353,19 @@ public class FCMService {
             }
         }
         return "iuh-attendance-channel";
+    }
+
+    private AndroidConfig buildAndroidConfig(String channelId) {
+        return AndroidConfig.builder()
+                .setPriority(AndroidConfig.Priority.HIGH)
+                .setNotification(AndroidNotification.builder()
+                        .setChannelId(channelId)
+                        .setSound("default")
+                        .setDefaultVibrateTimings(true)
+                        .setPriority(AndroidNotification.Priority.MAX)
+                        .setVisibility(AndroidNotification.Visibility.PUBLIC)
+                        .build())
+                .build();
     }
 
     private ApnsConfig buildApnsConfig() {

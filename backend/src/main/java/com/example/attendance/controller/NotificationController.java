@@ -111,4 +111,13 @@ public class NotificationController {
         notificationService.deleteNotification(id, userId);
         return ResponseEntity.ok(Map.of("message", "Đã xóa thông báo thành công"));
     }
+
+    /**
+     * API kiểm tra gửi thông báo đẩy thật (FCM/Expo) tới các thiết bị đã đăng ký của người dùng hiện tại.
+     */
+    @PostMapping("/test-push")
+    public ResponseEntity<Map<String, Object>> sendTestPush(Authentication authentication) {
+        Long userId = Long.parseLong(authentication.getName());
+        return ResponseEntity.ok(notificationService.sendTestPushToUser(userId));
+    }
 }
