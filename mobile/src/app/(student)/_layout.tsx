@@ -75,10 +75,10 @@ export default function StudentLayout() {
       <Tabs.Screen
         name="attendance"
         options={{
-          title: 'Lịch sử',
+          title: 'Chuyên cần',
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons
-              name={focused ? 'time' : 'time-outline'}
+              name={focused ? 'clipboard' : 'clipboard-outline'}
               size={size}
               color={color}
             />

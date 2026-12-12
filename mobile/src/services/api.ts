@@ -566,6 +566,17 @@ export async function getStudentScoresViewApi(): Promise<StudentScoreItemView[]>
       config = await getScoreConfigApi(cls.id);
       if (config.enabled) {
         scoreSummary = await getMyScoreInClassApi(cls.id);
+        if (scoreSummary?.sessionScores) {
+          scoreSummary.sessionScores = [...scoreSummary.sessionScores].sort((a, b) => {
+            if (a.sessionNumber != null && b.sessionNumber != null) {
+              return a.sessionNumber - b.sessionNumber;
+            }
+            if (a.sessionStartedAt && b.sessionStartedAt) {
+              return new Date(a.sessionStartedAt).getTime() - new Date(b.sessionStartedAt).getTime();
+            }
+            return 0;
+          });
+        }
       }
     } catch {}
 
@@ -783,6 +794,42 @@ export async function getAdminDashboardApi() {
 // 4. OBJECT EXPORT
 // ==========================================
 
+export interface BulkImportUsersResponse {
+  importedCount: number;
+  failedCount: number;
+  totalRows: number;
+  errors: string[];
+  message: string;
+}
+
+export async function downloadUsersImportTemplateApi(): Promise<ArrayBuffer> {
+  const res = await api.get<ArrayBuffer>('/admin/users/import-template', {
+    responseType: 'arraybuffer',
+  });
+  return res.data;
+}
+
+export async function importUsersExcelApi(file: {
+  uri: string;
+  name: string;
+  mimeType?: string;
+}): Promise<BulkImportUsersResponse> {
+  const formData = new FormData();
+  formData.append('file', {
+    uri: file.uri,
+    name: file.name || 'users.xlsx',
+    type:
+      file.mimeType ||
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  } as any);
+
+  const res = await api.post<BulkImportUsersResponse>('/admin/users/import-excel', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 60000,
+  });
+  return res.data;
+}
+
 export const apiService = {
   // Auth
   login: loginApi,
@@ -857,6 +904,10 @@ export const apiService = {
   getStudentDashboard: getStudentDashboardApi,
   getLecturerDashboard: getLecturerDashboardApi,
   getAdminDashboard: getAdminDashboardApi,
+
+  // Admin bulk users Excel import
+  downloadUsersImportTemplate: downloadUsersImportTemplateApi,
+  importUsersExcel: importUsersExcelApi,
 };
 
 export default api;

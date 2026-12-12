@@ -153,3 +153,29 @@ export async function shareStudentTemplateMobile(): Promise<boolean> {
   const csvContent = '\uFEFF' + [headers, ...sampleRows].map((row) => row.join(',')).join('\n');
   return exportCSVMobile('mau_danh_sach_sinh_vien.csv', csvContent);
 }
+
+export async function saveAndShareExcelMobile(
+  fileName: string,
+  buffer: ArrayBuffer
+): Promise<boolean> {
+  try {
+    const file = new File(Paths.document, fileName);
+    if (!file.exists) {
+      file.create();
+    }
+    file.write(new Uint8Array(buffer));
+
+    if (await Sharing.isAvailableAsync()) {
+      await Sharing.shareAsync(file.uri, {
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        dialogTitle: 'Tải tệp Excel mẫu danh sách người dùng',
+        UTI: 'org.openxmlformats.spreadsheetml.sheet',
+      });
+      return true;
+    }
+    return false;
+  } catch (error) {
+    console.error('Error saving/sharing Excel file:', error);
+    return false;
+  }
+}

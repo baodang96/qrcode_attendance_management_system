@@ -241,7 +241,7 @@ export default function AdminDashboardScreen() {
         </Text>
 
         {/* Broadcast Announcement Action Card */}
-        <Card className="p-4 mb-3.5 border border-blue-200 bg-blue-50/20">
+        <Card className="p-4 mb-3.5 border border-blue-200 bg-blue-50">
           <View className="flex-row items-center justify-between">
             <View className="flex-1 mr-3">
               <View className="flex-row items-center mb-1">

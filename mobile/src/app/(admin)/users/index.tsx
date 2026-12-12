@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, RefreshControl, Switch, Alert } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, RefreshControl, Switch, Alert, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
+import * as DocumentPicker from 'expo-document-picker';
+import Toast from 'react-native-toast-message';
 import { Card, Badge, SearchBar, Button, Modal, Input, EmptyState, Skeleton } from '@/components/ui';
-import { apiService } from '@/services/api';
+import { apiService, BulkImportUsersResponse } from '@/services/api';
+import { saveAndShareExcelMobile } from '@/utils/fileUtils';
 import { useUsersQuery } from '@/hooks/queries/useUsersQuery';
 import {
   useCreateUserMutation,
@@ -124,6 +127,18 @@ export default function AdminUsersScreen() {
   const [showEditDeptPicker, setShowEditDeptPicker] = useState(false);
   const [editStatus, setEditStatus] = useState(true);
 
+  // Bulk Excel Import Users Modal
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [selectedImportFile, setSelectedImportFile] = useState<{
+    uri: string;
+    name: string;
+    mimeType?: string;
+    size?: number;
+  } | null>(null);
+  const [isDownloadingTemplate, setIsDownloadingTemplate] = useState(false);
+  const [isImportingExcel, setIsImportingExcel] = useState(false);
+  const [importResult, setImportResult] = useState<BulkImportUsersResponse | null>(null);
+
   const { data: users, isLoading, refetch, isRefetching } = useUsersQuery();
   const { data: departments = [] } = useQuery<DepartmentDto[]>({
     queryKey: ['departments'],
@@ -209,6 +224,94 @@ export default function AdminUsersScreen() {
     );
   };
 
+  const handleOpenImport = () => {
+    setSelectedImportFile(null);
+    setImportResult(null);
+    setShowImportModal(true);
+  };
+
+  const handleDownloadTemplate = async () => {
+    setIsDownloadingTemplate(true);
+    try {
+      const buffer = await apiService.downloadUsersImportTemplate();
+      const shared = await saveAndShareExcelMobile('mau_nhap_danh_sach_nguoi_dung.xlsx', buffer);
+      if (shared) {
+        Toast.show({
+          type: 'success',
+          text1: 'Đã chuẩn bị tệp Excel mẫu',
+          text2: 'Hãy lưu hoặc mở tệp mau_nhap_danh_sach_nguoi_dung.xlsx.',
+        });
+      }
+    } catch (err: any) {
+      Alert.alert(
+        'Lỗi tải tệp mẫu',
+        err?.response?.data?.message || err?.message || 'Không thể tải tệp Excel mẫu lúc này.'
+      );
+    } finally {
+      setIsDownloadingTemplate(false);
+    }
+  };
+
+  const handlePickExcelFile = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: [
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'application/vnd.ms-excel',
+          '*/*',
+        ],
+        copyToCacheDirectory: true,
+      });
+
+      if (result.canceled || !result.assets || result.assets.length === 0) return;
+      const asset = result.assets[0];
+      setSelectedImportFile({
+        uri: asset.uri,
+        name: asset.name,
+        mimeType: asset.mimeType,
+        size: asset.size,
+      });
+      setImportResult(null);
+    } catch (err: any) {
+      Alert.alert('Lỗi chọn tệp', err?.message || 'Không thể chọn tệp Excel.');
+    }
+  };
+
+  const handleSubmitImportExcel = async () => {
+    if (!selectedImportFile) {
+      Alert.alert('Chưa chọn tệp', 'Vui lòng chọn tệp Excel (.xlsx hoặc .xls) trước khi nhập.');
+      return;
+    }
+
+    setIsImportingExcel(true);
+    setImportResult(null);
+    try {
+      const res = await apiService.importUsersExcel(selectedImportFile);
+      setImportResult(res);
+      if (res.importedCount > 0) {
+        refetch();
+        Toast.show({
+          type: 'success',
+          text1: 'Nhập danh sách thành công',
+          text2: res.message,
+        });
+      } else {
+        Toast.show({
+          type: 'error',
+          text1: 'Không có người dùng nào được nhập',
+          text2: res.message,
+        });
+      }
+    } catch (err: any) {
+      Alert.alert(
+        'Lỗi nhập danh sách',
+        err?.response?.data?.message || err?.message || 'Không thể nhập danh sách người dùng từ tệp Excel.'
+      );
+    } finally {
+      setIsImportingExcel(false);
+    }
+  };
+
   const filtered = (users || []).filter((u) => {
     const matchesSearch =
       u.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -241,22 +344,31 @@ export default function AdminUsersScreen() {
   return (
     <SafeAreaView className="flex-1 bg-iuh-50" edges={['top']}>
       {/* Header */}
-      <View className="px-5 pt-4 pb-3 flex-row items-center justify-between">
-        <View>
-          <Text className="text-2xl font-extrabold text-figma-navy">
-            Quản lý người dùng
-          </Text>
-          <Text className="text-xs text-figma-muted mt-0.5">
-            Quản trị tài khoản sinh viên, giảng viên và quản trị viên
-          </Text>
+      <View className="px-5 pt-4 pb-3">
+        <Text className="text-2xl font-extrabold text-figma-navy">
+          Quản lý người dùng
+        </Text>
+        <Text className="text-xs text-figma-muted mt-0.5 mb-3">
+          Quản trị tài khoản sinh viên, giảng viên và quản trị viên
+        </Text>
+        <View className="flex-row items-center gap-2">
+          <Button
+            title="Nhập danh sách"
+            variant="outline"
+            size="sm"
+            className="flex-1"
+            icon={<Ionicons name="cloud-upload-outline" size={15} color="#0055c9" />}
+            onPress={handleOpenImport}
+          />
+          <Button
+            title="Thêm người dùng"
+            variant="primary"
+            size="sm"
+            className="flex-1"
+            icon={<Ionicons name="person-add" size={15} color="#ffffff" />}
+            onPress={handleOpenCreate}
+          />
         </View>
-        <Button
-          title="Tạo mới"
-          variant="primary"
-          size="sm"
-          icon={<Ionicons name="person-add" size={15} color="#ffffff" />}
-          onPress={handleOpenCreate}
-        />
       </View>
 
       {/* Search Bar & Filter Pills */}
@@ -566,6 +678,102 @@ export default function AdminUsersScreen() {
             />
           </View>
         )}
+      </Modal>
+
+      {/* Bulk Excel Import Users Modal */}
+      <Modal
+        visible={showImportModal}
+        onClose={() => setShowImportModal(false)}
+        title="Nhập danh sách người dùng (Excel)"
+      >
+        <ScrollView style={{ maxHeight: 460 }} showsVerticalScrollIndicator={false}>
+          <View className="bg-iuh-50 p-3.5 rounded-2xl border border-iuh-200 mb-3.5">
+            <Text className="text-xs font-extrabold text-figma-navy mb-1">
+              Tệp Excel mẫu chuẩn bảng users
+            </Text>
+            <Text className="text-[11px] text-figma-subtext leading-4 mb-2.5">
+              Gồm các cột: student_code, name, email, password, role, gender, phone, dob, class_group_id, department_id. Hệ thống tự động tạo id, status, created_at, updated_at.
+            </Text>
+            <Button
+              title="Tải file Excel mẫu (.xlsx)"
+              variant="outline"
+              size="sm"
+              loading={isDownloadingTemplate}
+              icon={<Ionicons name="download-outline" size={15} color="#0055c9" />}
+              onPress={handleDownloadTemplate}
+            />
+          </View>
+
+          <TouchableOpacity
+            onPress={handlePickExcelFile}
+            activeOpacity={0.8}
+            className="p-4 rounded-2xl border-2 border-dashed border-iuh-300 bg-gray-50 items-center justify-center mb-3.5"
+          >
+            <Ionicons name="document-text-outline" size={28} color="#0055c9" />
+            <Text className="text-xs font-bold text-figma-navy mt-1.5 text-center">
+              {selectedImportFile ? selectedImportFile.name : 'Nhấn để chọn tệp Excel (.xlsx, .xls)'}
+            </Text>
+            <Text className="text-[10px] text-figma-muted mt-0.5">
+              {selectedImportFile && selectedImportFile.size
+                ? `${(selectedImportFile.size / 1024).toFixed(1)} KB`
+                : 'Chọn tệp từ thiết bị của bạn'}
+            </Text>
+          </TouchableOpacity>
+
+          {importResult && (
+            <View
+              className={`p-3.5 rounded-2xl border mb-3.5 ${
+                importResult.failedCount > 0
+                  ? 'bg-amber-50 border-amber-200'
+                  : 'bg-emerald-50 border-emerald-200'
+              }`}
+            >
+              <Text
+                className={`text-xs font-extrabold ${
+                  importResult.failedCount > 0 ? 'text-amber-800' : 'text-emerald-800'
+                }`}
+              >
+                {importResult.message}
+              </Text>
+              <View className="flex-row items-center gap-3 mt-1.5">
+                <Text className="text-[11px] font-bold text-emerald-700">
+                  Thành công: {importResult.importedCount}
+                </Text>
+                <Text className="text-[11px] font-bold text-rose-600">
+                  Lỗi: {importResult.failedCount}
+                </Text>
+                <Text className="text-[11px] font-bold text-slate-500">
+                  Tổng: {importResult.totalRows}
+                </Text>
+              </View>
+              {importResult.errors && importResult.errors.length > 0 && (
+                <View className="mt-2 bg-white p-2.5 rounded-xl border border-amber-200">
+                  {importResult.errors.slice(0, 15).map((errMsg, idx) => (
+                    <Text key={idx} className="text-[10px] text-rose-700 mb-0.5">
+                      • {errMsg}
+                    </Text>
+                  ))}
+                  {importResult.errors.length > 15 && (
+                    <Text className="text-[10px] text-slate-500 mt-1">
+                      ...và {importResult.errors.length - 15} lỗi khác.
+                    </Text>
+                  )}
+                </View>
+              )}
+            </View>
+          )}
+        </ScrollView>
+
+        <Button
+          title="Nhập danh sách người dùng"
+          variant="primary"
+          size="lg"
+          fullWidth
+          loading={isImportingExcel}
+          disabled={!selectedImportFile}
+          onPress={handleSubmitImportExcel}
+          className="mt-2"
+        />
       </Modal>
     </SafeAreaView>
   );

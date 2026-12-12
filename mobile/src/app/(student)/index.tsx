@@ -145,7 +145,7 @@ export default function StudentDashboardScreen() {
           style={{
             borderRadius: 24,
             overflow: 'hidden',
-            marginBottom: 20,
+            marginBottom: 14,
             shadowColor: '#0055c9',
             shadowOffset: { width: 0, height: 4 },
             shadowOpacity: 0.25,
@@ -187,6 +187,28 @@ export default function StudentDashboardScreen() {
             </View>
           </LinearGradient>
         </View>
+
+        {/* Quick access to Attendance Scores */}
+        <TouchableOpacity
+          onPress={() => router.push('/(student)/scores' as any)}
+          activeOpacity={0.8}
+          className="bg-white rounded-2xl p-3.5 mb-5 border border-gray-100 flex-row items-center justify-between shadow-sm"
+        >
+          <View className="flex-row items-center flex-1 mr-2">
+            <View className="w-10 h-10 rounded-xl bg-iuh-50 items-center justify-center mr-3 border border-iuh-100">
+              <Ionicons name="ribbon" size={20} color="#0055c9" />
+            </View>
+            <View className="flex-1">
+              <Text className="text-sm font-extrabold text-figma-navy">
+                Điểm chuyên cần các lớp
+              </Text>
+              <Text className="text-[11px] text-figma-muted mt-0.5">
+                Xem điểm tổng kết, chi tiết cộng/trừ từng buổi và điều kiện dự thi
+              </Text>
+            </View>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color="#0055c9" />
+        </TouchableOpacity>
 
         {/* Loading state skeleton or Student Schedule View (Day / Week / Month) */}
         {isLoading ? (
