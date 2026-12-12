@@ -68,6 +68,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       dob: response.dob || '',
       classGroupId: response.classGroupId || '',
       classGroupName: response.classGroupName || '',
+      departmentId: response.departmentId || '',
+      departmentCode: response.departmentCode || '',
       departmentName: response.departmentName || '',
       studentCode: response.studentCode || (response.email ? response.email.split('@')[0] : response.userId),
       status: response.status !== false,

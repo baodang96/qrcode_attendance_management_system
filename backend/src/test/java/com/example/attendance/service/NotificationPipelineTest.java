@@ -269,4 +269,30 @@ class NotificationPipelineTest {
                 .containsEntry("senderName", "ThS. Trần Văn B")
                 .containsEntry("courseName", "Lập trình Web");
     }
+
+    @Test
+    void sendTestPushToUser_reportsTokenBreakdownAndDispatchesMulticast() {
+        when(deviceTokenRepository.findByUserIdAndIsActiveTrue(10L)).thenReturn(List.of(
+                tokenEntity("fcm-native-token-123"),
+                tokenEntity("ExponentPushToken[abc]"),
+                tokenEntity("mock-device-push-token")
+        ));
+
+        Map<String, Object> result = notificationService.sendTestPushToUser(10L);
+
+        assertThat(result).containsEntry("firebaseEnabled", false)
+                .containsEntry("activeTokenCount", 3)
+                .containsEntry("nativeFcmCount", 1)
+                .containsEntry("expoCount", 1)
+                .containsEntry("mockCount", 1)
+                .containsEntry("sentCount", 3);
+        assertThat(fcmService.calls).hasSize(1);
+    }
+
+    private DeviceToken tokenEntity(String value) {
+        DeviceToken dt = new DeviceToken();
+        dt.setFcmToken(value);
+        dt.setIsActive(true);
+        return dt;
+    }
 }

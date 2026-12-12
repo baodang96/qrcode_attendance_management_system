@@ -33,7 +33,9 @@ export default function ProfilePage() {
     dob: user?.dob || '',
     classGroupId: (user as any)?.classGroupId || '',
     classGroupName: (user as any)?.classGroupName || '',
-    departmentName: (user as any)?.departmentName || '',
+    departmentId: user?.departmentId || '',
+    departmentCode: user?.departmentCode || '',
+    departmentName: user?.departmentName || '',
     status: (user as any)?.status !== false,
   });
 
@@ -57,10 +59,25 @@ export default function ProfilePage() {
           gender: u.gender || 'Nam',
           phone: u.phone || '',
           dob: u.dob || '',
-          classGroupId: u.classGroupId || '',
+          classGroupId: u.classGroupId != null ? String(u.classGroupId) : '',
           classGroupName: u.classGroupName || '',
+          departmentId: u.departmentId != null ? String(u.departmentId) : '',
+          departmentCode: u.departmentCode || '',
           departmentName: u.departmentName || '',
           username: u.studentCode || (u.email ? u.email.split('@')[0] : u.id),
+          status: u.status !== false,
+        });
+        updateUser({
+          name: u.name || '',
+          gender: u.gender || 'Nam',
+          phone: u.phone || '',
+          dob: u.dob || '',
+          classGroupId: u.classGroupId != null ? String(u.classGroupId) : '',
+          classGroupName: u.classGroupName || '',
+          departmentId: u.departmentId != null ? String(u.departmentId) : '',
+          departmentCode: u.departmentCode || '',
+          departmentName: u.departmentName || '',
+          studentCode: u.studentCode || (u.email ? u.email.split('@')[0] : u.id),
           status: u.status !== false,
         });
       })
@@ -107,24 +124,31 @@ export default function ProfilePage() {
         payload.classGroupId = formData.classGroupId || null;
       }
 
-      await api.put('/users/me', payload);
+      const res = await api.put('/users/me', payload);
+      const updatedUser = res.data || {};
 
-      // Biến xác định tên khoa/viện sau khi cập nhật (lấy từ lớp danh nghĩa mới nếu Admin đổi lớp, ngược lại giữ nguyên)
-      const updatedDept = (isAdmin && selectedNom) ? (selectedNom.departmentName || '') : formData.departmentName;
-      // Biến xác định tên lớp danh nghĩa sau khi cập nhật (cập nhật theo lớp mới nếu là Admin, hoặc giữ tên lớp hiện tại nếu là Sinh viên)
-      const updatedGroupName = (isAdmin && selectedNom) ? selectedNom.name : (isStudent ? formData.classGroupName : '');
+      // Đồng bộ thông tin khoa/viện và lớp danh nghĩa trực tiếp từ phản hồi backend
+      const updatedDeptId = updatedUser.departmentId != null ? String(updatedUser.departmentId) : formData.departmentId;
+      const updatedDeptCode = updatedUser.departmentCode ?? formData.departmentCode;
+      const updatedDept = updatedUser.departmentName ?? ((isAdmin && selectedNom) ? (selectedNom.departmentName || '') : formData.departmentName);
+      const updatedGroupName = updatedUser.classGroupName ?? ((isAdmin && selectedNom) ? selectedNom.name : (isStudent ? formData.classGroupName : ''));
 
       updateUser({
         name: formData.fullName.trim(),
         gender: formData.gender,
         phone: formData.phone.trim(),
         dob: formData.dob,
-        ...(isAdmin ? { classGroupId: formData.classGroupId || null, classGroupName: updatedGroupName, departmentName: updatedDept } : {}),
-      } as any);
+        departmentId: updatedDeptId,
+        departmentCode: updatedDeptCode,
+        departmentName: updatedDept,
+        ...(isAdmin ? { classGroupId: formData.classGroupId || '', classGroupName: updatedGroupName } : {}),
+      });
 
       setFormData((prev) => ({
         ...prev,
         classGroupName: updatedGroupName,
+        departmentId: updatedDeptId,
+        departmentCode: updatedDeptCode,
         departmentName: updatedDept,
       }));
 
@@ -369,7 +393,11 @@ export default function ProfilePage() {
                 <input
                   type="text"
                   disabled
-                  value={formData.departmentName ? `🏛️ ${formData.departmentName}` : 'Chưa cập nhật'}
+                  value={
+                    formData.departmentName
+                      ? (formData.departmentCode ? `${formData.departmentName} (${formData.departmentCode})` : formData.departmentName)
+                      : 'Chưa cập nhật'
+                  }
                   className="input-field text-xs bg-[#f8fafc] text-slate-600 border-slate-200 cursor-not-allowed pl-9 font-bold"
                 />
                 <svg className="w-4 h-4 text-slate-400 absolute left-3 top-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">

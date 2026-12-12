@@ -62,6 +62,11 @@ public class User {
     @JoinColumn(name = "class_group_id")
     private ClassGroup classGroup; // Lớp danh nghĩa của sinh viên
 
+    // Đối tượng khoa/viện trực thuộc (Department) của người dùng (áp dụng cho cả sinh viên, giảng viên, quản trị viên)
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "department_id")
+    private Department department;
+
     // Thời điểm tài khoản người dùng được tạo lần đầu trong hệ thống (không cho phép sửa đổi)
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
@@ -404,6 +409,20 @@ public class User {
      * @author baodang96
      */
     public void setClassGroup(ClassGroup classGroup) { this.classGroup = classGroup; }
+
+    /**
+     * Phương thức lấy thông tin khoa/viện trực thuộc của người dùng.
+     *
+     * @return đối tượng khoa/viện (Department)
+     */
+    public Department getDepartment() { return department; }
+
+    /**
+     * Phương thức cập nhật khoa/viện trực thuộc cho người dùng.
+     *
+     * @param department đối tượng khoa/viện cần liên kết
+     */
+    public void setDepartment(Department department) { this.department = department; }
 
     /**
      * Phương thức lấy thời điểm tạo tài khoản người dùng.

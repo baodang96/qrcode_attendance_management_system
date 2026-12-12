@@ -74,18 +74,7 @@ export const notificationService = {
         token = 'expo-go-mock-token';
       } else {
         try {
-          const { status: existingStatus } = await Notifications.getPermissionsAsync();
-          let finalStatus = existingStatus;
-
-          if (existingStatus !== 'granted') {
-            const { status } = await Notifications.requestPermissionsAsync();
-            finalStatus = status;
-          }
-
-          if (finalStatus !== 'granted') {
-            return null;
-          }
-
+          // Android 13+: phải tạo notification channel trước khi requestPermissionsAsync để OS hiển thị prompt và áp dụng kênh đúng mức ưu tiên
           if (Platform.OS === 'android') {
             await Notifications.setNotificationChannelAsync('iuh-attendance-channel', {
               name: 'IUH Thông Báo Điểm Danh',
@@ -112,6 +101,18 @@ export const notificationService = {
               showBadge: true,
               sound: 'default',
             });
+          }
+
+          const { status: existingStatus } = await Notifications.getPermissionsAsync();
+          let finalStatus = existingStatus;
+
+          if (existingStatus !== 'granted') {
+            const { status } = await Notifications.requestPermissionsAsync();
+            finalStatus = status;
+          }
+
+          if (finalStatus !== 'granted') {
+            return null;
           }
 
           // 1. Trên Android, luôn ưu tiên lấy Native FCM Device Token để gửi trực tiếp qua Firebase Cloud Messaging
@@ -199,6 +200,23 @@ export const notificationService = {
     } catch (err) {
       console.warn('Failed to unregister device token:', err);
     }
+  },
+
+  /**
+   * Gọi backend gửi thử thông báo đẩy FCM/Expo thật về thiết bị hiện tại để kiểm tra cấu hình
+   */
+  async sendServerTestPush(): Promise<{
+    firebaseEnabled: boolean;
+    activeTokenCount: number;
+    nativeFcmCount: number;
+    expoCount: number;
+    mockCount: number;
+    sentCount: number;
+    message: string;
+  }> {
+    await this.registerForPushNotificationsAsync();
+    const response = await api.post('/notifications/test-push');
+    return response.data;
   },
 
   /**

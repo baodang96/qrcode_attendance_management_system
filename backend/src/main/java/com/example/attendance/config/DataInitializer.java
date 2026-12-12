@@ -231,7 +231,18 @@ public class DataInitializer implements CommandLineRunner {
                         userRepository.save(s);
                     }
                 }
-                log.info("[DataInitializer] Database already initialized (found {} users). Updated student codes.", userCount);
+                // Đảm bảo tất cả người dùng hiện có đều được gán khoa/viện trực thuộc (mặc định CNTT nếu chưa có)
+                List<User> allExistingUsers = userRepository.findAll();
+                for (User existingUser : allExistingUsers) {
+                    if (existingUser.getDepartment() == null) {
+                        Department deptToAssign = (existingUser.getClassGroup() != null && existingUser.getClassGroup().getDepartment() != null)
+                                ? existingUser.getClassGroup().getDepartment()
+                                : defaultDept;
+                        existingUser.setDepartment(deptToAssign);
+                        userRepository.save(existingUser);
+                    }
+                }
+                log.info("[DataInitializer] Database already initialized (found {} users). Updated student codes and departments.", userCount);
                 return;
             }
 
@@ -239,9 +250,13 @@ public class DataInitializer implements CommandLineRunner {
 
             // 1. Initialize Users (Admin, Lecturer, 48 Students)
             // Tài khoản Quản trị viên hệ thống mặc định được khởi tạo ban đầu
-            User admin = userRepository.save(new User("Admin System", "admin@attendance.com", passwordEncoder.encode("admin123"), Role.ADMIN, "Nam"));
+            User adminUser = new User("Admin System", "admin@attendance.com", passwordEncoder.encode("admin123"), Role.ADMIN, "Nam");
+            adminUser.setDepartment(defaultDept);
+            User admin = userRepository.save(adminUser);
             // Tài khoản Giảng viên mẫu mặc định dùng để phụ trách các lớp học phần khởi tạo
-            User lecturer = userRepository.save(new User("TS. Nguyễn Văn A", "lecturer@attendance.com", passwordEncoder.encode("lecturer123"), Role.LECTURER, "Nam"));
+            User lecturerUser = new User("TS. Nguyễn Văn A", "lecturer@attendance.com", passwordEncoder.encode("lecturer123"), Role.LECTURER, "Nam");
+            lecturerUser.setDepartment(defaultDept);
+            User lecturer = userRepository.save(lecturerUser);
 
             // 2. Initialize Course Sections (Học phần / Lớp học phần)
             // Lớp học phần mẫu thứ nhất (DHKTPM17A - Nhóm 1) thuộc học kỳ hiện hành với 15 buổi học
@@ -282,6 +297,7 @@ public class DataInitializer implements CommandLineRunner {
                 User student = new User(name, email, passwordEncoder.encode("student123"), Role.STUDENT, gender);
                 student.setStudentCode(String.format("SV2025%03d", i));
                 student.setClassGroup(i % 2 == 0 ? nominalA : nominalB);
+                student.setDepartment(defaultDept);
                 student = userRepository.save(student);
                 students.add(student);
             }

@@ -41,6 +41,10 @@ export interface LoginResponse {
   classGroupId?: string;
   // Tên lớp danh nghĩa hoặc nhóm lớp trực thuộc của sinh viên (tùy chọn)
   classGroupName?: string;
+  // Mã định danh khoa quản lý giảng viên hoặc sinh viên (tùy chọn)
+  departmentId?: string;
+  // Mã viết tắt khoa quản lý giảng viên hoặc sinh viên (tùy chọn)
+  departmentCode?: string;
   // Tên khoa quản lý giảng viên hoặc sinh viên (tùy chọn)
   departmentName?: string;
   // Mã số sinh viên (MSSV) hiển thị trên hồ sơ (tùy chọn)
@@ -72,6 +76,10 @@ export interface UserInfo {
   classGroupId?: string;
   // Tên lớp học / lớp danh nghĩa của người dùng (tùy chọn)
   classGroupName?: string;
+  // Mã định danh khoa trực thuộc của người dùng (tùy chọn)
+  departmentId?: string;
+  // Mã viết tắt khoa trực thuộc của người dùng (tùy chọn)
+  departmentCode?: string;
   // Tên khoa trực thuộc của người dùng (tùy chọn)
   departmentName?: string;
   // Mã số sinh viên hoặc mã định danh cá nhân (tùy chọn)
@@ -106,6 +114,8 @@ export const authService = {
       dob: data.dob || '',
       classGroupId: data.classGroupId || '',
       classGroupName: data.classGroupName || '',
+      departmentId: data.departmentId || '',
+      departmentCode: data.departmentCode || '',
       departmentName: data.departmentName || '',
       studentCode: data.studentCode || (data.email ? data.email.split('@')[0] : data.userId),
       status: data.status !== false,
