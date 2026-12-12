@@ -3,6 +3,9 @@ import { createPortal } from 'react-dom';
 import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { classService, NominalClassDto } from '../services/classService';
+import { PaginationBar } from '../components/PaginationBar';
+
+const USERS_PAGE_SIZE = 10;
 
 // Cấu trúc dữ liệu mô tả thông tin tài khoản người dùng trong hệ thống (Tác giả: baodang96)
 interface UserData {
@@ -61,6 +64,8 @@ export default function UsersPage() {
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   // State lưu chuỗi từ khóa tìm kiếm người dùng theo họ tên, email, mã định danh hoặc ID
   const [search, setSearch] = useState('');
+  // State lưu trang hiện tại của bảng danh sách người dùng (10 người dùng/trang)
+  const [currentPage, setCurrentPage] = useState(1);
 
   // Create Modal State
   // State điều khiển trạng thái đóng/mở hộp thoại (modal) thêm người dùng mới
@@ -296,6 +301,17 @@ export default function UsersPage() {
     return matchesRole && matchesStatus && matchesSearch;
   });
 
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [filter, statusFilter, search]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / USERS_PAGE_SIZE));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const paginatedUsers = filtered.slice(
+    (safeCurrentPage - 1) * USERS_PAGE_SIZE,
+    safeCurrentPage * USERS_PAGE_SIZE
+  );
+
   if (loading) {
     return (
       <div className="page-container flex justify-center items-center min-h-[60vh]">
@@ -413,7 +429,7 @@ export default function UsersPage() {
                   </td>
                 </tr>
               ) : (
-                filtered.map((u) => {
+                paginatedUsers.map((u) => {
                   // Biến cờ kiểm tra xem tài khoản người dùng ở dòng hiện tại có đang hoạt động (status !== false) hay không
                   const isActive = u.status !== false;
                   return (
@@ -510,6 +526,13 @@ export default function UsersPage() {
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          currentPage={safeCurrentPage}
+          totalItems={filtered.length}
+          pageSize={USERS_PAGE_SIZE}
+          itemLabel="người dùng"
+          onPageChange={setCurrentPage}
+        />
       </div>
 
       {/* MODAL 1: THÊM NGƯỜI DÙNG MỚI */}

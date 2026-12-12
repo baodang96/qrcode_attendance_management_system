@@ -6,6 +6,9 @@ import { sessionService, SessionResponse, ClassGroup } from '../services/session
 import { classService, SemesterDto, CurrentLessonStatusDto } from '../services/classService';
 import { QRCodeSVG } from 'qrcode.react';
 import { NotificationModal } from '../components/NotificationModal';
+import { PaginationBar } from '../components/PaginationBar';
+
+const SESSIONS_PAGE_SIZE = 10;
 
 /**
  * Component trang Quản lý Phiên Điểm Danh dành cho Giảng viên và Quản trị viên.
@@ -28,6 +31,8 @@ export default function SessionsPage() {
   const [sessions, setSessions] = useState<SessionResponse[]>([]);
   // State lưu danh sách các lớp học phần của giảng viên hoặc toàn hệ thống (nếu là Admin)
   const [classGroups, setClassGroups] = useState<ClassGroup[]>([]);
+  // State lưu trang hiện tại của danh sách phiên điểm danh (tối đa 10 phiên/trang)
+  const [currentPage, setCurrentPage] = useState(1);
   // State lưu danh sách tên các học kỳ dùng để hiển thị trong các ô chọn học kỳ
   const [semesters, setSemesters] = useState<string[]>([]);
   // State lưu danh sách đối tượng chi tiết các học kỳ lấy từ API (gồm ngày bắt đầu, cờ học kỳ hiện tại)
@@ -290,6 +295,21 @@ export default function SessionsPage() {
       return true;
     });
   }, [sessions, classGroups, filterSemester, filterClassGroupId]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [filterSemester, filterClassGroupId]);
+
+  const totalSessionPages = Math.max(1, Math.ceil(filteredSessions.length / SESSIONS_PAGE_SIZE));
+  const safeSessionPage = Math.min(currentPage, totalSessionPages);
+  const paginatedSessions = useMemo(
+    () =>
+      filteredSessions.slice(
+        (safeSessionPage - 1) * SESSIONS_PAGE_SIZE,
+        safeSessionPage * SESSIONS_PAGE_SIZE
+      ),
+    [filteredSessions, safeSessionPage]
+  );
 
   // Tự động cập nhật lại lớp học phần được chọn trong modal tạo mới khi danh sách lớp theo học kỳ thay đổi (Tác giả: baodang96)
   useEffect(() => {
@@ -1487,7 +1507,7 @@ export default function SessionsPage() {
             <span>Trạng thái hoạt động</span>
           </div>
 
-          {filteredSessions.map((session) => (
+          {paginatedSessions.map((session) => (
             <div key={session.id} className="glass-card p-5 hover:border-[#adc8f5] transition-all duration-200">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex-1">
@@ -1585,6 +1605,16 @@ export default function SessionsPage() {
               </div>
             </div>
           ))}
+
+          <div className="glass-card overflow-hidden">
+            <PaginationBar
+              currentPage={safeSessionPage}
+              totalItems={filteredSessions.length}
+              pageSize={SESSIONS_PAGE_SIZE}
+              itemLabel="phiên điểm danh"
+              onPageChange={setCurrentPage}
+            />
+          </div>
         </div>
       )}
 

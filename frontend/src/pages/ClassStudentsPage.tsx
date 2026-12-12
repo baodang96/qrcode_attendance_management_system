@@ -453,7 +453,7 @@ export default function ClassStudentsPage() {
         </div>
 
         {/* Table */}
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto overflow-y-auto max-h-[540px]">
           {filteredStudents.length === 0 ? (
             students.length === 0 ? (
               <div className="text-center py-16 px-4 animate-fade-in">
@@ -484,20 +484,20 @@ export default function ClassStudentsPage() {
               </div>
             )
           ) : (
-            <table className="w-full text-left border-collapse">
+            <table className="w-full text-left border-separate border-spacing-0">
               <thead>
-                <tr className="bg-[#f0f4fc] text-xs font-bold text-[#022448] uppercase tracking-wider border-b border-iuh-100">
-                  <th className="px-5 py-3.5">STT</th>
-                  <th className="px-5 py-3.5">Mã Sinh Viên (MSSV)</th>
-                  <th className="px-5 py-3.5">Họ & Tên Sinh Viên</th>
-                  <th className="px-4 py-3.5 text-center">Lớp Danh Nghĩa</th>
-                  <th className="px-5 py-3.5">Email Sinh Viên</th>
-                  <th className="px-5 py-3.5">Giới Tính</th>
-                  <th className="px-5 py-3.5">Tỉ Lệ An Toàn</th>
-                  <th className="px-5 py-3.5">Trạng Thái Dự Thi</th>
+                <tr className="text-xs font-bold text-[#022448] uppercase tracking-wider">
+                  <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-5 py-3.5">STT</th>
+                  <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-5 py-3.5">Mã Sinh Viên (MSSV)</th>
+                  <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-5 py-3.5">Họ & Tên Sinh Viên</th>
+                  <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-4 py-3.5 text-center">Lớp Danh Nghĩa</th>
+                  <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-5 py-3.5">Email Sinh Viên</th>
+                  <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-5 py-3.5">Giới Tính</th>
+                  <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-5 py-3.5">Tỉ Lệ An Toàn</th>
+                  <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-5 py-3.5">Trạng Thái Dự Thi</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-iuh-100 text-xs font-medium">
+              <tbody className="text-xs font-medium [&_td]:border-b [&_td]:border-iuh-100">
                 {filteredStudents.map((st, idx) => {
                   // Biến lưu tổng số buổi học theo kế hoạch của lớp học phần (mặc định là 15 buổi)
                   const courseTotal = classGroup?.totalSessions || 15;

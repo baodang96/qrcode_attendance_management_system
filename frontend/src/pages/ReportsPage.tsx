@@ -700,19 +700,19 @@ export default function ReportsPage() {
                       </div>
                     </div>
 
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse">
+                    <div className="overflow-x-auto overflow-y-auto max-h-[540px]">
+                      <table className="w-full text-left border-separate border-spacing-0">
                         <thead>
-                          <tr className="border-b border-iuh-100 bg-[#f0f4fc] text-xs font-bold text-[#022448] uppercase tracking-wider">
-                            <th className="px-5 py-3.5">Buổi #</th>
-                            <th className="px-5 py-3.5">Ngày Điểm Danh</th>
-                            <th className="px-5 py-3.5">Số SV Có Mặt</th>
-                            <th className="px-4 py-3.5">Sĩ số lớp</th>
-                            <th className="px-5 py-3.5">Tỷ Lệ Chuyên Cần</th>
-                            <th className="px-5 py-3.5">Quản Lý Chi Tiết</th>
+                          <tr className="text-xs font-bold text-[#022448] uppercase tracking-wider">
+                            <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-5 py-3.5">Buổi #</th>
+                            <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-5 py-3.5">Ngày Điểm Danh</th>
+                            <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-5 py-3.5">Số SV Có Mặt</th>
+                            <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-4 py-3.5">Sĩ số lớp</th>
+                            <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-5 py-3.5">Tỷ Lệ Chuyên Cần</th>
+                            <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-5 py-3.5 text-right">Quản Lý Chi Tiết</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-iuh-100 text-sm font-medium">
+                        <tbody className="text-sm font-medium [&_td]:border-b [&_td]:border-iuh-100">
                           {selectedReport.sessions.map((session, idx) => (
                             <tr
                               key={session.sessionId}
