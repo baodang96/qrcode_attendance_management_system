@@ -596,9 +596,35 @@ export default function ChatPage() {
     (c) => (c.id || c.classGroupId) === selectedClassId
   );
 
+  // Bộ lọc học kỳ dùng chung (đặt dưới "Lớp học phần" cho Giảng viên và dưới "Hội thoại" cho Sinh viên)
+  const semesterFilterControl = (
+    <div className="flex items-center gap-1.5">
+      <select
+        value={selectedSemester}
+        onChange={(e) => {
+          setSelectedSemester(e.target.value);
+          setActiveConversationId(null);
+        }}
+        className="w-full px-3 py-1.5 text-xs font-bold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-[#0055c9] outline-none transition-all cursor-pointer shadow-sm text-[#022448]"
+      >
+        <option value="ALL">Tất cả học kỳ</option>
+        {semestersList.map((s) => (
+          <option key={s.id} value={s.name}>
+            {s.name} {s.isCurrent ? ' [Hiện tại]' : ''}
+          </option>
+        ))}
+      </select>
+      {isCurrentSemesterActive && selectedSemester !== 'ALL' && (
+        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 whitespace-nowrap shrink-0">
+          Hiện tại
+        </span>
+      )}
+    </div>
+  );
+
   return (
     <div className="max-w-[1520px] mx-auto px-4 sm:px-6 py-6">
-      {/* Top Bar: Title & Semester Filter */}
+      {/* Top Bar: Title */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-4 bg-white p-4 rounded-2xl border border-slate-200/90 shadow-sm">
         <div>
           <h1 className="text-xl font-black text-[#022448] flex items-center gap-2">
@@ -611,33 +637,6 @@ export default function ChatPage() {
             Trao đổi thông tin học phần trực tiếp giữa Sinh viên và Giảng viên
           </p>
         </div>
-
-        {/* Semester Filter Selector */}
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <div className="flex items-center gap-1.5">
-            <select
-              value={selectedSemester}
-              onChange={(e) => {
-                // Cập nhật học kỳ được chọn và đặt lại cuộc trò chuyện đang mở (Tác giả: baodang96)
-                setSelectedSemester(e.target.value);
-                setActiveConversationId(null);
-              }}
-              className="px-3 py-1.5 text-xs font-bold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-[#0055c9] outline-none transition-all cursor-pointer shadow-sm text-[#022448]"
-            >
-              <option value="ALL">Tất cả học kỳ</option>
-              {semestersList.map((s) => (
-                <option key={s.id} value={s.name}>
-                  {s.name} {s.isCurrent ? ' [Hiện tại]' : ''}
-                </option>
-              ))}
-            </select>
-            {isCurrentSemesterActive && selectedSemester !== 'ALL' && (
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 whitespace-nowrap">
-                Hiện tại
-              </span>
-            )}
-          </div>
-        </div>
       </div>
 
       {/* Main Container Card */}
@@ -646,11 +645,14 @@ export default function ChatPage() {
         {/* TẦNG 1: Danh sách Lớp Học Phần (Dành riêng cho Giảng viên) */}
         {isLecturer && (
           <div className="w-64 border-r border-slate-100 flex flex-col shrink-0 bg-slate-50/50">
-            <div className="p-3.5 border-b border-slate-100 flex items-center justify-between">
-              <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">Lớp học phần</h2>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-[#0055c9]">
-                {filteredLecturerClasses.length} lớp
-              </span>
+            <div className="p-3.5 border-b border-slate-100 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">Lớp học phần</h2>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-[#0055c9]">
+                  {filteredLecturerClasses.length} lớp
+                </span>
+              </div>
+              {semesterFilterControl}
             </div>
 
             <div className="flex-1 overflow-y-auto divide-y divide-slate-100 p-2 space-y-1">
@@ -735,6 +737,13 @@ export default function ChatPage() {
               </span>
             </button>
           </div>
+
+          {/* Semester Filter (Dành cho Sinh viên: đặt bên dưới "Hội thoại") */}
+          {!isLecturer && (
+            <div className="px-3.5 pt-2.5 pb-1">
+              {semesterFilterControl}
+            </div>
+          )}
 
           {/* Search bar */}
           <div className="px-3.5 py-2 border-b border-slate-100">
