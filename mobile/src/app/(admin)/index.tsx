@@ -134,13 +134,6 @@ export default function AdminDashboardScreen() {
           </View>
           <View className="flex-row items-center">
             <TouchableOpacity
-              onPress={() => router.push('/(admin)/ai-assistant' as any)}
-              className="w-12 h-12 rounded-2xl bg-blue-50 items-center justify-center shadow-sm border border-blue-100 mr-2"
-              accessibilityLabel="Mở Trợ lý AI"
-            >
-              <Ionicons name="sparkles" size={22} color="#0055c9" />
-            </TouchableOpacity>
-            <TouchableOpacity
               onPress={() => router.push('/(admin)/profile' as any)}
               className="w-12 h-12 rounded-2xl bg-white items-center justify-center shadow-sm border border-gray-100"
             >

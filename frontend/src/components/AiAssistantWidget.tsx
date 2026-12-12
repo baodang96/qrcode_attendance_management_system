@@ -1,10 +1,21 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { aiService, AiConversation, AiMessage } from "../services/aiService";
+import { useAuth } from "../contexts/AuthContext";
 
 const isProcessing = (status: string | null) =>
   ["QUEUED", "RUNNING"].includes(status ?? "");
 
 export default function AiAssistantWidget() {
+  const { user } = useAuth();
+
+  if (!user || user.role === "ADMIN") {
+    return null;
+  }
+
+  return <AiAssistantWidgetContent />;
+}
+
+function AiAssistantWidgetContent() {
   const [open, setOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [conversations, setConversations] = useState<AiConversation[]>([]);
