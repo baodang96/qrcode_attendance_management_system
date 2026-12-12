@@ -199,24 +199,24 @@ export default function CourseLessonsPanel({
         )}
       </div>
 
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto overflow-y-auto max-h-[540px]">
         {lessons.length === 0 ? (
           <div className="text-center py-14 text-slate-500 text-xs font-medium">
             Lớp học phần này chưa có lịch buổi học được cấu hình.
           </div>
         ) : (
-          <table className="w-full text-left border-collapse text-xs">
+          <table className="w-full text-left border-separate border-spacing-0 text-xs">
             <thead>
-              <tr className="bg-[#f0f4fc] text-[11px] font-extrabold text-[#022448] uppercase tracking-wider border-b border-iuh-100">
-                <th className="px-5 py-3">Buổi Học</th>
-                <th className="px-5 py-3">Ngày Học</th>
-                <th className="px-4 py-3 text-center">Số Tiết</th>
-                <th className="px-5 py-3">Tiết Học & Khung Giờ</th>
-                <th className="px-4 py-3 text-center">Trạng Thái</th>
-                <th className="px-5 py-3 text-right">Thao Tác</th>
+              <tr className="text-[11px] font-extrabold text-[#022448] uppercase tracking-wider">
+                <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-5 py-3">Buổi Học</th>
+                <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-5 py-3">Ngày Học</th>
+                <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-4 py-3 text-center">Số Tiết</th>
+                <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-5 py-3">Tiết Học & Khung Giờ</th>
+                <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-4 py-3 text-center">Trạng Thái</th>
+                <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-5 py-3 text-right">Thao Tác</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-iuh-100 font-medium">
+            <tbody className="font-medium [&_td]:border-b [&_td]:border-iuh-100">
               {lessons.map((lesson) => (
                 <tr key={lesson.id} className="hover:bg-[#f8fafc] transition-colors">
                   <td className="px-5 py-3.5 font-black text-[#0055c9]">

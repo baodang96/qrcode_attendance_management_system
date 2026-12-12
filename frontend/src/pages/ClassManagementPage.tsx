@@ -1151,7 +1151,7 @@ export default function ClassManagementPage() {
             </div>
 
             {/* Student Roster Table */}
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto overflow-y-auto max-h-[540px]">
               {loadingStudents ? (
                 <div className="text-center py-16 text-[#0055c9] font-bold animate-pulse">
                   Đang tải danh sách sinh viên lớp...
@@ -1161,20 +1161,20 @@ export default function ClassManagementPage() {
                   Không tìm thấy sinh viên nào trong lớp phù hợp với từ khóa hoặc bộ lọc đã chọn.
                 </div>
               ) : (
-                <table className="w-full text-left border-collapse">
+                <table className="w-full text-left border-separate border-spacing-0">
                   <thead>
-                    <tr className="bg-[#f0f4fc] text-xs font-bold text-[#022448] uppercase tracking-wider border-b border-iuh-100">
-                      <th className="px-5 py-3.5">STT</th>
-                      <th className="px-5 py-3.5">Mã Sinh Viên (MSSV)</th>
-                      <th className="px-5 py-3.5">Họ & Tên Sinh Viên</th>
-                      <th className="px-5 py-3.5">Email Sinh Viên</th>
-                      <th className="px-5 py-3.5">Giới Tính</th>
-                      <th className="px-4 py-3.5">Tỉ Lệ An Toàn</th>
-                      <th className="px-4 py-3.5">Trạng Thái Dự Thi</th>
-                      <th className="px-5 py-3.5 text-center">Thao Tác Quản Lý</th>
+                    <tr className="text-xs font-bold text-[#022448] uppercase tracking-wider">
+                      <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-5 py-3.5">STT</th>
+                      <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-5 py-3.5">Mã Sinh Viên (MSSV)</th>
+                      <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-5 py-3.5">Họ & Tên Sinh Viên</th>
+                      <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-5 py-3.5">Email Sinh Viên</th>
+                      <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-5 py-3.5">Giới Tính</th>
+                      <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-4 py-3.5">Tỉ Lệ An Toàn</th>
+                      <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-4 py-3.5">Trạng Thái Dự Thi</th>
+                      <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-5 py-3.5 text-center">Thao Tác Quản Lý</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-iuh-100 text-xs font-medium">
+                  <tbody className="text-xs font-medium [&_td]:border-b [&_td]:border-iuh-100">
                     {filteredStudents.map((st, idx) => {
                       // Tổng số buổi học dự kiến của lớp học phần để làm mẫu số tính tỉ lệ an toàn
                       const courseTotal = selectedClass?.totalSessions || 15;

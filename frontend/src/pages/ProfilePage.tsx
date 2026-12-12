@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import api from '../services/api';
-import { classService, NominalClassDto } from '../services/classService';
+import { classService, DepartmentDto, NominalClassDto } from '../services/classService';
 
 /**
  * Component trang thông tin hồ sơ cá nhân của người dùng (Sinh viên, Giảng viên, Quản trị viên).
@@ -21,6 +21,8 @@ export default function ProfilePage() {
   const [isSaving, setIsSaving] = useState(false);
   // State lưu danh sách các lớp danh nghĩa trên hệ thống dùng để đối chiếu tên lớp và tên khoa trực thuộc
   const [nominalClasses, setNominalClasses] = useState<NominalClassDto[]>([]);
+  // State lưu danh sách các khoa/viện trên hệ thống
+  const [departments, setDepartments] = useState<DepartmentDto[]>([]);
 
   // Profile Form States initialized from logged in user
   // State đối tượng lưu toàn bộ dữ liệu các trường của biểu mẫu hồ sơ cá nhân (mã tài khoản/MSSV, họ tên, email, SĐT, giới tính, ngày sinh, lớp danh nghĩa, khoa, trạng thái)
@@ -48,11 +50,13 @@ export default function ProfilePage() {
     Promise.all([
       api.get('/users/me'),
       classService.getNominalClasses().catch(() => []),
+      classService.getDepartments().catch(() => []),
     ])
-      .then(([res, nomRes]) => {
+      .then(([res, nomRes, deptRes]) => {
         // Biến lưu đối tượng dữ liệu hồ sơ người dùng chi tiết trả về từ API /users/me
         const u = res.data;
         setNominalClasses(nomRes);
+        setDepartments(deptRes);
         setFormData({
           fullName: u.name || '',
           email: u.email || '',
@@ -119,9 +123,10 @@ export default function ProfilePage() {
         phone: formData.phone.trim(),
         dob: formData.dob || '',
       };
-      // Chỉ quản trị viên mới được gửi thay đổi lớp danh nghĩa
+      // Chỉ quản trị viên mới được gửi thay đổi lớp danh nghĩa và khoa/viện
       if (isAdmin) {
         payload.classGroupId = formData.classGroupId || null;
+        payload.departmentId = formData.departmentId || '';
       }
 
       const res = await api.put('/users/me', payload);
@@ -390,16 +395,40 @@ export default function ProfilePage() {
             <div>
               <label className="block text-xs font-extrabold text-[#43474e] mb-1.5">Khoa / Viện Trực Thuộc</label>
               <div className="relative">
-                <input
-                  type="text"
-                  disabled
-                  value={
-                    formData.departmentName
-                      ? (formData.departmentCode ? `${formData.departmentName} (${formData.departmentCode})` : formData.departmentName)
-                      : 'Chưa cập nhật'
-                  }
-                  className="input-field text-xs bg-[#f8fafc] text-slate-600 border-slate-200 cursor-not-allowed pl-9 font-bold"
-                />
+                {isAdmin && isEditing ? (
+                  <select
+                    value={formData.departmentId}
+                    onChange={(e) => {
+                      const deptId = e.target.value;
+                      const matched = departments.find((d) => String(d.id) === deptId);
+                      setFormData({
+                        ...formData,
+                        departmentId: deptId,
+                        departmentCode: matched?.code || '',
+                        departmentName: matched?.name || '',
+                      });
+                    }}
+                    className="input-field text-xs pl-9 font-bold bg-white border-[#0055c9] cursor-pointer"
+                  >
+                    <option value="">-- Chọn Khoa / Viện hoặc để trống --</option>
+                    {departments.map((dept) => (
+                      <option key={dept.id} value={dept.id}>
+                        {dept.name} ({dept.code})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    disabled
+                    value={
+                      formData.departmentName
+                        ? (formData.departmentCode ? `${formData.departmentName} (${formData.departmentCode})` : formData.departmentName)
+                        : 'Chưa cập nhật'
+                    }
+                    className="input-field text-xs bg-[#f8fafc] text-slate-600 border-slate-200 cursor-not-allowed pl-9 font-bold"
+                  />
+                )}
                 <svg className="w-4 h-4 text-slate-400 absolute left-3 top-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 14v3m4-3v3m4-3v3M3 21h18M3 10h18M3 7l9-4 9 4M4 10h16v11H4V10z" />
                 </svg>

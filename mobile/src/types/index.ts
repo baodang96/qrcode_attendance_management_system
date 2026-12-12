@@ -1,3 +1,9 @@
+export interface DepartmentDto {
+  id: string | number;
+  code: string;
+  name: string;
+}
+
 export interface UserInfo {
   id: string;
   name: string;
@@ -8,6 +14,8 @@ export interface UserInfo {
   dob?: string;
   classGroupId?: string;
   classGroupName?: string;
+  departmentId?: string | number | null;
+  departmentCode?: string;
   departmentName?: string;
   studentCode?: string;
   status?: boolean;
@@ -23,6 +31,8 @@ export interface UserData {
   dob?: string;
   classGroupId?: string;
   classGroupName?: string;
+  departmentId?: string | number | null;
+  departmentCode?: string;
   departmentName?: string;
   studentCode?: string;
   status?: boolean;
@@ -54,6 +64,8 @@ export interface LoginResponse {
   dob?: string;
   classGroupId?: string;
   classGroupName?: string;
+  departmentId?: string | number | null;
+  departmentCode?: string;
   departmentName?: string;
   studentCode?: string;
   status?: boolean;
