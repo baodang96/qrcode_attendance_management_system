@@ -484,7 +484,7 @@ public class UserService {
         }
         if (baseDate == null) {
             baseDate = semesterRepository.findAll().stream()
-                    .filter(s -> Boolean.TRUE.equals(s.getIsCurrent()) && s.getStartDate() != null)
+                    .filter(s -> Boolean.TRUE.equals(s.isCurrent()) && s.getStartDate() != null)
                     .map(Semester::getStartDate)
                     .findFirst()
                     .orElse(LocalDate.now().plusDays(1));
