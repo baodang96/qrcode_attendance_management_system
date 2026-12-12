@@ -1,20 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  TouchableOpacity,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import Toast from 'react-native-toast-message';
 import { Button, Input, Card } from '@/components/ui';
 import { useLoginMutation } from '@/hooks/mutations/useLoginMutation';
-import { biometricService } from '@/services/biometricService';
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -22,23 +19,7 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
 
-  // Biometrics State
-  const [biometricsAvailable, setBiometricsAvailable] = useState(false);
-  const [biometricType, setBiometricType] = useState<'FACE' | 'FINGERPRINT' | 'NONE'>('NONE');
-
   const loginMutation = useLoginMutation();
-
-  useEffect(() => {
-    async function checkBiometrics() {
-      const available = await biometricService.isBiometricAvailable();
-      setBiometricsAvailable(available);
-      if (available) {
-        const type = await biometricService.getBiometricType();
-        setBiometricType(type);
-      }
-    }
-    checkBiometrics();
-  }, []);
 
   const validate = () => {
     const newErrors: { email?: string; password?: string } = {};
@@ -64,9 +45,6 @@ export default function LoginScreen() {
       const response = await loginMutation.mutateAsync({ email: email.trim(), password });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
 
-      // Save credentials for subsequent biometric logins
-      await biometricService.saveBiometricCredentials(email.trim(), password);
-
       // Redirect based on returned role
       if (response.role === 'ADMIN') {
         router.replace('/(admin)' as any);
@@ -77,41 +55,6 @@ export default function LoginScreen() {
       }
     } catch {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-    }
-  };
-
-  // Biometric Login handler
-  const handleBiometricLogin = async () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    const authenticated = await biometricService.authenticate(
-      biometricType === 'FACE'
-        ? 'Xác thực Face ID để đăng nhập IUH'
-        : 'Xác thực vân tay để đăng nhập IUH'
-    );
-
-    if (authenticated) {
-      const creds = await biometricService.getStoredCredentials();
-      const loginEmail = creds ? creds.email : (email || 'student@attendance.com');
-      const loginPass = creds ? creds.pass : (password || '123456');
-
-      try {
-        const response = await loginMutation.mutateAsync({ email: loginEmail, password: loginPass });
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-
-        if (response.role === 'ADMIN') {
-          router.replace('/(admin)' as any);
-        } else if (response.role === 'LECTURER') {
-          router.replace('/(lecturer)' as any);
-        } else {
-          router.replace('/(student)' as any);
-        }
-      } catch {
-        Toast.show({
-          type: 'error',
-          text1: 'Xác thực sinh trắc học',
-          text2: 'Vui lòng đăng nhập lại bằng mật khẩu.',
-        });
-      }
     }
   };
 
@@ -187,23 +130,6 @@ export default function LoginScreen() {
               fullWidth
               className="mt-2"
             />
-
-            {/* Biometric Login Button */}
-            {biometricsAvailable && (
-              <TouchableOpacity
-                onPress={handleBiometricLogin}
-                className="mt-3.5 flex-row items-center justify-center py-3 bg-iuh-50 rounded-2xl border border-iuh-200"
-              >
-                <Ionicons
-                  name={biometricType === 'FACE' ? 'scan' : 'finger-print'}
-                  size={20}
-                  color="#0055c9"
-                />
-                <Text className="text-xs font-bold text-iuh-600 ml-2">
-                  Đăng nhập nhanh bằng {biometricType === 'FACE' ? 'Face ID' : 'Vân tay'}
-                </Text>
-              </TouchableOpacity>
-            )}
           </Card>
 
           {/* Quick Fill For Testing */}

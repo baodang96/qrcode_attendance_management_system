@@ -3,11 +3,13 @@ import { View, Text, FlatList, TouchableOpacity, RefreshControl, ScrollView } fr
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Card, Badge, SearchBar, EmptyState, Skeleton } from '@/components/ui';
+import { StudentScoresContent } from '@/components/StudentScoresContent';
 import { useStudentDashboardQuery } from '@/hooks/queries/useStudentDashboardQuery';
 import { apiService } from '@/services/api';
 import { SemesterDto } from '@/types';
 
 type StatusFilter = 'ALL' | 'VERIFIED' | 'EXCUSED' | 'ABSENT';
+type AttendanceTab = 'HISTORY' | 'SCORES';
 
 interface FlattenedAttendanceItem {
   id: string;
@@ -23,6 +25,7 @@ interface FlattenedAttendanceItem {
 }
 
 export default function StudentAttendanceScreen() {
+  const [activeTab, setActiveTab] = useState<AttendanceTab>('HISTORY');
   const [search, setSearch] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<StatusFilter>('ALL');
   const [selectedSemester, setSelectedSemester] = useState<string>('Tất cả');
@@ -177,18 +180,70 @@ export default function StudentAttendanceScreen() {
     <SafeAreaView className="flex-1 bg-iuh-50" edges={['top']}>
       <View className="px-5 pt-4 pb-2">
         <Text className="text-2xl font-extrabold text-figma-navy mb-1">
-          Lịch sử điểm danh
+          {activeTab === 'HISTORY' ? 'Lịch sử điểm danh' : 'Điểm chuyên cần'}
         </Text>
-        <Text className="text-xs text-figma-muted mb-4">
-          Chi tiết tất cả các buổi học đã tham gia và vắng mặt
+        <Text className="text-xs text-figma-muted mb-3">
+          {activeTab === 'HISTORY'
+            ? 'Chi tiết tất cả các buổi học đã tham gia và vắng mặt'
+            : 'Điểm số chuyên cần từng lớp học phần và chi tiết cộng/trừ từng buổi'}
         </Text>
 
-        <SearchBar
-          value={search}
-          onChangeText={setSearch}
-          placeholder="Tìm theo tên hoặc mã môn học..."
-          className="mb-2.5"
-        />
+        {/* Segmented Tab Switcher */}
+        <View className="flex-row bg-white p-1 rounded-2xl border border-gray-200 mb-3">
+          <TouchableOpacity
+            onPress={() => setActiveTab('HISTORY')}
+            activeOpacity={0.8}
+            className={`flex-1 py-2.5 rounded-xl flex-row items-center justify-center ${
+              activeTab === 'HISTORY' ? 'bg-iuh-500' : 'bg-transparent'
+            }`}
+          >
+            <Ionicons
+              name="time-outline"
+              size={15}
+              color={activeTab === 'HISTORY' ? '#ffffff' : '#64748b'}
+            />
+            <Text
+              className={`text-xs font-bold ml-1.5 ${
+                activeTab === 'HISTORY' ? 'text-white' : 'text-figma-subtext'
+              }`}
+            >
+              Lịch sử điểm danh
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => setActiveTab('SCORES')}
+            activeOpacity={0.8}
+            className={`flex-1 py-2.5 rounded-xl flex-row items-center justify-center ${
+              activeTab === 'SCORES' ? 'bg-iuh-500' : 'bg-transparent'
+            }`}
+          >
+            <Ionicons
+              name="ribbon-outline"
+              size={15}
+              color={activeTab === 'SCORES' ? '#ffffff' : '#64748b'}
+            />
+            <Text
+              className={`text-xs font-bold ml-1.5 ${
+                activeTab === 'SCORES' ? 'text-white' : 'text-figma-subtext'
+              }`}
+            >
+              Điểm chuyên cần
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {activeTab === 'SCORES' ? (
+        <StudentScoresContent />
+      ) : (
+        <>
+          <View className="px-5 pb-2">
+            <SearchBar
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Tìm theo tên hoặc mã môn học..."
+              className="mb-2.5"
+            />
 
         {/* Semester Filter Pills */}
         {semesters.length > 0 && (
@@ -329,6 +384,8 @@ export default function StudentAttendanceScreen() {
             </Card>
           )}
         />
+      )}
+        </>
       )}
     </SafeAreaView>
   );

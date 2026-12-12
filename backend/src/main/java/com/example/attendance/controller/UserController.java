@@ -13,6 +13,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -253,6 +254,41 @@ public class UserController {
         // Thực thể người dùng sau khi được UserService cập nhật thông tin
         User updated = userService.updateUser(id, name, email, role, gender, phone, dob, status, classGroupId, studentCode, departmentId);
         return ResponseEntity.ok(toUserMap(updated));
+    }
+
+    /**
+     * API cập nhật lại mật khẩu cho một người dùng bất kỳ theo ID (chỉ dành cho ADMIN).
+     */
+    @PutMapping("/admin/users/{id}/password")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Map<String, String>> resetUserPassword(
+            @PathVariable String id,
+            @RequestBody Map<String, Object> body) {
+        String newPassword = getString(body, "newPassword");
+        userService.resetUserPassword(id, newPassword);
+        return ResponseEntity.ok(Map.of("message", "Cập nhật mật khẩu thành công!"));
+    }
+
+    /**
+     * API tải tệp Excel (.xlsx) mẫu để nhập hàng loạt người dùng vào bảng users (chỉ dành cho ADMIN).
+     */
+    @GetMapping("/admin/users/import-template")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<byte[]> downloadUsersImportTemplate() {
+        byte[] excelBytes = userService.generateUsersImportTemplate();
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"mau_nhap_danh_sach_nguoi_dung.xlsx\"")
+                .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .body(excelBytes);
+    }
+
+    /**
+     * API nhập hàng loạt người dùng từ tệp Excel (.xlsx / .xls) vào bảng users (chỉ dành cho ADMIN).
+     */
+    @PostMapping(value = "/admin/users/import-excel", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Map<String, Object>> importUsersFromExcel(@RequestParam("file") MultipartFile file) {
+        return ResponseEntity.ok(userService.importUsersFromExcel(file));
     }
 
     /**

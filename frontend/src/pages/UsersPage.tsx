@@ -129,6 +129,29 @@ export default function UsersPage() {
   // State quản lý trạng thái đang gửi yêu cầu cập nhật thông tin người dùng lên máy chủ
   const [updating, setUpdating] = useState(false);
 
+  // Reset Password Modal & Confirmation Modal State
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [showConfirmPasswordModal, setShowConfirmPasswordModal] = useState(false);
+  const [passwordTargetUser, setPasswordTargetUser] = useState<UserData | null>(null);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [passwordError, setPasswordError] = useState('');
+  const [updatingPassword, setUpdatingPassword] = useState(false);
+
+  // Bulk Excel Import Users Modal State
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importingUsers, setImportingUsers] = useState(false);
+  const [downloadingTemplate, setDownloadingTemplate] = useState(false);
+  const [importResult, setImportResult] = useState<{
+    importedCount: number;
+    failedCount: number;
+    totalRows: number;
+    errors: string[];
+    message: string;
+  } | null>(null);
+  const [importError, setImportError] = useState('');
+
   /**
    * Hàm tải danh sách toàn bộ người dùng và danh sách lớp danh nghĩa từ máy chủ.
    * Cách thức hoạt động: Bật cờ `loading`, sử dụng `Promise.all` gọi đồng thời API `GET /admin/users`
@@ -301,6 +324,123 @@ export default function UsersPage() {
     }
   };
 
+  const openPasswordModal = (u: UserData) => {
+    setPasswordTargetUser(u);
+    setNewPassword('');
+    setConfirmNewPassword('');
+    setPasswordError('');
+    setShowConfirmPasswordModal(false);
+    setShowPasswordModal(true);
+  };
+
+  const closePasswordFlow = () => {
+    setShowPasswordModal(false);
+    setShowConfirmPasswordModal(false);
+    setPasswordTargetUser(null);
+    setNewPassword('');
+    setConfirmNewPassword('');
+    setPasswordError('');
+  };
+
+  const handlePasswordFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newPassword.trim()) {
+      setPasswordError('Vui lòng nhập mật khẩu mới!');
+      return;
+    }
+    if (newPassword.length < 4) {
+      setPasswordError('Mật khẩu mới phải có ít nhất 4 ký tự!');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setPasswordError('Mật khẩu nhập lại không khớp!');
+      return;
+    }
+    setPasswordError('');
+    setShowConfirmPasswordModal(true);
+  };
+
+  const handleConfirmResetPassword = async () => {
+    if (!passwordTargetUser) return;
+    setUpdatingPassword(true);
+    try {
+      await api.put(`/admin/users/${passwordTargetUser.id}/password`, {
+        newPassword,
+      });
+      alert(`Đã cập nhật mật khẩu thành công cho: ${passwordTargetUser.name}`);
+      closePasswordFlow();
+      fetchUsers();
+    } catch (err: any) {
+      console.error('Lỗi cập nhật mật khẩu:', err);
+      setShowConfirmPasswordModal(false);
+      setPasswordError(err.response?.data?.message || 'Không thể cập nhật mật khẩu!');
+    } finally {
+      setUpdatingPassword(false);
+    }
+  };
+
+  const openImportModal = () => {
+    setImportFile(null);
+    setImportResult(null);
+    setImportError('');
+    setShowImportModal(true);
+  };
+
+  const handleDownloadUserTemplate = async () => {
+    setDownloadingTemplate(true);
+    setImportError('');
+    try {
+      const response = await api.get('/admin/users/import-template', {
+        responseType: 'blob',
+      });
+      const blob = new Blob([response.data], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'mau_nhap_danh_sach_nguoi_dung.xlsx';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err: any) {
+      console.error('Lỗi tải tệp Excel mẫu:', err);
+      setImportError(err.response?.data?.message || 'Không thể tải tệp Excel mẫu!');
+    } finally {
+      setDownloadingTemplate(false);
+    }
+  };
+
+  const handleImportUsersExcel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!importFile) {
+      setImportError('Vui lòng chọn tệp Excel (.xlsx hoặc .xls) trước khi nhập!');
+      return;
+    }
+
+    setImportingUsers(true);
+    setImportError('');
+    setImportResult(null);
+    try {
+      const formData = new FormData();
+      formData.append('file', importFile);
+
+      const response = await api.post('/admin/users/import-excel', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      setImportResult(response.data);
+      if (response.data?.importedCount > 0) {
+        fetchUsers();
+      }
+    } catch (err: any) {
+      console.error('Lỗi nhập danh sách người dùng:', err);
+      setImportError(err.response?.data?.message || 'Không thể nhập danh sách người dùng từ tệp Excel!');
+    } finally {
+      setImportingUsers(false);
+    }
+  };
+
   // Biến lưu danh sách người dùng sau khi đã lọc kết hợp theo vai trò, trạng thái tài khoản và từ khóa tìm kiếm
   const filtered = users.filter((u) => {
     // Biến kiểm tra vai trò của tài khoản có khớp với bộ lọc vai trò hiện tại hay không
@@ -357,15 +497,28 @@ export default function UsersPage() {
         </div>
 
         {isAdmin && (
-          <button
-            onClick={() => setShowCreateModal(true)}
-            className="btn-primary text-xs py-2.5 px-4 flex items-center gap-2 shadow-md hover:scale-105 transition-transform cursor-pointer"
-          >
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-            </svg>
-            Thêm Người Dùng Mới
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={openImportModal}
+              className="btn-secondary text-xs py-2.5 px-4 flex items-center gap-2 shadow-sm hover:scale-105 transition-transform cursor-pointer border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-600 hover:text-white"
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+              </svg>
+              Nhập Danh Sách Người Dùng
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCreateModal(true)}
+              className="btn-primary text-xs py-2.5 px-4 flex items-center gap-2 shadow-md hover:scale-105 transition-transform cursor-pointer"
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+              </svg>
+              Thêm Người Dùng Mới
+            </button>
+          </div>
         )}
       </div>
 
@@ -523,20 +676,29 @@ export default function UsersPage() {
                       </td>
                       <td className="px-5 py-3.5 text-right">
                         {isAdmin ? (
-                          <div className="flex items-center justify-end gap-1.5">
+                          <div className="flex items-center justify-end gap-1.5 flex-wrap">
                             <button
                               type="button"
                               onClick={() => openEditModal(u)}
-                              className="px-2.5 py-1 bg-blue-50 hover:bg-[#0055c9] text-[#0055c9] hover:text-white rounded-lg text-xs font-bold transition-all border border-blue-200"
+                              className="px-2.5 py-1 bg-blue-50 hover:bg-[#0055c9] text-[#0055c9] hover:text-white rounded-lg text-xs font-bold transition-all border border-blue-200 whitespace-nowrap"
                             >
                               Sửa
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => openPasswordModal(u)}
+                              className="px-2.5 py-1 bg-amber-50 hover:bg-amber-600 text-amber-700 hover:text-white rounded-lg text-xs font-bold transition-all border border-amber-200 whitespace-nowrap"
+                              title="Cập nhật lại mật khẩu cho tài khoản này"
+                            >
+                              Cập nhật mật khẩu
                             </button>
 
                             {isActive && (
                               <button
                                 type="button"
                                 onClick={() => handleSoftDelete(u)}
-                                className="px-2.5 py-1 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white rounded-lg text-xs font-bold transition-all border border-rose-200"
+                                className="px-2.5 py-1 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white rounded-lg text-xs font-bold transition-all border border-rose-200 whitespace-nowrap"
                                 title="Chuyển status sang false (Xóa mềm)"
                               >
                                 Xóa
@@ -956,6 +1118,262 @@ export default function UsersPage() {
                   className="btn-primary flex-1 py-2.5 text-xs font-bold shadow-md"
                 >
                   {updating ? 'Đang Lưu...' : 'Lưu Thay Đổi'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>,
+        document.body
+      )}
+      {/* MODAL 3: CẬP NHẬT MẬT KHẨU NGƯỜI DÙNG */}
+      {showPasswordModal && passwordTargetUser && createPortal(
+        <div className="fixed inset-0 bg-[#022448]/60 backdrop-blur-sm flex items-center justify-center z-[9999] p-4 animate-fade-in">
+          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl border border-iuh-200 animate-scale-up text-[#022448] space-y-5">
+            <div className="flex items-center justify-between pb-3 border-b border-iuh-100">
+              <h2 className="text-lg font-black text-[#022448] flex items-center gap-2">
+                <span className="w-3 h-3 rounded-full bg-amber-500" />
+                Cập Nhật Mật Khẩu
+              </h2>
+              <button
+                type="button"
+                onClick={closePasswordFlow}
+                className="text-slate-400 hover:text-[#022448] font-bold"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="bg-[#f0f4fc] rounded-2xl p-3.5 border border-iuh-100">
+              <p className="text-xs font-extrabold text-[#022448]">{passwordTargetUser.name}</p>
+              <p className="text-[11px] text-slate-500 font-mono mt-0.5">{passwordTargetUser.email}</p>
+            </div>
+
+            <form onSubmit={handlePasswordFormSubmit} className="space-y-4 text-xs font-medium">
+              <div>
+                <label className="block text-xs font-extrabold text-[#022448] mb-1">
+                  Mật khẩu mới (*)
+                </label>
+                <input
+                  type="password"
+                  placeholder="Nhập mật khẩu mới (tối thiểu 4 ký tự)"
+                  value={newPassword}
+                  onChange={(e) => {
+                    setNewPassword(e.target.value);
+                    if (passwordError) setPasswordError('');
+                  }}
+                  className="input-field font-bold bg-[#f8fafc]"
+                  autoFocus
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-extrabold text-[#022448] mb-1">
+                  Nhập lại mật khẩu (*)
+                </label>
+                <input
+                  type="password"
+                  placeholder="Nhập lại mật khẩu mới"
+                  value={confirmNewPassword}
+                  onChange={(e) => {
+                    setConfirmNewPassword(e.target.value);
+                    if (passwordError) setPasswordError('');
+                  }}
+                  className="input-field font-bold bg-[#f8fafc]"
+                  required
+                />
+              </div>
+
+              {passwordError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                  {passwordError}
+                </div>
+              )}
+
+              <div className="flex gap-3 pt-4 border-t border-iuh-100">
+                <button
+                  type="button"
+                  onClick={closePasswordFlow}
+                  className="btn-secondary flex-1 py-2.5 text-xs font-bold"
+                >
+                  Hủy Bỏ
+                </button>
+                <button
+                  type="submit"
+                  className="btn-primary flex-1 py-2.5 text-xs font-bold shadow-md"
+                >
+                  OK
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* MODAL 4: XÁC NHẬN CẬP NHẬT MẬT KHẨU */}
+      {showConfirmPasswordModal && passwordTargetUser && createPortal(
+        <div className="fixed inset-0 bg-[#022448]/70 backdrop-blur-sm flex items-center justify-center z-[10000] p-4 animate-fade-in">
+          <div className="bg-white rounded-3xl p-6 sm:p-7 max-w-sm w-full shadow-2xl border border-amber-200 animate-scale-up text-[#022448] space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 font-black text-lg">
+                !
+              </div>
+              <div className="flex-1">
+                <h3 className="text-base font-black text-[#022448] leading-snug">
+                  Cập nhật mật khẩu cho {passwordTargetUser.name}
+                </h3>
+                <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
+                  Bạn có chắc chắn muốn đổi mật khẩu cho tài khoản{' '}
+                  <span className="font-mono font-bold text-[#022448]">{passwordTargetUser.email}</span>?
+                </p>
+              </div>
+            </div>
+
+            <div className="flex gap-3 pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={updatingPassword}
+                onClick={() => setShowConfirmPasswordModal(false)}
+                className="btn-secondary flex-1 py-2.5 text-xs font-bold"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={updatingPassword}
+                onClick={handleConfirmResetPassword}
+                className="btn-primary flex-1 py-2.5 text-xs font-bold shadow-md"
+              >
+                {updatingPassword ? 'Đang cập nhật...' : 'Xác nhận'}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+      {/* MODAL 5: NHẬP DANH SÁCH NGƯỜI DÙNG TỪ EXCEL */}
+      {showImportModal && createPortal(
+        <div className="fixed inset-0 bg-[#022448]/60 backdrop-blur-sm flex items-center justify-center z-[9999] p-4 animate-fade-in">
+          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-lg w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-iuh-200 animate-scale-up text-[#022448] space-y-5">
+            <div className="flex items-center justify-between pb-3 border-b border-iuh-100">
+              <h2 className="text-lg font-black text-[#022448] flex items-center gap-2">
+                <span className="w-3 h-3 rounded-full bg-emerald-500" />
+                Nhập Danh Sách Người Dùng (Excel)
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowImportModal(false)}
+                className="text-slate-400 hover:text-[#022448] font-bold"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="bg-[#f0f4fc] rounded-2xl p-4 border border-iuh-100 space-y-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-extrabold text-[#022448]">Tệp Excel mẫu chuẩn bảng users</p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Gồm các cột: <span className="font-mono font-semibold text-[#0055c9]">student_code, name, email, password, role, gender, phone, dob, class_group_id, department_id</span>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleDownloadUserTemplate}
+                  disabled={downloadingTemplate}
+                  className="shrink-0 px-3 py-2 bg-white hover:bg-[#0055c9] text-[#0055c9] hover:text-white border border-blue-200 rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-1.5"
+                >
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                  </svg>
+                  {downloadingTemplate ? 'Đang tải...' : 'Tải file Excel mẫu'}
+                </button>
+              </div>
+              <p className="text-[10px] text-slate-500">
+                * Hệ thống tự sinh <span className="font-mono">id, status, created_at, updated_at</span>. File mẫu có kèm sheet <strong>HuongDan</strong> chứa danh sách ID Khoa/Viện và Lớp danh nghĩa hiện có.
+              </p>
+            </div>
+
+            <form onSubmit={handleImportUsersExcel} className="space-y-4 text-xs font-medium">
+              <div>
+                <label className="block text-xs font-extrabold text-[#022448] mb-1.5">
+                  Chọn tệp Excel (.xlsx, .xls) (*)
+                </label>
+                <label className="flex flex-col items-center justify-center w-full p-5 border-2 border-dashed border-iuh-200 rounded-2xl bg-[#f8fafc] hover:bg-[#f0f4fc] cursor-pointer transition-colors">
+                  <svg className="w-8 h-8 text-[#0055c9] mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                  </svg>
+                  <span className="text-xs font-bold text-[#022448]">
+                    {importFile ? importFile.name : 'Nhấn để chọn tệp Excel từ máy tính'}
+                  </span>
+                  <span className="text-[11px] text-slate-400 mt-1">
+                    {importFile
+                      ? `${(importFile.size / 1024).toFixed(1)} KB`
+                      : 'Hỗ trợ định dạng .xlsx và .xls'}
+                  </span>
+                  <input
+                    type="file"
+                    accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] || null;
+                      setImportFile(f);
+                      setImportError('');
+                      setImportResult(null);
+                    }}
+                  />
+                </label>
+              </div>
+
+              {importError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                  {importError}
+                </div>
+              )}
+
+              {importResult && (
+                <div className={`p-4 rounded-2xl border space-y-2 ${
+                  importResult.failedCount > 0
+                    ? 'bg-amber-50 border-amber-200'
+                    : 'bg-emerald-50 border-emerald-200'
+                }`}>
+                  <p className={`text-xs font-extrabold ${
+                    importResult.failedCount > 0 ? 'text-amber-800' : 'text-emerald-800'
+                  }`}>
+                    {importResult.message}
+                  </p>
+                  <div className="flex items-center gap-3 text-[11px] font-bold">
+                    <span className="text-emerald-700">Thành công: {importResult.importedCount}</span>
+                    <span className="text-rose-600">Lỗi: {importResult.failedCount}</span>
+                    <span className="text-slate-500">Tổng dòng: {importResult.totalRows}</span>
+                  </div>
+                  {importResult.errors && importResult.errors.length > 0 && (
+                    <div className="max-h-36 overflow-y-auto bg-white/80 rounded-xl p-2.5 border border-amber-200 space-y-1">
+                      {importResult.errors.map((errMsg, idx) => (
+                        <p key={idx} className="text-[11px] text-rose-700">
+                          • {errMsg}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="flex gap-3 pt-4 border-t border-iuh-100">
+                <button
+                  type="button"
+                  onClick={() => setShowImportModal(false)}
+                  className="btn-secondary flex-1 py-2.5 text-xs font-bold"
+                >
+                  Đóng
+                </button>
+                <button
+                  type="submit"
+                  disabled={importingUsers || !importFile}
+                  className="btn-primary flex-1 py-2.5 text-xs font-bold shadow-md disabled:opacity-50"
+                >
+                  {importingUsers ? 'Đang Nhập...' : 'Nhập Danh Sách'}
                 </button>
               </div>
             </form>

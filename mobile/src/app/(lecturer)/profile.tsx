@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, Switch, Alert } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -7,7 +7,6 @@ import * as Haptics from 'expo-haptics';
 import Toast from 'react-native-toast-message';
 import { Card, Button, Modal, Input } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
-import { biometricService } from '@/services/biometricService';
 import { notificationService } from '@/services/notificationService';
 import { apiService } from '@/services/api';
 
@@ -15,56 +14,12 @@ export default function LecturerProfileScreen() {
   const router = useRouter();
   const { user, logout } = useAuth();
 
-  // Biometrics State
-  const [biometricsAvailable, setBiometricsAvailable] = useState(false);
-  const [biometricEnabled, setBiometricEnabled] = useState(false);
-  const [biometricType, setBiometricType] = useState<'FACE' | 'FINGERPRINT' | 'NONE'>('NONE');
-
   // Change Password Modal
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [isChangingPassword, setIsChangingPassword] = useState(false);
-
-  useEffect(() => {
-    async function loadBiometrics() {
-      const avail = await biometricService.isBiometricAvailable();
-      setBiometricsAvailable(avail);
-      if (avail) {
-        const type = await biometricService.getBiometricType();
-        setBiometricType(type);
-        const enabled = await biometricService.isBiometricLoginEnabled();
-        setBiometricEnabled(enabled);
-      }
-    }
-    loadBiometrics();
-  }, []);
-
-  const handleToggleBiometrics = async (value: boolean) => {
-    Haptics.selectionAsync();
-    if (value) {
-      const auth = await biometricService.authenticate(
-        `Kích hoạt ${biometricType === 'FACE' ? 'Face ID' : 'Vân tay'} cho giảng viên`
-      );
-      if (auth) {
-        setBiometricEnabled(true);
-        Toast.show({
-          type: 'success',
-          text1: 'Đã kích hoạt sinh trắc học',
-          text2: 'Đăng nhập nhanh đã sẵn sàng.',
-        });
-      }
-    } else {
-      await biometricService.disableBiometricLogin();
-      setBiometricEnabled(false);
-      Toast.show({
-        type: 'info',
-        text1: 'Đã tắt sinh trắc học',
-        text2: 'Đã hủy đăng nhập nhanh trên thiết bị.',
-      });
-    }
-  };
 
   const handleTestNotification = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -209,31 +164,6 @@ export default function LecturerProfileScreen() {
           <Text className="text-sm font-bold text-figma-navy mb-3">
             Cài đặt & Bảo mật
           </Text>
-
-          {/* Biometrics Toggle */}
-          {biometricsAvailable && (
-            <View className="flex-row items-center justify-between py-2.5 border-b border-gray-100">
-              <View className="flex-row items-center flex-1 mr-2">
-                <Ionicons
-                  name={biometricType === 'FACE' ? 'scan-outline' : 'finger-print-outline'}
-                  size={18}
-                  color="#0055c9"
-                />
-                <View className="ml-2.5">
-                  <Text className="text-xs font-bold text-figma-navy">
-                    {biometricType === 'FACE' ? 'Face ID' : 'Đăng nhập vân tay'}
-                  </Text>
-                  <Text className="text-[10px] text-figma-muted">Mở khóa nhanh phiên làm việc</Text>
-                </View>
-              </View>
-              <Switch
-                value={biometricEnabled}
-                onValueChange={handleToggleBiometrics}
-                trackColor={{ false: '#cbd5e1', true: '#10b981' }}
-                thumbColor="#ffffff"
-              />
-            </View>
-          )}
 
           {/* Test Notification */}
           <TouchableOpacity
