@@ -2,16 +2,101 @@ import React, { useState } from 'react';
 import { View, Text, FlatList, TouchableOpacity, RefreshControl, Switch, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useQuery } from '@tanstack/react-query';
 import { Card, Badge, SearchBar, Button, Modal, Input, EmptyState, Skeleton } from '@/components/ui';
+import { apiService } from '@/services/api';
 import { useUsersQuery } from '@/hooks/queries/useUsersQuery';
 import {
   useCreateUserMutation,
   useUpdateUserMutation,
   useDeleteUserMutation,
 } from '@/hooks/mutations/useUserMutations';
-import { UserData } from '@/types';
+import { DepartmentDto, UserData } from '@/types';
 
 type RoleFilter = 'ALL' | 'STUDENT' | 'LECTURER' | 'ADMIN' | 'ACTIVE' | 'LOCKED';
+
+function DepartmentSelector({
+  departments,
+  selectedId,
+  onSelect,
+  isOpen,
+  onToggle,
+}: {
+  departments: DepartmentDto[];
+  selectedId: string;
+  onSelect: (id: string) => void;
+  isOpen: boolean;
+  onToggle: () => void;
+}) {
+  const selectedDept = departments.find((d) => String(d.id) === selectedId);
+  return (
+    <View className="mb-3">
+      <Text className="text-xs font-bold text-figma-navy mb-1.5">Khoa / Viện:</Text>
+      <TouchableOpacity
+        onPress={onToggle}
+        activeOpacity={0.7}
+        className="flex-row items-center justify-between px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white"
+      >
+        <Text
+          className={`text-xs font-semibold flex-1 mr-2 ${
+            selectedDept ? 'text-figma-navy' : 'text-gray-400'
+          }`}
+          numberOfLines={1}
+        >
+          {selectedDept ? `${selectedDept.name} (${selectedDept.code})` : '-- Chọn Khoa / Viện hoặc để trống --'}
+        </Text>
+        <Ionicons
+          name={isOpen ? 'chevron-up' : 'chevron-down'}
+          size={16}
+          color="#64748b"
+        />
+      </TouchableOpacity>
+
+      {isOpen && (
+        <View className="mt-1.5 rounded-xl border border-gray-200 bg-gray-50 overflow-hidden">
+          <TouchableOpacity
+            onPress={() => {
+              onSelect('');
+              onToggle();
+            }}
+            className={`px-3.5 py-2.5 border-b border-gray-100 flex-row items-center justify-between ${
+              selectedId === '' ? 'bg-blue-50' : 'bg-white'
+            }`}
+          >
+            <Text className={`text-xs ${selectedId === '' ? 'font-bold text-[#0055c9]' : 'text-gray-500'}`}>
+              -- Để trống (Không chọn) --
+            </Text>
+            {selectedId === '' && <Ionicons name="checkmark" size={14} color="#0055c9" />}
+          </TouchableOpacity>
+          {departments.map((dept) => {
+            const active = String(dept.id) === selectedId;
+            return (
+              <TouchableOpacity
+                key={String(dept.id)}
+                onPress={() => {
+                  onSelect(String(dept.id));
+                  onToggle();
+                }}
+                className={`px-3.5 py-2.5 border-b border-gray-100 flex-row items-center justify-between ${
+                  active ? 'bg-blue-50' : 'bg-white'
+                }`}
+              >
+                <Text
+                  className={`text-xs flex-1 mr-2 ${
+                    active ? 'font-bold text-[#0055c9]' : 'text-figma-navy'
+                  }`}
+                >
+                  {dept.name} ({dept.code})
+                </Text>
+                {active && <Ionicons name="checkmark" size={14} color="#0055c9" />}
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      )}
+    </View>
+  );
+}
 
 export default function AdminUsersScreen() {
   const [search, setSearch] = useState('');
@@ -25,6 +110,8 @@ export default function AdminUsersScreen() {
   const [createRole, setCreateRole] = useState<'STUDENT' | 'LECTURER' | 'ADMIN'>('STUDENT');
   const [createGender, setCreateGender] = useState('Nam');
   const [createPhone, setCreatePhone] = useState('');
+  const [createDepartmentId, setCreateDepartmentId] = useState('');
+  const [showCreateDeptPicker, setShowCreateDeptPicker] = useState(false);
 
   // Edit User Modal
   const [editingUser, setEditingUser] = useState<UserData | null>(null);
@@ -33,9 +120,15 @@ export default function AdminUsersScreen() {
   const [editRole, setEditRole] = useState<'STUDENT' | 'LECTURER' | 'ADMIN'>('STUDENT');
   const [editGender, setEditGender] = useState('Nam');
   const [editPhone, setEditPhone] = useState('');
+  const [editDepartmentId, setEditDepartmentId] = useState('');
+  const [showEditDeptPicker, setShowEditDeptPicker] = useState(false);
   const [editStatus, setEditStatus] = useState(true);
 
   const { data: users, isLoading, refetch, isRefetching } = useUsersQuery();
+  const { data: departments = [] } = useQuery<DepartmentDto[]>({
+    queryKey: ['departments'],
+    queryFn: apiService.getDepartments,
+  });
   const createMutation = useCreateUserMutation();
   const updateMutation = useUpdateUserMutation();
   const deleteMutation = useDeleteUserMutation();
@@ -47,6 +140,8 @@ export default function AdminUsersScreen() {
     setCreateRole('STUDENT');
     setCreateGender('Nam');
     setCreatePhone('');
+    setCreateDepartmentId('');
+    setShowCreateDeptPicker(false);
     setShowCreateModal(true);
   };
 
@@ -61,6 +156,7 @@ export default function AdminUsersScreen() {
         role: createRole,
         gender: createGender,
         phone: createPhone.trim(),
+        departmentId: createDepartmentId || '',
       });
       setShowCreateModal(false);
     } catch {}
@@ -73,6 +169,8 @@ export default function AdminUsersScreen() {
     setEditRole((user.role as any) || 'STUDENT');
     setEditGender(user.gender || 'Nam');
     setEditPhone(user.phone || '');
+    setEditDepartmentId(user.departmentId != null ? String(user.departmentId) : '');
+    setShowEditDeptPicker(false);
     setEditStatus(user.status !== false);
   };
 
@@ -88,6 +186,7 @@ export default function AdminUsersScreen() {
           role: editRole,
           gender: editGender,
           phone: editPhone.trim(),
+          departmentId: editDepartmentId || '',
           status: editStatus,
         },
       });
@@ -265,6 +364,11 @@ export default function AdminUsersScreen() {
                     <Text className="text-xs text-figma-muted mt-0.5 numberOfLines={1}">
                       {item.email}
                     </Text>
+                    {item.departmentName ? (
+                      <Text className="text-[11px] font-semibold text-[#0055c9] mt-0.5" numberOfLines={1}>
+                        {item.departmentName}
+                      </Text>
+                    ) : null}
                     <View className="flex-row items-center mt-1">
                       <View
                         className={`w-1.5 h-1.5 rounded-full mr-1.5 ${
@@ -358,6 +462,14 @@ export default function AdminUsersScreen() {
           keyboardType="phone-pad"
         />
 
+        <DepartmentSelector
+          departments={departments}
+          selectedId={createDepartmentId}
+          onSelect={setCreateDepartmentId}
+          isOpen={showCreateDeptPicker}
+          onToggle={() => setShowCreateDeptPicker((prev) => !prev)}
+        />
+
         <Button
           title="Tạo tài khoản"
           variant="primary"
@@ -417,6 +529,14 @@ export default function AdminUsersScreen() {
               value={editPhone}
               onChangeText={setEditPhone}
               keyboardType="phone-pad"
+            />
+
+            <DepartmentSelector
+              departments={departments}
+              selectedId={editDepartmentId}
+              onSelect={setEditDepartmentId}
+              isOpen={showEditDeptPicker}
+              onToggle={() => setShowEditDeptPicker((prev) => !prev)}
             />
 
             {/* Active Status Switch */}

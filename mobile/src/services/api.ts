@@ -7,6 +7,7 @@ import {
   LoginResponse,
   UserInfo,
   UserData,
+  DepartmentDto,
   ClassGroupDto,
   StudentDto,
   CourseDto,
@@ -101,6 +102,7 @@ export async function updateCurrentUserProfileApi(data: {
   phone?: string;
   dob?: string;
   classGroupId?: string | null;
+  departmentId?: string | null;
 }): Promise<UserInfo> {
   const res = await api.put<UserInfo>('/users/me', data);
   return res.data;
@@ -116,6 +118,11 @@ export interface NominalClassItem {
 export async function getNominalClassesApi(): Promise<NominalClassItem[]> {
   const res = await api.get<NominalClassItem[]>('/nominal-classes');
   return res.data;
+}
+
+export async function getDepartmentsApi(): Promise<DepartmentDto[]> {
+  const res = await api.get<DepartmentDto[]>('/departments');
+  return Array.isArray(res.data) ? res.data : [];
 }
 
 export async function changePasswordApi(data: { oldPassword: string; newPassword: string }): Promise<void> {
@@ -782,6 +789,7 @@ export const apiService = {
   getCurrentUser: getCurrentUserApi,
   updateCurrentUserProfile: updateCurrentUserProfileApi,
   getNominalClasses: getNominalClassesApi,
+  getDepartments: getDepartmentsApi,
   changePassword: changePasswordApi,
 
   // Users
