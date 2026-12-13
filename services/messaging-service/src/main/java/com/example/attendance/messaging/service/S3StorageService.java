@@ -6,6 +6,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
+import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.regions.Region;
@@ -37,26 +39,33 @@ public class S3StorageService {
             @Value("${app.s3.access-key:}") String accessKey,
             @Value("${app.s3.secret-key:}") String secretKey,
             @Value("${app.s3.presigned-expiration-minutes:60}") long presignedExpirationMinutes) {
-        this.enabled = enabled && !bucket.isBlank() && !accessKey.isBlank() && !secretKey.isBlank();
-        this.bucket = bucket;
+        this.enabled = enabled && bucket != null && !bucket.isBlank();
+        this.bucket = bucket != null ? bucket.trim() : "";
         this.presignedExpirationMinutes = presignedExpirationMinutes;
 
         if (this.enabled) {
-            AwsBasicCredentials creds = AwsBasicCredentials.create(accessKey, secretKey);
-            Region awsRegion = Region.of(region);
+            AwsCredentialsProvider credentialsProvider;
+            if (accessKey != null && !accessKey.isBlank() && secretKey != null && !secretKey.isBlank()) {
+                log.info("S3StorageService using StaticCredentialsProvider for bucket '{}' in region '{}'", this.bucket, region);
+                credentialsProvider = StaticCredentialsProvider.create(
+                        AwsBasicCredentials.create(accessKey.trim(), secretKey.trim()));
+            } else {
+                log.info("S3StorageService using DefaultCredentialsProvider (EC2 IAM Role) for bucket '{}' in region '{}'", this.bucket, region);
+                credentialsProvider = DefaultCredentialsProvider.create();
+            }
+            Region awsRegion = Region.of(region.trim());
             this.s3Client = S3Client.builder()
                     .region(awsRegion)
-                    .credentialsProvider(StaticCredentialsProvider.create(creds))
+                    .credentialsProvider(credentialsProvider)
                     .build();
             this.s3Presigner = S3Presigner.builder()
                     .region(awsRegion)
-                    .credentialsProvider(StaticCredentialsProvider.create(creds))
+                    .credentialsProvider(credentialsProvider)
                     .build();
-            log.info("S3StorageService initialized for bucket '{}' in region '{}'", bucket, region);
         } else {
             this.s3Client = null;
             this.s3Presigner = null;
-            log.info("S3StorageService disabled (AWS_S3_ENABLED=false or credentials missing)");
+            log.info("S3StorageService disabled (AWS_S3_ENABLED=false or bucket missing)");
         }
     }
 

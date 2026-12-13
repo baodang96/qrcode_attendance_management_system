@@ -257,8 +257,10 @@ export async function getCourseLessonsApi(courseId: string): Promise<CourseLesso
   return Array.isArray(res.data) ? res.data : [];
 }
 
-export async function getSemestersApi(): Promise<SemesterDto[]> {
-  const res = await api.get<SemesterDto[]>('/semesters');
+export async function getSemestersApi(includeFuture: boolean = false): Promise<SemesterDto[]> {
+  const res = await api.get<SemesterDto[]>('/semesters', {
+    params: { includeFuture },
+  });
   return res.data;
 }
 
