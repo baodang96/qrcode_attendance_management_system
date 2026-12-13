@@ -3,6 +3,7 @@ package com.example.attendance.service;
 import com.example.attendance.dto.NotificationResponse;
 import com.example.attendance.entity.NotificationLog;
 import com.example.attendance.entity.User;
+import com.example.attendance.messaging.NotificationEventPublisher;
 import com.example.attendance.repository.NotificationLogRepository;
 import com.example.attendance.repository.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -51,6 +52,10 @@ public class NotificationService {
 
     // Template phát bản tin WebSocket STOMP tới hàng đợi thông báo theo thời gian thực (tùy chọn)
     private final SimpMessagingTemplate messagingTemplate;
+
+    // Optional RabbitMQ publisher active when app.microservices.notification-mq.enabled=true (Strangler Fig toggle)
+    @Autowired(required = false)
+    private NotificationEventPublisher notificationEventPublisher;
 
     /**
      * Hàm khởi tạo dịch vụ NotificationService tương thích ngược 5 tham số.
@@ -121,6 +126,10 @@ public class NotificationService {
      * @author baodang96
      */
     public void sendPushOnlyToUser(Long userId, String title, String body, Map<String, String> data) {
+        if (notificationEventPublisher != null) {
+            runAfterCommit(() -> notificationEventPublisher.publish(List.of(userId), "MESSAGE", title, body, data, true));
+            return;
+        }
         // Danh sách các FCM token thiết bị đang hoạt động của người dùng nhận thông báo
         List<String> tokens = TransactionSynchronizationManager.isActualTransactionActive()
                 ? deviceTokenService.getActiveTokensForUserAfterCommit(userId)
@@ -146,6 +155,10 @@ public class NotificationService {
      */
     @Transactional
     public void sendToUser(Long userId, String type, String title, String body, Map<String, String> data) {
+        if (notificationEventPublisher != null) {
+            runAfterCommit(() -> notificationEventPublisher.publish(List.of(userId), type, title, body, data, false));
+            return;
+        }
         // Thực thể người dùng nhận thông báo truy vấn từ DB (null nếu không tồn tại)
         User user = userRepository.findById(userId).orElse(null);
         if (user == null) return;
@@ -187,6 +200,11 @@ public class NotificationService {
     @Transactional
     public void sendToUsers(List<Long> userIds, String type, String title, String body, Map<String, String> data) {
         if (userIds == null || userIds.isEmpty()) return;
+        if (notificationEventPublisher != null) {
+            List<Long> idsCopy = new ArrayList<>(userIds);
+            runAfterCommit(() -> notificationEventPublisher.publish(idsCopy, type, title, body, data, false));
+            return;
+        }
 
         // Danh sách các thực thể người dùng tìm được trong cơ sở dữ liệu tương ứng với danh sách userIds
         List<User> users = userRepository.findAllById(userIds);

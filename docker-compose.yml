@@ -7,42 +7,172 @@ services:
       POSTGRES_USER: ${DB_USERNAME:-postgres}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
     ports:
-      - "5433:5432"            # host 5433 để không đụng Postgres cài sẵn (5432)
+      - "5433:5432" # host 5433 để không đụng Postgres cài sẵn (5432)
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init-multiple-dbs.sql:/docker-entrypoint-initdb.d/init-multiple-dbs.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-postgres} -d ${DB_NAME:-attendancedb}"]
+      test: [ "CMD-SHELL", "pg_isready -U ${DB_USERNAME:-postgres} -d ${DB_NAME:-attendancedb}" ]
       interval: 5s
       timeout: 5s
       retries: 10
 
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: attendance-rabbitmq
+    ports:
+      - "5672:5672" # AMQP
+      - "15672:15672" # RabbitMQ Management UI (guest/guest)
+    healthcheck:
+      test: [ "CMD", "rabbitmq-diagnostics", "-q", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  zipkin:
+    image: openzipkin/zipkin:3
+    container_name: attendance-zipkin
+    ports:
+      - "9411:9411" # Distributed Tracing UI
+
   backend:
     build: ./backend
-    container_name: attendance-backend
-    # Keep backend secrets outside the root Compose environment file.
+    container_name: attendance-core-backend
     env_file:
       - ./backend/.env
     depends_on:
       db:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
     environment:
-      SERVER_PORT: 8080
+      SERVER_PORT: 8083
       DB_URL: jdbc:postgresql://db:5432/${DB_NAME:-attendancedb}
       DB_USERNAME: ${DB_USERNAME:-postgres}
       DB_PASSWORD: ${DB_PASSWORD:-postgres}
       JWT_EXPIRATION_MS: ${JWT_EXPIRATION_MS:-86400000}
       QR_DEFAULT_DURATION_MINUTES: ${QR_DEFAULT_DURATION_MINUTES:-10}
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-local-internal-dev-key}
+      NOTIFICATION_MQ_ENABLED: "true"
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      TRACING_SAMPLING_PROBABILITY: "1.0"
+      ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+    expose:
+      - "8083"
+
+  ai-assistant-service:
+    build:
+      context: ./services
+      dockerfile: ai-assistant-service/Dockerfile
+    container_name: attendance-ai-service
+    env_file:
+      - ./backend/.env
+    depends_on:
+      db:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    environment:
+      SERVER_PORT: 8081
+      DB_URL: jdbc:postgresql://db:5432/ai_db
+      DB_USERNAME: ${DB_USERNAME:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      CORE_SERVICE_URI: http://backend:8083
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-local-internal-dev-key}
+      TRACING_SAMPLING_PROBABILITY: "1.0"
+      ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+      JAVA_OPTS: "-Xmx256m"
+    expose:
+      - "8081"
+
+  notification-service:
+    build:
+      context: ./services
+      dockerfile: notification-service/Dockerfile
+    container_name: attendance-notification-service
+    env_file:
+      - ./backend/.env
+    depends_on:
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8082
+      DB_URL: jdbc:postgresql://db:5432/notification_db
+      DB_USERNAME: ${DB_USERNAME:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      TRACING_SAMPLING_PROBABILITY: "1.0"
+      ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+      JAVA_OPTS: "-Xmx256m"
+    expose:
+      - "8082"
+
+  messaging-service:
+    build:
+      context: ./services
+      dockerfile: messaging-service/Dockerfile
+    container_name: attendance-messaging-service
+    env_file:
+      - ./backend/.env
+    depends_on:
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    environment:
+      SERVER_PORT: 8084
+      DB_URL: jdbc:postgresql://db:5432/messaging_db
+      DB_USERNAME: ${DB_USERNAME:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      CORE_SERVICE_URI: http://backend:8083
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-local-internal-dev-key}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      TRACING_SAMPLING_PROBABILITY: "1.0"
+      ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+      JAVA_OPTS: "-Xmx256m"
+    expose:
+      - "8084"
+
+  api-gateway:
+    build:
+      context: ./services
+      dockerfile: api-gateway/Dockerfile
+    container_name: attendance-api-gateway
+    env_file:
+      - ./backend/.env
+    depends_on:
+      - backend
+      - ai-assistant-service
+      - notification-service
+      - messaging-service
+    environment:
+      SERVER_PORT: 8080
+      CORE_SERVICE_URI: http://backend:8083
+      AI_SERVICE_URI: http://ai-assistant-service:8081
+      NOTIFICATION_SERVICE_URI: http://notification-service:8082
+      MESSAGING_SERVICE_URI: http://messaging-service:8084
+      MESSAGING_WS_URI: ws://messaging-service:8084
+      TRACING_SAMPLING_PROBABILITY: "1.0"
+      ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+      JAVA_OPTS: "-Xmx256m"
     ports:
-      - "8080:8080"            # optional: để test API trực tiếp / debug
+      - "8080:8080" # Cổng duy nhất cho Web & Mobile (zero breaking changes)
 
   frontend:
     build: ./frontend
     container_name: attendance-frontend
     depends_on:
-      - backend
+      - api-gateway
     ports:
-      - "80:80"                # mở app tại http://localhost
+      - "${FRONTEND_PORT:-3000}:80" # mở app tại http://localhost:3000 (tránh đụng Apache/httpd cổng 80)
 
 volumes:
   pgdata:

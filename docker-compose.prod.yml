@@ -1,10 +1,35 @@
 services:
-  backend:
-    build: ./backend
-    container_name: attendance-backend
+  rabbitmq:
+    image: rabbitmq:3.13-alpine
+    container_name: attendance-rabbitmq
     restart: unless-stopped
     environment:
-      SERVER_PORT: 8080
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:-attendance}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Bật tùy chọn khi cần xem Distributed Tracing: docker compose -f docker-compose.prod.yml --profile observability up -d
+  zipkin:
+    image: openzipkin/zipkin:3
+    container_name: attendance-zipkin
+    restart: unless-stopped
+    profiles: ["observability"]
+    expose:
+      - "9411"
+
+  backend:
+    build: ./backend
+    container_name: attendance-core-backend
+    restart: unless-stopped
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8083
       DB_URL: jdbc:postgresql://${DB_HOST}:5432/${DB_NAME:-attendancedb}?sslmode=require
       DB_USERNAME: ${DB_USERNAME:-postgres}
       DB_PASSWORD: ${DB_PASSWORD}
@@ -12,22 +37,132 @@ services:
       JWT_EXPIRATION_MS: ${JWT_EXPIRATION_MS:-86400000}
       QR_DEFAULT_DURATION_MINUTES: ${QR_DEFAULT_DURATION_MINUTES:-10}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://${DOMAIN}}
-      FIREBASE_CREDENTIALS_PATH: ${FIREBASE_CREDENTIALS_PATH:-/app/firebase-service-account.json}
-      FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      NOTIFICATION_MQ_ENABLED: "true"
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-attendance}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      TRACING_SAMPLING_PROBABILITY: ${TRACING_SAMPLING_PROBABILITY:-0.0}
+      ZIPKIN_ENDPOINT: ${ZIPKIN_ENDPOINT:-http://zipkin:9411/api/v2/spans}
+      JAVA_OPTS: ${CORE_JAVA_OPTS:--Xmx384m}
+    expose:
+      - "8083"
+
+  ai-assistant-service:
+    build:
+      context: ./services
+      dockerfile: ai-assistant-service/Dockerfile
+    container_name: attendance-ai-service
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      SERVER_PORT: 8081
+      DB_URL: jdbc:postgresql://${DB_HOST}:5432/${AI_DB_NAME:-ai_db}?sslmode=require
+      DB_USERNAME: ${DB_USERNAME:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+      CORE_SERVICE_URI: http://backend:8083
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
       AI_ENABLED: ${AI_ENABLED:-false}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       AI_CHAT_MODEL: ${AI_CHAT_MODEL:-gemini-flash-lite-latest}
       AI_REQUEST_TIMEOUT_SECONDS: ${AI_REQUEST_TIMEOUT_SECONDS:-45}
       AI_MAX_RETRIES: ${AI_MAX_RETRIES:-2}
       AI_MAX_OUTPUT_TOKENS: ${AI_MAX_OUTPUT_TOKENS:-800}
+      TRACING_SAMPLING_PROBABILITY: ${TRACING_SAMPLING_PROBABILITY:-0.0}
+      ZIPKIN_ENDPOINT: ${ZIPKIN_ENDPOINT:-http://zipkin:9411/api/v2/spans}
+      JAVA_OPTS: ${AI_JAVA_OPTS:--Xmx256m}
+    expose:
+      - "8081"
+
+  notification-service:
+    build:
+      context: ./services
+      dockerfile: notification-service/Dockerfile
+    container_name: attendance-notification-service
+    restart: unless-stopped
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8082
+      DB_URL: jdbc:postgresql://${DB_HOST}:5432/${NOTIFICATION_DB_NAME:-notification_db}?sslmode=require
+      DB_USERNAME: ${DB_USERNAME:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-attendance}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      FIREBASE_CREDENTIALS_PATH: ${FIREBASE_CREDENTIALS_PATH:-/app/firebase-service-account.json}
+      FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-}
+      TRACING_SAMPLING_PROBABILITY: ${TRACING_SAMPLING_PROBABILITY:-0.0}
+      ZIPKIN_ENDPOINT: ${ZIPKIN_ENDPOINT:-http://zipkin:9411/api/v2/spans}
+      JAVA_OPTS: ${NOTIFICATION_JAVA_OPTS:--Xmx256m}
+    volumes:
+      - ./firebase-service-account.json:/app/firebase-service-account.json:ro
+    expose:
+      - "8082"
+
+  messaging-service:
+    build:
+      context: ./services
+      dockerfile: messaging-service/Dockerfile
+    container_name: attendance-messaging-service
+    restart: unless-stopped
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    environment:
+      SERVER_PORT: 8084
+      DB_URL: jdbc:postgresql://${DB_HOST}:5432/${MESSAGING_DB_NAME:-messaging_db}?sslmode=require
+      DB_USERNAME: ${DB_USERNAME:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+      CORE_SERVICE_URI: http://backend:8083
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-attendance}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
       AWS_S3_ENABLED: ${AWS_S3_ENABLED:-false}
       AWS_S3_BUCKET: ${AWS_S3_BUCKET:-}
       AWS_S3_REGION: ${AWS_S3_REGION:-ap-southeast-2}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
       AWS_S3_PRESIGNED_EXPIRATION_MINUTES: ${AWS_S3_PRESIGNED_EXPIRATION_MINUTES:-60}
-    volumes:
-      - ./firebase-service-account.json:/app/firebase-service-account.json:ro
+      TRACING_SAMPLING_PROBABILITY: ${TRACING_SAMPLING_PROBABILITY:-0.0}
+      ZIPKIN_ENDPOINT: ${ZIPKIN_ENDPOINT:-http://zipkin:9411/api/v2/spans}
+      JAVA_OPTS: ${MESSAGING_JAVA_OPTS:--Xmx256m}
+    expose:
+      - "8084"
+
+  api-gateway:
+    build:
+      context: ./services
+      dockerfile: api-gateway/Dockerfile
+    container_name: attendance-api-gateway
+    restart: unless-stopped
+    depends_on:
+      - backend
+      - ai-assistant-service
+      - notification-service
+      - messaging-service
+    environment:
+      SERVER_PORT: 8080
+      JWT_SECRET: ${JWT_SECRET}
+      CORE_SERVICE_URI: http://backend:8083
+      AI_SERVICE_URI: http://ai-assistant-service:8081
+      NOTIFICATION_SERVICE_URI: http://notification-service:8082
+      MESSAGING_SERVICE_URI: http://messaging-service:8084
+      MESSAGING_WS_URI: ws://messaging-service:8084
+      TRACING_SAMPLING_PROBABILITY: ${TRACING_SAMPLING_PROBABILITY:-0.0}
+      ZIPKIN_ENDPOINT: ${ZIPKIN_ENDPOINT:-http://zipkin:9411/api/v2/spans}
+      JAVA_OPTS: ${GATEWAY_JAVA_OPTS:--Xmx256m}
     expose:
       - "8080"
 
@@ -36,7 +171,7 @@ services:
     container_name: attendance-frontend
     restart: unless-stopped
     depends_on:
-      - backend
+      - api-gateway
     expose:
       - "80"
 
