@@ -6,6 +6,8 @@
 /diagrams/
 /docs/
 backend/target/
+services/*/target/
+**/target/
 .codegraph/
 
 # Environment & Secret / Key files

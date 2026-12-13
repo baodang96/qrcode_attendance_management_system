@@ -27,5 +27,5 @@ WORKDIR /app
 COPY --from=build /app/target/attendance-api-0.0.1-SNAPSHOT.jar app.jar
 # Khai báo cổng mạng 8080 mà ứng dụng Spring Boot sẽ lắng nghe bên trong container
 EXPOSE 8080
-# Lệnh khởi chạy mặc định khi container bắt đầu hoạt động để chạy ứng dụng Spring Boot từ file app.jar
-ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+# Lệnh khởi chạy mặc định khi container bắt đầu hoạt động (hỗ trợ giới hạn RAM qua JAVA_OPTS trên EC2)
+ENTRYPOINT ["sh", "-c", "java ${JAVA_OPTS:--Xmx384m} -jar /app/app.jar"]

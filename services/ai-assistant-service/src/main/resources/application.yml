@@ -1,0 +1,61 @@
+server:
+  port: ${SERVER_PORT:8081}
+
+spring:
+  application:
+    name: ai-assistant-service
+  main:
+    banner-mode: off
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://db:5432/ai_db}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:postgres}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+
+app:
+  jwt:
+    secret: ${JWT_SECRET:dGhpc19pc19hX3Zlcnlfc2VjdXJlX2p3dF9zZWNyZXRfa2V5XzIwMjY=}
+  internal:
+    core-base-url: ${CORE_SERVICE_URI:http://backend:8083}
+    api-key: ${INTERNAL_API_KEY:local-internal-dev-key}
+  ai:
+    enabled: ${AI_ENABLED:false}
+    model: ${AI_CHAT_MODEL:gemini-flash-lite-latest}
+    request-timeout-seconds: ${AI_REQUEST_TIMEOUT_SECONDS:45}
+    max-retries: ${AI_MAX_RETRIES:2}
+    max-output-tokens: ${AI_MAX_OUTPUT_TOKENS:800}
+    context-message-limit: ${AI_CONTEXT_MESSAGE_LIMIT:10}
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      coreAttendanceContext:
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 4
+        failureRateThreshold: 50
+        waitDurationInOpenState: 15s
+        permittedNumberOfCallsInHalfOpenState: 2
+  retry:
+    instances:
+      coreAttendanceContext:
+        maxAttempts: 2
+        waitDuration: 300ms
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,circuitbreakers
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_ENDPOINT:http://zipkin:9411/api/v2/spans}
