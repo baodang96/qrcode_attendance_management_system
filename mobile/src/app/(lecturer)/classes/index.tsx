@@ -41,10 +41,10 @@ export default function LecturerClassesScreen() {
     }, [refetch])
   );
 
-  // Load semesters from API & default to current semester
+  // Load semesters from API (kèm học kỳ tương lai để hiển thị đúng nhãn "Chưa diễn ra") & default to current semester
   useEffect(() => {
     apiService
-      .getSemesters()
+      .getSemesters(true)
       .then((data) => {
         setSemestersList(data);
         const current = data.find((s) => s.isCurrent);

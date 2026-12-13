@@ -144,7 +144,7 @@ export default function ClassManagementPage() {
     setLoading(true);
     Promise.all([
       classService.getClassGroups(),
-      classService.getSemesters().catch(() => []),
+      classService.getSemesters(true).catch(() => []),
     ])
       .then(([data, sems]) => {
         setClassGroups(data);
