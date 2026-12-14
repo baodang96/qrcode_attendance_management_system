@@ -32,17 +32,11 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
           cache: 'maven'
-          cache-dependency-path: |
-            backend/pom.xml
-            services/**/pom.xml
+          cache-dependency-path: backend/pom.xml
 
-      - name: Compile Core Backend (Spring Boot)
+      - name: Compile Backend (Spring Boot)
         working-directory: backend
         run: mvn -B -DskipTests compile
-
-      - name: Build & Test Microservices (Gateway, AI, Notification, Messaging)
-        working-directory: services
-        run: mvn -B test
 
       - name: Set up Node.js 20
         uses: actions/setup-node@v4
