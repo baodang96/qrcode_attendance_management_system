@@ -1,6 +1,5 @@
 package com.example.attendance.config;
 
-import com.example.attendance.security.InternalApiKeyFilter;
 import com.example.attendance.security.JwtAuthenticationFilter;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.List;
@@ -35,25 +34,19 @@ public class SecurityConfig {
 
     // Bộ lọc xác thực JWT tùy chỉnh chạy trước mỗi request để trích xuất và kiểm tra token người dùng
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
-    // Bộ lọc bảo mật nội bộ bằng X-Internal-Api-Key cho /internal/**
-    private final InternalApiKeyFilter internalApiKeyFilter;
 
     // Chuỗi cấu hình danh sách các nguồn (origins) được phép truy cập CORS nạp từ tệp application.properties
     @Value("${app.cors.allowed-origins}")
     private String allowedOrigins;
 
     /**
-     * Hàm khởi tạo SecurityConfig với bộ lọc xác thực JWT và bộ lọc nội bộ được tiêm vào từ Spring Container.
+     * Hàm khởi tạo SecurityConfig với bộ lọc xác thực JWT được tiêm vào từ Spring Container.
      *
      * @param jwtAuthenticationFilter Bộ lọc kiểm tra JWT trên từng HTTP request
-     * @param internalApiKeyFilter    Bộ lọc kiểm tra X-Internal-Api-Key trên các endpoint /internal/**
      * @author baodang96
      */
-    public SecurityConfig(
-            JwtAuthenticationFilter jwtAuthenticationFilter,
-            InternalApiKeyFilter internalApiKeyFilter) {
+    public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
-        this.internalApiKeyFilter = internalApiKeyFilter;
     }
 
     /**
@@ -80,14 +73,11 @@ public class SecurityConfig {
                 .requestMatchers("/api/auth/**").permitAll()
                 .requestMatchers("/ws/**").permitAll()
                 .requestMatchers("/h2-console/**").permitAll()
-                .requestMatchers("/actuator/health", "/actuator/info").permitAll()
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                .requestMatchers("/internal/**").hasRole("INTERNAL")
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
                 .anyRequest().authenticated()
             )
             .headers(headers -> headers.frameOptions(frame -> frame.sameOrigin()))
-            .addFilterBefore(internalApiKeyFilter, UsernamePasswordAuthenticationFilter.class)
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
     return http.build();

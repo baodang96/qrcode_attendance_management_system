@@ -225,7 +225,7 @@ function AdminDashboard() {
       // Bộ ba biến nhận kết quả trả về song song gồm: danh sách lớp học phần, danh sách học kỳ và lịch buổi học
       const [groups, semsData, scheduleData] = await Promise.all([
         classService.getClassGroups(),
-        classService.getSemesters(true).catch(() => []),
+        classService.getSemesters().catch(() => []),
         classService.getMySchedule().catch(() => []),
       ]);
       setClassGroups(groups);
