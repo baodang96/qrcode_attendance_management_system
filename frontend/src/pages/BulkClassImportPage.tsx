@@ -146,6 +146,20 @@ export default function BulkClassImportPage() {
     [rows]
   );
 
+  const conflictDraftClassesForModal = useMemo(() => {
+    if (!studentModalRowKey) return undefined;
+    return rowsRef.current.map((r) => ({
+      rowKey: r.key,
+      className: r.name.trim() || 'Lớp chưa đặt tên',
+      subjectName:
+        subjects.find((s) => String(s.id) === String(r.subjectId))?.name ||
+        r.name.trim() ||
+        'Môn học',
+      lessons: r.lessons,
+      students: r.students,
+    }));
+  }, [studentModalRowKey, studentScheduleCheckSignature, subjects]);
+
   // Kiểm tra trùng lịch giảng viên với DB và giữa các lớp trong bảng (debounce 350ms)
   useEffect(() => {
     const seq = ++lecturerCheckSeqRef.current;
@@ -1359,16 +1373,7 @@ export default function BulkClassImportPage() {
         fileName={studentModalRow?.studentsFileName}
         requireExistingAccounts={true}
         currentRowKey={studentModalRow?.key}
-        conflictDraftClasses={rows.map((r) => ({
-          rowKey: r.key,
-          className: r.name.trim() || 'Lớp chưa đặt tên',
-          subjectName:
-            subjects.find((s) => String(s.id) === String(r.subjectId))?.name ||
-            r.name.trim() ||
-            'Môn học',
-          lessons: r.lessons,
-          students: r.students,
-        }))}
+        conflictDraftClasses={conflictDraftClassesForModal}
         onChange={handleUpdateStudentsModal}
         onExistenceStatusChange={(status) => {
           if (!studentModalRowKey) return;
@@ -1377,18 +1382,24 @@ export default function BulkClassImportPage() {
               (studentCheckSeqRef.current[studentModalRowKey] || 0) + 1;
           }
           setRows((prev) =>
-            prev.map((r) =>
-              r.key === studentModalRowKey
-                ? {
-                    ...r,
-                    checkingStudentExistence: status.checking,
-                    studentExistenceError: status.error,
-                    ...(!status.checking && !status.error
-                      ? { nonExistentStudentCount: status.nonExistentCount }
-                      : {}),
-                  }
-                : r
-            )
+            prev.map((r) => {
+              if (r.key !== studentModalRowKey) return r;
+              const nextNonExistent =
+                !status.checking && !status.error ? status.nonExistentCount : r.nonExistentStudentCount;
+              if (
+                r.checkingStudentExistence === status.checking &&
+                r.studentExistenceError === status.error &&
+                r.nonExistentStudentCount === nextNonExistent
+              ) {
+                return r;
+              }
+              return {
+                ...r,
+                checkingStudentExistence: status.checking,
+                studentExistenceError: status.error,
+                nonExistentStudentCount: nextNonExistent,
+              };
+            })
           );
         }}
         onAccountsRegistered={() => {

@@ -72,6 +72,8 @@ function studentIdentityKey(st: { studentId?: string; email?: string }): string 
   return `${(st.email || '').trim().toLowerCase()}|${(st.studentId || '').trim().toLowerCase()}`;
 }
 
+const EMPTY_EXISTING_STUDENTS: Array<{ studentId?: string; email?: string }> = [];
+
 /**
  * Modal xem trước và chỉnh sửa trực tiếp danh sách sinh viên đính kèm cho một lớp học.
  * Hỗ trợ kéo thả/chọn file (.csv/.xlsx/.xls), sửa trực tiếp từng ô (ngày sinh dd/MM/yyyy),
@@ -88,7 +90,7 @@ export default function StudentListPreviewModal({
   onConfirm,
   confirmLoading = false,
   requireExistingAccounts = false,
-  existingClassStudents = [],
+  existingClassStudents = EMPTY_EXISTING_STUDENTS,
   conflictCourseId,
   conflictDraftClasses,
   currentRowKey,
@@ -98,6 +100,10 @@ export default function StudentListPreviewModal({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const onExistenceStatusChangeRef = useRef(onExistenceStatusChange);
   onExistenceStatusChangeRef.current = onExistenceStatusChange;
+  const studentsRef = useRef(students);
+  studentsRef.current = students;
+  const conflictDraftClassesRef = useRef(conflictDraftClasses);
+  conflictDraftClassesRef.current = conflictDraftClasses;
   const [parsing, setParsing] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
 
@@ -168,6 +174,42 @@ export default function StudentListPreviewModal({
     [students, alreadyInClassIndices]
   );
 
+  const alreadyInClassIndicesRef = useRef(alreadyInClassIndices);
+  alreadyInClassIndicesRef.current = alreadyInClassIndices;
+
+  const alreadyInClassSignature = useMemo(
+    () => Array.from(alreadyInClassIndices).sort((a, b) => a - b).join(','),
+    [alreadyInClassIndices]
+  );
+
+  const studentsIdentitySignature = useMemo(
+    () =>
+      students
+        .map(
+          (s) =>
+            `${(s.studentId || '').trim()}|${(s.email || '').trim().toLowerCase()}|${(s.name || '').trim()}`
+        )
+        .join(';'),
+    [students]
+  );
+
+  const draftScheduleSignature = useMemo(() => {
+    if (!conflictDraftClasses || !currentRowKey) return '';
+    return conflictDraftClasses
+      .map((cls) => {
+        const targetStudents = cls.rowKey === currentRowKey ? students : cls.students;
+        const lessonsKey = (cls.lessons || [])
+          .filter((l) => Boolean(l.lessonDate) && l.startPeriod >= 1 && l.numPeriods >= 1)
+          .map((l) => `${l.lessonDate}:${l.startPeriod}:${l.numPeriods}`)
+          .join(',');
+        const studentsKey = targetStudents
+          .map((s) => `${(s.studentId || '').trim()}|${(s.email || '').trim().toLowerCase()}`)
+          .join(';');
+        return `${cls.rowKey}|${cls.className}|${cls.subjectName}|${lessonsKey}|${studentsKey}`;
+      })
+      .join('||');
+  }, [conflictDraftClasses, currentRowKey, students]);
+
   const runExistenceCheck = useCallback(async (targetStudents: ParsedStudent[]) => {
     if (!requireExistingAccounts || targetStudents.length === 0) {
       setNonExistentKeys(new Set());
@@ -217,7 +259,8 @@ export default function StudentListPreviewModal({
       return;
     }
     if (!requireExistingAccounts) return;
-    if (students.length === 0) {
+    const latestStudents = studentsRef.current;
+    if (latestStudents.length === 0) {
       setNonExistentKeys(new Set());
       setExistenceChecked(false);
       setExistenceError('');
@@ -226,10 +269,11 @@ export default function StudentListPreviewModal({
 
     let cancelled = false;
     const timer = setTimeout(async () => {
+      const snapshot = studentsRef.current;
       setCheckingExistence(true);
       setExistenceError('');
       try {
-        const res = await classService.checkStudentsExistence(students);
+        const res = await classService.checkStudentsExistence(snapshot);
         if (cancelled) return;
         const keys = new Set<string>(
           (res.nonExistent || []).map((item: { studentId?: string; email?: string }) =>
@@ -252,7 +296,7 @@ export default function StudentListPreviewModal({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [isOpen, requireExistingAccounts, students]);
+  }, [isOpen, requireExistingAccounts, studentsIdentitySignature]);
 
   useEffect(() => {
     if (!isOpen || !requireExistingAccounts || !onExistenceStatusChangeRef.current) return;
@@ -276,18 +320,21 @@ export default function StudentListPreviewModal({
   // Kiểm tra trùng lịch học của danh sách sinh viên (debounce 350ms)
   useEffect(() => {
     setAcceptScheduleConflicts(false);
+    const currentStudents = studentsRef.current;
+    const currentDraftClasses = conflictDraftClassesRef.current;
+    const currentAlreadyInClass = alreadyInClassIndicesRef.current;
     const canCheckCourse = Boolean(conflictCourseId);
-    const canCheckDraft = Boolean(conflictDraftClasses && currentRowKey);
-    if (!isOpen || students.length === 0 || (!canCheckCourse && !canCheckDraft)) {
+    const canCheckDraft = Boolean(currentDraftClasses && currentRowKey);
+    if (!isOpen || currentStudents.length === 0 || (!canCheckCourse && !canCheckDraft)) {
       setCheckingScheduleConflicts(false);
       setScheduleConflictError('');
       setStudentConflictsByIndex({});
       return;
     }
 
-    const candidatesWithIdx = students
+    const candidatesWithIdx = currentStudents
       .map((st, idx) => ({ st, idx }))
-      .filter(({ idx }) => !alreadyInClassIndices.has(idx));
+      .filter(({ idx }) => !currentAlreadyInClass.has(idx));
 
     if (candidatesWithIdx.length === 0) {
       setCheckingScheduleConflicts(false);
@@ -298,6 +345,22 @@ export default function StudentListPreviewModal({
 
     let cancelled = false;
     const timer = setTimeout(async () => {
+      const latestStudents = studentsRef.current;
+      const latestDraftClasses = conflictDraftClassesRef.current;
+      const latestAlreadyInClass = alreadyInClassIndicesRef.current;
+      const latestCandidates = latestStudents
+        .map((st, idx) => ({ st, idx }))
+        .filter(({ idx }) => !latestAlreadyInClass.has(idx));
+
+      if (latestCandidates.length === 0) {
+        if (!cancelled) {
+          setCheckingScheduleConflicts(false);
+          setScheduleConflictError('');
+          setStudentConflictsByIndex({});
+        }
+        return;
+      }
+
       setCheckingScheduleConflicts(true);
       setScheduleConflictError('');
       try {
@@ -305,17 +368,17 @@ export default function StudentListPreviewModal({
         if (canCheckCourse && conflictCourseId) {
           const res = await classService.checkStudentScheduleConflicts({
             courseId: Number(conflictCourseId),
-            students: candidatesWithIdx.map((x) => x.st),
+            students: latestCandidates.map((x) => x.st),
           });
           if (cancelled) return;
           (res.conflicts || []).forEach((c) => {
-            const origIdx = candidatesWithIdx[c.studentIndex]?.idx;
+            const origIdx = latestCandidates[c.studentIndex]?.idx;
             if (origIdx !== undefined) {
               map[origIdx] = c;
             }
           });
-        } else if (canCheckDraft && conflictDraftClasses && currentRowKey) {
-          const classesPayload = conflictDraftClasses
+        } else if (canCheckDraft && latestDraftClasses && currentRowKey) {
+          const classesPayload = latestDraftClasses
             .map((cls) => ({
               rowKey: cls.rowKey,
               className: cls.className,
@@ -323,7 +386,7 @@ export default function StudentListPreviewModal({
               lessons: (cls.lessons || []).filter(
                 (l) => Boolean(l.lessonDate) && l.startPeriod >= 1 && l.numPeriods >= 1
               ),
-              students: cls.rowKey === currentRowKey ? students : cls.students,
+              students: cls.rowKey === currentRowKey ? latestStudents : cls.students,
             }))
             .filter((cls) => cls.lessons.length > 0 && cls.students.length > 0);
 
@@ -351,7 +414,7 @@ export default function StudentListPreviewModal({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [isOpen, students, conflictCourseId, conflictDraftClasses, currentRowKey, alreadyInClassIndices]);
+  }, [isOpen, studentsIdentitySignature, conflictCourseId, currentRowKey, draftScheduleSignature, alreadyInClassSignature]);
 
   if (!isOpen) return null;
 
