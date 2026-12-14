@@ -8,6 +8,7 @@ import {
   SubjectDto,
 } from '../services/classService';
 import ScheduleReviewEditor from './ScheduleReviewEditor';
+import { NotificationModal } from './NotificationModal';
 import {
   ParsedLessonRow,
   getLocalTodayISO,
@@ -53,6 +54,19 @@ export default function CreateCourseModal({
   const [semestersList, setSemestersList] = useState<SemesterDto[]>([]);
   // Danh sách các Giảng viên dùng để chọn người phụ trách lớp học phần
   const [lecturersList, setLecturersList] = useState<Array<{ id: string; name: string; email: string }>>([]);
+  const [modalNotification, setModalNotification] = useState<{
+    isOpen: boolean;
+    type: 'success' | 'warning' | 'error' | 'info';
+    title: string;
+    message: string;
+    subMessage?: string;
+    closeParentOnConfirm?: boolean;
+  }>({
+    isOpen: false,
+    type: 'info',
+    title: '',
+    message: '',
+  });
 
   // Lưu mã ID của Khoa đang được chọn (hoặc '__NEW__' nếu người dùng chọn tạo Khoa mới)
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<string>('');
@@ -236,7 +250,12 @@ export default function CreateCourseModal({
    */
   const handleSubmit = async () => {
     if (!newClassGroupName.trim()) {
-      alert('Vui lòng nhập Tên Lớp Học Phần!');
+      setModalNotification({
+        isOpen: true,
+        type: 'warning',
+        title: 'Thiếu Tên Lớp Học Phần',
+        message: 'Vui lòng nhập Tên Lớp Học Phần!',
+      });
       return;
     }
 
@@ -256,15 +275,30 @@ export default function CreateCourseModal({
       semEnd
     );
     if (!scheduleValidation.isValid) {
-      alert('Lịch các buổi học chưa hợp lệ:\n- ' + scheduleValidation.errors.join('\n- '));
+      setModalNotification({
+        isOpen: true,
+        type: 'warning',
+        title: 'Lịch Học Chưa Hợp Lệ',
+        message: 'Lịch các buổi học chưa hợp lệ:\n- ' + scheduleValidation.errors.join('\n- '),
+      });
       return;
     }
     if (checkingLecturerConflicts) {
-      alert('Hệ thống đang kiểm tra trùng lịch giảng viên, vui lòng đợi giây lát!');
+      setModalNotification({
+        isOpen: true,
+        type: 'info',
+        title: 'Đang Kiểm Tra Lịch Dạy',
+        message: 'Hệ thống đang kiểm tra trùng lịch giảng viên, vui lòng đợi giây lát!',
+      });
       return;
     }
     if (lecturerConflictErrors.length > 0) {
-      alert('Giảng viên bị trùng lịch dạy:\n- ' + lecturerConflictErrors.join('\n- '));
+      setModalNotification({
+        isOpen: true,
+        type: 'error',
+        title: 'Giảng Viên Trùng Lịch Dạy',
+        message: 'Giảng viên bị trùng lịch dạy:\n- ' + lecturerConflictErrors.join('\n- '),
+      });
       return;
     }
 
@@ -274,7 +308,12 @@ export default function CreateCourseModal({
       let targetDeptId = selectedDepartmentId;
       if (selectedDepartmentId === '__NEW__') {
         if (!newDepartmentCode.trim() || !newDepartmentName.trim()) {
-          alert('Vui lòng nhập Mã khoa và Tên khoa mới!');
+          setModalNotification({
+            isOpen: true,
+            type: 'warning',
+            title: 'Thiếu Thông Tin Khoa',
+            message: 'Vui lòng nhập Mã khoa và Tên khoa mới!',
+          });
           setCreatingClass(false);
           return;
         }
@@ -287,7 +326,12 @@ export default function CreateCourseModal({
       let targetSubjectId = selectedSubjectId;
       if (selectedSubjectId === '__NEW__') {
         if (!newSubjectCode.trim() || !newSubjectName.trim()) {
-          alert('Vui lòng nhập Mã môn học và Tên môn học mới!');
+          setModalNotification({
+            isOpen: true,
+            type: 'warning',
+            title: 'Thiếu Thông Tin Môn Học',
+            message: 'Vui lòng nhập Mã môn học và Tên môn học mới!',
+          });
           setCreatingClass(false);
           return;
         }
@@ -305,7 +349,12 @@ export default function CreateCourseModal({
       let targetSemesterId: number | undefined;
       if (selectedSemesterOption === '__NEW__') {
         if (!newSemesterName.trim()) {
-          alert('Vui lòng nhập Tên Học Kỳ Mới!');
+          setModalNotification({
+            isOpen: true,
+            type: 'warning',
+            title: 'Thiếu Tên Học Kỳ',
+            message: 'Vui lòng nhập Tên Học Kỳ Mới!',
+          });
           setCreatingClass(false);
           return;
         }
@@ -334,7 +383,6 @@ export default function CreateCourseModal({
         lessons: sortedLessons,
       });
 
-      alert(`Khởi tạo thành công Lớp Học Phần: ${createdClassGroup.name} (${sortedLessons.length} buổi học)!`);
       setNewClassGroupName('');
       setNewSubjectCode('');
       setNewSubjectName('');
@@ -343,13 +391,24 @@ export default function CreateCourseModal({
       setNewSemesterName('');
       setScheduleLessons([]);
       onCreated(createdClassGroup);
-      onClose();
+      setModalNotification({
+        isOpen: true,
+        type: 'success',
+        title: 'Khởi Tạo Lớp Học Phần Thành Công',
+        message: `Đã khởi tạo lớp học phần: ${createdClassGroup.name} (${sortedLessons.length} buổi học).`,
+        subMessage: 'Lớp học phần và lịch học đã được lưu vào hệ thống.',
+        closeParentOnConfirm: true,
+      });
     } catch (err: any) {
       console.error('Lỗi tạo lớp học phần:', err);
-      alert(
-        err.response?.data?.message ||
-          'Không thể tạo lớp học phần mới! (Trong cùng học kỳ và môn học, tên lớp học phần không được trùng nhau)'
-      );
+      setModalNotification({
+        isOpen: true,
+        type: 'error',
+        title: 'Không Thể Tạo Lớp Học Phần',
+        message:
+          err.response?.data?.message ||
+          'Không thể tạo lớp học phần mới! (Trong cùng học kỳ và môn học, tên lớp học phần không được trùng nhau)',
+      });
     } finally {
       setCreatingClass(false);
     }
@@ -754,6 +813,21 @@ export default function CreateCourseModal({
           </button>
         </div>
       </div>
+
+      <NotificationModal
+        isOpen={modalNotification.isOpen}
+        onClose={() => {
+          const shouldCloseParent = modalNotification.closeParentOnConfirm;
+          setModalNotification((prev) => ({ ...prev, isOpen: false, closeParentOnConfirm: false }));
+          if (shouldCloseParent) {
+            onClose();
+          }
+        }}
+        type={modalNotification.type}
+        title={modalNotification.title}
+        message={modalNotification.message}
+        subMessage={modalNotification.subMessage}
+      />
     </div>,
     document.body
   );

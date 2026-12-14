@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import ClassScheduleModal from '../components/ClassScheduleModal';
 import StudentListPreviewModal from '../components/StudentListPreviewModal';
+import { NotificationModal } from '../components/NotificationModal';
 import {
   classService,
   ClassGroupDto,
@@ -59,6 +60,20 @@ export default function BulkClassImportPage() {
   // Modal state cho lịch học và danh sách sinh viên của từng hàng
   const [scheduleModalRowKey, setScheduleModalRowKey] = useState<string | null>(null);
   const [studentModalRowKey, setStudentModalRowKey] = useState<string | null>(null);
+  const [modalNotification, setModalNotification] = useState<{
+    isOpen: boolean;
+    type: 'success' | 'warning' | 'error' | 'info';
+    title: string;
+    message: string;
+    subMessage?: string;
+    confirmText?: string;
+    redirectHomeOnClose?: boolean;
+  }>({
+    isOpen: false,
+    type: 'info',
+    title: '',
+    message: '',
+  });
 
   const classListInputRef = useRef<HTMLInputElement>(null);
   const rowScheduleInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
@@ -594,19 +609,39 @@ export default function BulkClassImportPage() {
 
   const handleSubmitAll = async () => {
     if (!selectedSemesterId) {
-      alert('Vui lòng chọn học kỳ áp dụng!');
+      setModalNotification({
+        isOpen: true,
+        type: 'warning',
+        title: 'Chưa Chọn Học Kỳ',
+        message: 'Vui lòng chọn học kỳ áp dụng trước khi khởi tạo danh sách lớp học!',
+      });
       return;
     }
     if (!validation.isAllValid) {
-      alert('Vui lòng hoàn tất và sửa các lỗi trên bảng trước khi khởi tạo toàn bộ lớp học!');
+      setModalNotification({
+        isOpen: true,
+        type: 'warning',
+        title: 'Dữ Liệu Chưa Hợp Lệ',
+        message: 'Vui lòng hoàn tất và sửa các lỗi trên bảng trước khi khởi tạo toàn bộ lớp học!',
+      });
       return;
     }
     if (checkingAnyLecturerConflicts || checkingAnyStudentConflicts) {
-      alert('Hệ thống đang kiểm tra trùng lịch, vui lòng đợi giây lát!');
+      setModalNotification({
+        isOpen: true,
+        type: 'info',
+        title: 'Đang Kiểm Tra Lịch Học',
+        message: 'Hệ thống đang kiểm tra trùng lịch giảng viên và sinh viên, vui lòng đợi giây lát!',
+      });
       return;
     }
     if (hasAnyStudentScheduleConflict && !acceptStudentScheduleConflicts) {
-      alert('Có sinh viên bị trùng lịch học. Vui lòng tích chọn "Chấp nhận cho sinh viên trùng lịch học" để tiếp tục!');
+      setModalNotification({
+        isOpen: true,
+        type: 'warning',
+        title: 'Phát Hiện Sinh Viên Trùng Lịch Học',
+        message: 'Có sinh viên bị trùng lịch học. Vui lòng tích chọn "Chấp nhận cho sinh viên trùng lịch học" để tiếp tục!',
+      });
       return;
     }
 
@@ -628,14 +663,19 @@ export default function BulkClassImportPage() {
       };
 
       const res = await classService.createCourseSectionsBulk(payload);
-      const stuSummary =
+      const stuSub =
         res.totalStudentsEnrolled > 0
-          ? `\n- Đã ghi danh ${res.totalStudentsEnrolled} lượt sinh viên (tạo mới ${res.totalAccountsCreated} tài khoản).`
-          : '';
-      alert(
-        `Khởi tạo thành công ${res.createdCount} lớp học phần (${res.totalLessons} buổi học)!${stuSummary}`
-      );
-      navigate('/');
+          ? `Đã ghi danh ${res.totalStudentsEnrolled} lượt sinh viên (tạo mới ${res.totalAccountsCreated} tài khoản).`
+          : 'Tất cả lớp học phần và lịch học đã được lưu vào hệ thống.';
+      setModalNotification({
+        isOpen: true,
+        type: 'success',
+        title: 'Nhập Danh Sách Lớp Học Thành Công',
+        message: `Khởi tạo thành công ${res.createdCount} lớp học phần (${res.totalLessons} buổi học).`,
+        subMessage: stuSub,
+        confirmText: 'Về Trang Tổng Quan',
+        redirectHomeOnClose: true,
+      });
     } catch (err: any) {
       console.error('Lỗi khởi tạo hàng loạt lớp học:', err);
       const data = err?.response?.data;
@@ -1410,6 +1450,22 @@ export default function BulkClassImportPage() {
           });
         }}
         onClose={handleCloseStudentModal}
+      />
+
+      <NotificationModal
+        isOpen={modalNotification.isOpen}
+        onClose={() => {
+          const shouldRedirect = modalNotification.redirectHomeOnClose;
+          setModalNotification((prev) => ({ ...prev, isOpen: false, redirectHomeOnClose: false }));
+          if (shouldRedirect) {
+            navigate('/');
+          }
+        }}
+        type={modalNotification.type}
+        title={modalNotification.title}
+        message={modalNotification.message}
+        subMessage={modalNotification.subMessage}
+        confirmText={modalNotification.confirmText}
       />
     </div>
   );

@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { classService, ClassGroupDto } from '../services/classService';
 import { ParsedStudent, SAMPLE_45_STUDENTS } from '../utils/fileUtils';
 import CreateCourseModal from '../components/CreateCourseModal';
+import { NotificationModal } from '../components/NotificationModal';
 
 /**
  * Cấu trúc dữ liệu lưu kết quả kiểm tra tính hợp lệ và đối soát trùng lặp của từng sinh viên trước khi thêm vào lớp học phần.
@@ -63,6 +64,25 @@ export default function ImportReviewPage() {
 
   // State điều khiển việc đóng/mở hộp thoại (modal) hiển thị báo cáo kết quả đối soát trùng lặp với danh sách lớp
   const [showValidationModal, setShowValidationModal] = useState(false);
+
+  const [modalNotification, setModalNotification] = useState<{
+    isOpen: boolean;
+    type: 'success' | 'warning' | 'error' | 'info';
+    title: string;
+    message: string;
+    subMessage?: string;
+    confirmText?: string;
+    redirectPayload?: {
+      courseId: string;
+      message: string;
+      addedStudents: ParsedStudent[];
+    };
+  }>({
+    isOpen: false,
+    type: 'info',
+    title: '',
+    message: '',
+  });
   // State lưu mảng kết quả kiểm tra hợp lệ kèm lý do chi tiết của từng sinh viên để hiển thị trong modal đối soát
   const [validationResults, setValidationResults] = useState<ValidatedStudent[]>([]);
   // State xác nhận chấp nhận cho sinh viên bị trùng lịch học (chỉ dùng khi phát hiện trùng lịch)
@@ -187,11 +207,21 @@ export default function ImportReviewPage() {
    */
   const handleValidateAndOpenModal = async () => {
     if (students.length === 0) {
-      alert('Danh sách sinh viên rỗng! Vui lòng thêm ít nhất 1 sinh viên.');
+      setModalNotification({
+        isOpen: true,
+        type: 'warning',
+        title: 'Danh Sách Rỗng',
+        message: 'Danh sách sinh viên rỗng! Vui lòng thêm ít nhất 1 sinh viên.',
+      });
       return;
     }
     if (!selectedClassId || String(selectedClassId).trim() === '') {
-      alert('Vui lòng chọn lớp học phần để thêm sinh viên.');
+      setModalNotification({
+        isOpen: true,
+        type: 'warning',
+        title: 'Chưa Chọn Lớp Học Phần',
+        message: 'Vui lòng chọn lớp học phần để thêm sinh viên.',
+      });
       return;
     }
 
@@ -212,7 +242,12 @@ export default function ImportReviewPage() {
       await proceedClassRosterValidation();
     } catch (err) {
       console.error('Lỗi kiểm tra danh sách sinh viên:', err);
-      alert('Không thể kết nối đến máy chủ để kiểm tra tài khoản sinh viên. Vui lòng thử lại!');
+      setModalNotification({
+        isOpen: true,
+        type: 'error',
+        title: 'Lỗi Kết Nối Máy Chủ',
+        message: 'Không thể kết nối đến máy chủ để kiểm tra tài khoản sinh viên. Vui lòng thử lại!',
+      });
     } finally {
       setValidating(false);
     }
@@ -299,12 +334,24 @@ export default function ImportReviewPage() {
     if (nonExistentStudents.length === 0) return;
     setAddingToSystem(true);
     try {
+      const addedCount = nonExistentStudents.length;
       await classService.registerStudentsBatch(nonExistentStudents);
-      alert(`Đã thêm thành công ${nonExistentStudents.length} sinh viên vào hệ thống với vai trò Sinh viên và mật khẩu mặc định là 1111!`);
       setNonExistentStudents([]);
+      setModalNotification({
+        isOpen: true,
+        type: 'success',
+        title: 'Thêm Sinh Viên Vào Hệ Thống Thành Công',
+        message: `Đã thêm thành công ${addedCount} sinh viên vào hệ thống với vai trò Sinh viên.`,
+        subMessage: 'Mật khẩu đăng nhập mặc định là 1111. Bạn có thể tiếp tục đối soát và thêm vào lớp.',
+      });
     } catch (err: any) {
       console.error('Lỗi khi thêm sinh viên vào hệ thống:', err);
-      alert(err.response?.data?.message || 'Không thể thêm sinh viên vào hệ thống. Vui lòng thử lại!');
+      setModalNotification({
+        isOpen: true,
+        type: 'error',
+        title: 'Không Thể Tạo Tài Khoản',
+        message: err.response?.data?.message || 'Không thể thêm sinh viên vào hệ thống. Vui lòng thử lại!',
+      });
     } finally {
       setAddingToSystem(false);
     }
@@ -334,8 +381,14 @@ export default function ImportReviewPage() {
       })
     );
 
-    alert(`Đã loại bỏ ${nonExistentStudents.length} sinh viên chưa tồn tại khỏi danh sách file excel.`);
+    const removedCount = nonExistentStudents.length;
     setNonExistentStudents([]);
+    setModalNotification({
+      isOpen: true,
+      type: 'info',
+      title: 'Đã Cập Nhật Danh Sách',
+      message: `Đã loại bỏ ${removedCount} sinh viên chưa tồn tại khỏi danh sách nhập.`,
+    });
   };
 
   /**
@@ -373,7 +426,12 @@ export default function ImportReviewPage() {
     // Mảng lọc ra chỉ những đối tượng sinh viên hợp lệ (không trùng lặp và đủ thông tin) để thêm vào lớp học phần
     const validStudents = validationResults.filter((r) => r.isValid).map((r) => r.student);
     if (validStudents.length === 0) {
-      alert('Không có sinh viên hợp lệ nào để thêm vào lớp!');
+      setModalNotification({
+        isOpen: true,
+        type: 'warning',
+        title: 'Không Có Sinh Viên Hợp Lệ',
+        message: 'Không có sinh viên hợp lệ nào để thêm vào lớp!',
+      });
       return;
     }
 
@@ -383,17 +441,28 @@ export default function ImportReviewPage() {
 
     try {
       await classService.addStudentsToClassGroup(selectedClassId, validStudents, acceptScheduleConflicts);
-      alert(`Thành công! Đã chèn thêm ${validStudents.length} sinh viên hợp lệ vào lớp "${selectedGroup?.name || 'đã chọn'}".`);
       setShowValidationModal(false);
-      navigate(`/classes/${selectedClassId}/students`, {
-        state: {
+      setModalNotification({
+        isOpen: true,
+        type: 'success',
+        title: 'Nhập Danh Sách Sinh Viên Thành Công',
+        message: `Đã chèn thêm thành công ${validStudents.length} sinh viên hợp lệ vào lớp "${selectedGroup?.name || 'đã chọn'}".`,
+        subMessage: 'Danh sách lớp học phần đã được cập nhật.',
+        confirmText: 'Xem Danh Sách Lớp',
+        redirectPayload: {
+          courseId: selectedClassId,
           message: `Đã chèn thêm thành công ${validStudents.length} sinh viên hợp lệ vào lớp ${selectedGroup?.name}`,
           addedStudents: validStudents,
         },
       });
     } catch (err: any) {
       console.error('Lỗi thêm sinh viên:', err);
-      alert(err.response?.data?.message || 'Có lỗi xảy ra khi lưu sinh viên vào lớp học phần!');
+      setModalNotification({
+        isOpen: true,
+        type: 'error',
+        title: 'Lỗi Thêm Sinh Viên Vào Lớp',
+        message: err.response?.data?.message || 'Có lỗi xảy ra khi lưu sinh viên vào lớp học phần!',
+      });
     } finally {
       setSubmitting(false);
     }
@@ -906,6 +975,27 @@ export default function ImportReviewPage() {
         onClose={() => setShowCreateModal(false)}
         onCreated={handleClassCreated}
         submitLabel="Khởi Tạo Lớp & Chọn Ngay"
+      />
+
+      <NotificationModal
+        isOpen={modalNotification.isOpen}
+        onClose={() => {
+          const payload = modalNotification.redirectPayload;
+          setModalNotification((prev) => ({ ...prev, isOpen: false, redirectPayload: undefined }));
+          if (payload) {
+            navigate(`/classes/${payload.courseId}/students`, {
+              state: {
+                message: payload.message,
+                addedStudents: payload.addedStudents,
+              },
+            });
+          }
+        }}
+        type={modalNotification.type}
+        title={modalNotification.title}
+        message={modalNotification.message}
+        subMessage={modalNotification.subMessage}
+        confirmText={modalNotification.confirmText}
       />
     </div>
   );

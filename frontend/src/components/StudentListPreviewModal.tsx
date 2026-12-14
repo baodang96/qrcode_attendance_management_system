@@ -8,6 +8,7 @@ import {
 } from '../utils/fileUtils';
 import { ParsedLessonRow } from '../utils/scheduleUtils';
 import { validateStudentsForRow } from '../utils/classListUtils';
+import { NotificationModal } from './NotificationModal';
 
 interface StudentListPreviewModalProps {
   isOpen: boolean;
@@ -121,6 +122,18 @@ export default function StudentListPreviewModal({
   const [scheduleConflictError, setScheduleConflictError] = useState('');
   const [studentConflictsByIndex, setStudentConflictsByIndex] = useState<Record<number, StudentScheduleConflictDto>>({});
   const [acceptScheduleConflicts, setAcceptScheduleConflicts] = useState(false);
+  const [modalNotification, setModalNotification] = useState<{
+    isOpen: boolean;
+    type: 'success' | 'warning' | 'error' | 'info';
+    title: string;
+    message: string;
+    subMessage?: string;
+  }>({
+    isOpen: false,
+    type: 'info',
+    title: '',
+    message: '',
+  });
 
   const validation = useMemo(() => validateStudentsForRow(students), [students]);
   const invalidSet = useMemo(() => new Set(validation.invalidEmailIndices), [validation.invalidEmailIndices]);
@@ -421,14 +434,24 @@ export default function StudentListPreviewModal({
   const processStudentFile = async (file: File) => {
     const lowerName = file.name.toLowerCase();
     if (!lowerName.endsWith('.csv') && !lowerName.endsWith('.xlsx') && !lowerName.endsWith('.xls')) {
-      alert('Vui lòng chọn tệp định dạng .csv, .xlsx hoặc .xls!');
+      setModalNotification({
+        isOpen: true,
+        type: 'warning',
+        title: 'Định Dạng Tệp Không Hợp Lệ',
+        message: 'Vui lòng chọn tệp định dạng .csv, .xlsx hoặc .xls!',
+      });
       return;
     }
     setParsing(true);
     try {
       const parsed = await parseStudentFile(file);
       if (parsed.length === 0) {
-        alert('Tệp không có dữ liệu sinh viên hợp lệ!');
+        setModalNotification({
+          isOpen: true,
+          type: 'warning',
+          title: 'Tệp Không Có Dữ Liệu',
+          message: 'Tệp không có dữ liệu sinh viên hợp lệ!',
+        });
       } else {
         const formatted = parsed.map((st) => ({
           ...st,
@@ -438,7 +461,12 @@ export default function StudentListPreviewModal({
       }
     } catch (err: any) {
       console.error('Lỗi đọc file sinh viên:', err);
-      alert(err?.message || 'Không thể đọc tệp danh sách sinh viên!');
+      setModalNotification({
+        isOpen: true,
+        type: 'error',
+        title: 'Không Thể Đọc Tệp',
+        message: err?.message || 'Không thể đọc tệp danh sách sinh viên!',
+      });
     } finally {
       setParsing(false);
     }
@@ -502,20 +530,38 @@ export default function StudentListPreviewModal({
       return invalidSet.has(origIdx) || invalidDobIndices.has(origIdx);
     });
     if (hasInvalidEmailInMissing) {
-      alert('Vui lòng sửa các ô Email hoặc Ngày sinh (dd/MM/yyyy) bị lỗi đỏ trên các hàng chưa tồn tại trước khi tạo tài khoản!');
+      setModalNotification({
+        isOpen: true,
+        type: 'warning',
+        title: 'Dữ Liệu Chưa Hợp Lệ',
+        message: 'Vui lòng sửa các ô Email hoặc Ngày sinh (dd/MM/yyyy) bị lỗi đỏ trên các hàng chưa tồn tại trước khi tạo tài khoản!',
+      });
       setShowRegisterConfirmModal(false);
       return;
     }
 
+    const countToCreate = nonExistentRows.length;
     setRegisteringMissing(true);
     try {
       await classService.registerStudentsBatch(nonExistentRows);
       setShowRegisterConfirmModal(false);
       await runExistenceCheck(students);
       onAccountsRegistered?.();
+      setModalNotification({
+        isOpen: true,
+        type: 'success',
+        title: 'Tạo Tài Khoản Sinh Viên Thành Công',
+        message: `Đã thêm thành công ${countToCreate} tài khoản sinh viên mới vào hệ thống.`,
+        subMessage: 'Mật khẩu đăng nhập mặc định là 1111. Bạn có thể tiếp tục xác nhận danh sách.',
+      });
     } catch (err: any) {
       console.error('Lỗi thêm sinh viên chưa tồn tại:', err);
-      alert(err?.response?.data?.message || err?.message || 'Không thể tạo tài khoản cho sinh viên chưa tồn tại!');
+      setModalNotification({
+        isOpen: true,
+        type: 'error',
+        title: 'Không Thể Tạo Tài Khoản',
+        message: err?.response?.data?.message || err?.message || 'Không thể tạo tài khoản cho sinh viên chưa tồn tại!',
+      });
     } finally {
       setRegisteringMissing(false);
     }
@@ -1050,6 +1096,15 @@ export default function StudentListPreviewModal({
           </div>
         </div>
       )}
+
+      <NotificationModal
+        isOpen={modalNotification.isOpen}
+        onClose={() => setModalNotification((prev) => ({ ...prev, isOpen: false }))}
+        type={modalNotification.type}
+        title={modalNotification.title}
+        message={modalNotification.message}
+        subMessage={modalNotification.subMessage}
+      />
     </>,
     document.body
   );

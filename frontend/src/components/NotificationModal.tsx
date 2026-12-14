@@ -136,11 +136,11 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
 
         {/* Body Message */}
         <div className="text-center space-y-2 bg-[#f8fafc] p-4 rounded-2xl border border-slate-100">
-          <p className="text-xs sm:text-sm font-bold text-slate-700 leading-relaxed">
+          <p className="text-xs sm:text-sm font-bold text-slate-700 leading-relaxed whitespace-pre-line">
             {message}
           </p>
           {subMessage && (
-            <p className="text-[11px] font-medium text-slate-500 leading-normal">
+            <p className="text-[11px] font-medium text-slate-500 leading-normal whitespace-pre-line">
               {subMessage}
             </p>
           )}
