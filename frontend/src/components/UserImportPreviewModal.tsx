@@ -19,7 +19,7 @@ export interface EditableImportUserRow {
 interface UserImportPreviewModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onImported: () => void;
+  onImported: (result?: { importedCount: number; message?: string }) => void;
   departments: DepartmentDto[];
   nominalClasses: NominalClassDto[];
   existingEmails: string[];
@@ -271,10 +271,9 @@ export default function UserImportPreviewModal({
       const data = res.data;
       setServerResult(data);
       if (data?.importedCount > 0) {
-        onImported();
+        onImported(data);
       }
       if (data?.failedCount === 0) {
-        alert(data.message || `Đã nhập thành công ${data.importedCount} người dùng!`);
         handleClearAll();
         onClose();
       }

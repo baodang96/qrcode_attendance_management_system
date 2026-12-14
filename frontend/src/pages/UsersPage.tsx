@@ -5,6 +5,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { classService, DepartmentDto, NominalClassDto } from '../services/classService';
 import { PaginationBar } from '../components/PaginationBar';
 import UserImportPreviewModal from '../components/UserImportPreviewModal';
+import { NotificationModal } from '../components/NotificationModal';
 
 const USERS_PAGE_SIZE = 10;
 
@@ -142,6 +143,19 @@ export default function UsersPage() {
   // Bulk Excel Import Users Modal State
   const [showImportModal, setShowImportModal] = useState(false);
 
+  const [modalNotification, setModalNotification] = useState<{
+    isOpen: boolean;
+    type: 'success' | 'warning' | 'error' | 'info';
+    title: string;
+    message: string;
+    subMessage?: string;
+  }>({
+    isOpen: false,
+    type: 'info',
+    title: '',
+    message: '',
+  });
+
   /**
    * Hàm tải danh sách toàn bộ người dùng và danh sách lớp danh nghĩa từ máy chủ.
    * Cách thức hoạt động: Bật cờ `loading`, sử dụng `Promise.all` gọi đồng thời API `GET /admin/users`
@@ -185,11 +199,21 @@ export default function UsersPage() {
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!createName.trim() || !createEmail.trim()) {
-      alert('Vui lòng nhập đầy đủ Họ tên và Email!');
+      setModalNotification({
+        isOpen: true,
+        type: 'warning',
+        title: 'Thiếu Thông Tin',
+        message: 'Vui lòng nhập đầy đủ Họ tên và Email!',
+      });
       return;
     }
     if (!createStudentCode.trim()) {
-      alert('Vui lòng nhập Mã sinh viên / giảng viên!');
+      setModalNotification({
+        isOpen: true,
+        type: 'warning',
+        title: 'Thiếu Mã Định Danh',
+        message: 'Vui lòng nhập Mã sinh viên / giảng viên!',
+      });
       return;
     }
 
@@ -208,7 +232,8 @@ export default function UsersPage() {
         departmentId: createDepartmentId || '',
       });
 
-      alert(`Khởi tạo tài khoản thành công cho: ${createName.trim()} (Mật khẩu mặc định: ${createPassword.trim() || '1111'})`);
+      const createdFullName = createName.trim();
+      const defaultPwd = createPassword.trim() || '1111';
       setShowCreateModal(false);
       setCreateStudentCode('');
       setCreateName('');
@@ -221,9 +246,21 @@ export default function UsersPage() {
       setCreateClassGroupId('');
       setCreateDepartmentId('');
       fetchUsers();
+      setModalNotification({
+        isOpen: true,
+        type: 'success',
+        title: 'Khởi Tạo Tài Khoản Thành Công',
+        message: `Đã khởi tạo tài khoản cho: ${createdFullName}`,
+        subMessage: `Mật khẩu mặc định: ${defaultPwd}`,
+      });
     } catch (err: any) {
       console.error('Lỗi tạo người dùng:', err);
-      alert(err.response?.data?.message || 'Không thể khởi tạo người dùng!');
+      setModalNotification({
+        isOpen: true,
+        type: 'error',
+        title: 'Không Thể Khởi Tạo Người Dùng',
+        message: err.response?.data?.message || 'Không thể khởi tạo người dùng!',
+      });
     } finally {
       setCreating(false);
     }
@@ -262,7 +299,12 @@ export default function UsersPage() {
     e.preventDefault();
     if (!editingUser) return;
     if (!editName.trim() || !editEmail.trim()) {
-      alert('Vui lòng nhập đầy đủ Họ tên và Email!');
+      setModalNotification({
+        isOpen: true,
+        type: 'warning',
+        title: 'Thiếu Thông Tin',
+        message: 'Vui lòng nhập đầy đủ Họ tên và Email!',
+      });
       return;
     }
 
@@ -281,13 +323,24 @@ export default function UsersPage() {
         departmentId: editDepartmentId || '',
       });
 
-      alert(`Đã cập nhật thông tin thành công cho: ${editName.trim()}`);
+      const updatedName = editName.trim();
       setShowEditModal(false);
       setEditingUser(null);
       fetchUsers();
+      setModalNotification({
+        isOpen: true,
+        type: 'success',
+        title: 'Cập Nhật Thành Công',
+        message: `Đã lưu thông tin tài khoản: ${updatedName}`,
+      });
     } catch (err: any) {
       console.error('Lỗi cập nhật:', err);
-      alert(err.response?.data?.message || 'Không thể cập nhật người dùng!');
+      setModalNotification({
+        isOpen: true,
+        type: 'error',
+        title: 'Không Thể Cập Nhật',
+        message: err.response?.data?.message || 'Không thể cập nhật người dùng!',
+      });
     } finally {
       setUpdating(false);
     }
@@ -306,11 +359,21 @@ export default function UsersPage() {
 
     try {
       await api.delete(`/admin/users/${u.id}`);
-      alert(`Đã chuyển trạng thái tài khoản "${u.name}" sang Vô hiệu (status = false).`);
       fetchUsers();
+      setModalNotification({
+        isOpen: true,
+        type: 'info',
+        title: 'Đã Vô Hiệu Hóa Tài Khoản',
+        message: `Tài khoản "${u.name}" đã được chuyển sang trạng thái Vô hiệu (status = false).`,
+      });
     } catch (err: any) {
       console.error('Lỗi xóa người dùng:', err);
-      alert(err.response?.data?.message || 'Không thể vô hiệu hóa tài khoản!');
+      setModalNotification({
+        isOpen: true,
+        type: 'error',
+        title: 'Lỗi Thao Tác',
+        message: err.response?.data?.message || 'Không thể vô hiệu hóa tài khoản!',
+      });
     }
   };
 
@@ -357,9 +420,15 @@ export default function UsersPage() {
       await api.put(`/admin/users/${passwordTargetUser.id}/password`, {
         newPassword,
       });
-      alert(`Đã cập nhật mật khẩu thành công cho: ${passwordTargetUser.name}`);
+      const updatedUserName = passwordTargetUser.name;
       closePasswordFlow();
       fetchUsers();
+      setModalNotification({
+        isOpen: true,
+        type: 'success',
+        title: 'Đổi Mật Khẩu Thành Công',
+        message: `Đã cập nhật mật khẩu mới cho tài khoản: ${updatedUserName}`,
+      });
     } catch (err: any) {
       console.error('Lỗi cập nhật mật khẩu:', err);
       setShowConfirmPasswordModal(false);
@@ -1190,11 +1259,33 @@ export default function UsersPage() {
       <UserImportPreviewModal
         isOpen={showImportModal}
         onClose={() => setShowImportModal(false)}
-        onImported={fetchUsers}
+        onImported={(result) => {
+          fetchUsers();
+          if (result && result.importedCount > 0) {
+            setModalNotification({
+              isOpen: true,
+              type: 'success',
+              title: 'Nhập Danh Sách Người Dùng Thành Công',
+              message:
+                result.message ||
+                `Đã nhập thành công ${result.importedCount} người dùng vào hệ thống.`,
+              subMessage: 'Danh sách người dùng đã được đồng bộ và sẵn sàng sử dụng.',
+            });
+          }
+        }}
         departments={departments}
         nominalClasses={nominalClasses}
         existingEmails={users.map((u) => u.email)}
         existingStudentCodes={users.map((u) => u.studentCode || '').filter(Boolean)}
+      />
+
+      <NotificationModal
+        isOpen={modalNotification.isOpen}
+        onClose={() => setModalNotification((prev) => ({ ...prev, isOpen: false }))}
+        type={modalNotification.type}
+        title={modalNotification.title}
+        message={modalNotification.message}
+        subMessage={modalNotification.subMessage}
       />
     </div>
   );
