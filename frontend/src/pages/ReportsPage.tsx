@@ -5,6 +5,7 @@ import { reportService, ReportResponse } from '../services/reportService';
 import { classService, SemesterDto } from '../services/classService';
 import { scoreService, ScoreConfig, StudentScoreSummary } from '../services/scoreService';
 import { exportReportToCSV, exportScoreReportToExcel } from '../utils/fileUtils';
+import AiRiskAnalyticsTab from '../components/AiRiskAnalyticsTab';
 
 /**
  * Component trang Báo Cáo Điểm Danh Lớp Học Phần (ReportsPage).
@@ -47,8 +48,8 @@ export default function ReportsPage() {
   // State cờ đánh dấu trạng thái đang gửi email/SMS cảnh báo sinh viên vắng quá quy định
   const [isSendingWarning, setIsSendingWarning] = useState(false);
 
-  // State tab chi tiết lớp học phần: 'ATTENDANCE' (Thống kê điểm danh) | 'SCORES' (Thống kê điểm chuyên cần)
-  const [detailTab, setDetailTab] = useState<'ATTENDANCE' | 'SCORES'>('ATTENDANCE');
+  // State tab chi tiết lớp học phần: 'ATTENDANCE' | 'SCORES' | 'AI_ANALYTICS'
+  const [detailTab, setDetailTab] = useState<'ATTENDANCE' | 'SCORES' | 'AI_ANALYTICS'>('ATTENDANCE');
   // State cấu hình điểm chuyên cần của lớp đang chọn
   const [scoreConfig, setScoreConfig] = useState<ScoreConfig | null>(null);
   // State bảng điểm chuyên cần sinh viên (chỉ xem) của lớp đang chọn
@@ -725,6 +726,21 @@ export default function ReportsPage() {
                     </svg>
                     Thống kê điểm chuyên cần
                   </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setDetailTab('AI_ANALYTICS')}
+                    className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+                      detailTab === 'AI_ANALYTICS'
+                        ? 'bg-[#0055c9] text-white shadow-sm'
+                        : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                    }`}
+                  >
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                    </svg>
+                    Dự báo & Đánh giá AI
+                  </button>
                 </div>
 
                 {/* TAB 1: THỐNG KÊ ĐIỂM DANH */}
@@ -976,6 +992,11 @@ export default function ReportsPage() {
                       </div>
                     )}
                   </div>
+                )}
+
+                {/* TAB 3: DỰ BÁO & ĐÁNH GIÁ AI */}
+                {detailTab === 'AI_ANALYTICS' && selectedReport && (
+                  <AiRiskAnalyticsTab courseId={selectedReport.classGroupId} />
                 )}
               </div>
             </>

@@ -34,6 +34,12 @@ public class AttendanceResponse {
     private Double distanceMeters;
     // Biến lưu mã định danh thiết bị mà sinh viên đã dùng để quét mã điểm danh
     private String deviceId;
+    // Điểm nghi vấn gian lận AI (0.0 -> 1.0)
+    private Double fraudScore;
+    // Mức độ nghi vấn gian lận AI (NORMAL, SUSPICIOUS, HIGH_RISK)
+    private String fraudLevel;
+    // Danh sách lý do cảnh báo gian lận AI bằng tiếng Việt
+    private java.util.List<String> fraudReasons;
 
     /**
      * Hàm khởi tạo mặc định không tham số phục vụ tạo đối tượng và tuần tự hóa JSON.
@@ -249,4 +255,13 @@ public class AttendanceResponse {
      * @author baodang96
      */
     public void setDeviceId(String deviceId) { this.deviceId = deviceId; }
+
+    public Double getFraudScore() { return fraudScore; }
+    public void setFraudScore(Double fraudScore) { this.fraudScore = fraudScore; }
+
+    public String getFraudLevel() { return fraudLevel; }
+    public void setFraudLevel(String fraudLevel) { this.fraudLevel = fraudLevel; }
+
+    public java.util.List<String> getFraudReasons() { return fraudReasons; }
+    public void setFraudReasons(java.util.List<String> fraudReasons) { this.fraudReasons = fraudReasons; }
 }

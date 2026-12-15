@@ -127,4 +127,22 @@ public interface AttendanceRecordRepository extends JpaRepository<AttendanceReco
      */
     @Query("SELECT a FROM AttendanceRecord a WHERE a.student.id = :studentId AND a.session.course.id = :courseId")
     List<AttendanceRecord> findByStudentIdAndCourseId(@Param("studentId") Long studentId, @Param("courseId") Long courseId);
+
+    /**
+     * Truy vấn toàn bộ bản ghi điểm danh của một tập các phiên học (phục vụ trích xuất đặc trưng AI theo lớp).
+     */
+    @Query("SELECT a FROM AttendanceRecord a WHERE a.session.id IN :sessionIds")
+    List<AttendanceRecord> findBySessionIdIn(@Param("sessionIds") java.util.Collection<Long> sessionIds);
+
+    /**
+     * Đếm số sinh viên khác nhau đã dùng chung một mã thiết bị kể từ mốc thời gian cho trước.
+     */
+    @Query("SELECT COUNT(DISTINCT a.student.id) FROM AttendanceRecord a WHERE a.deviceId = :deviceId AND a.scannedAt >= :since")
+    long countDistinctStudentsByDeviceIdSince(@Param("deviceId") String deviceId, @Param("since") java.time.Instant since);
+
+    /**
+     * Đếm số thiết bị khác nhau một sinh viên đã dùng kể từ mốc thời gian cho trước.
+     */
+    @Query("SELECT COUNT(DISTINCT a.deviceId) FROM AttendanceRecord a WHERE a.student.id = :studentId AND a.deviceId IS NOT NULL AND a.scannedAt >= :since")
+    long countDistinctDevicesByStudentIdSince(@Param("studentId") Long studentId, @Param("since") java.time.Instant since);
 }

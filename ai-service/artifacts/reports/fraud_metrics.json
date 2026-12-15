@@ -1,0 +1,207 @@
+{
+  "selected_model": "Hybrid Ensemble (XGBoost + Isolation Forest)",
+  "training_seconds": 9.46,
+  "split": {
+    "train_rows": 6991,
+    "val_rows": 1435,
+    "test_rows": 1574
+  },
+  "comparison": [
+    {
+      "accuracy": 0.9066,
+      "precision": 0.4721,
+      "recall": 0.9621,
+      "f1_score": 0.6334,
+      "roc_auc": 0.9828,
+      "pr_auc": 0.8616,
+      "brier_score": 0.0852,
+      "ece": 0.1933,
+      "model": "Isolation Forest (Unsupervised)",
+      "cv_f1_mean": 0.6334,
+      "cv_f1_std": 0.0,
+      "cv_auc_mean": 0.9828,
+      "cv_auc_std": 0.0
+    },
+    {
+      "accuracy": 0.986,
+      "precision": 0.8767,
+      "recall": 0.9697,
+      "f1_score": 0.9209,
+      "roc_auc": 0.9984,
+      "pr_auc": 0.9837,
+      "brier_score": 0.0133,
+      "ece": 0.0313,
+      "model": "Random Forest",
+      "cv_f1_mean": 0.9146,
+      "cv_f1_std": 0.0105,
+      "cv_auc_mean": 0.9976,
+      "cv_auc_std": 0.0006
+    },
+    {
+      "accuracy": 0.9917,
+      "precision": 0.9685,
+      "recall": 0.9318,
+      "f1_score": 0.9498,
+      "roc_auc": 0.9989,
+      "pr_auc": 0.9892,
+      "brier_score": 0.0073,
+      "ece": 0.0075,
+      "model": "XGBoost (Calibrated)",
+      "cv_f1_mean": 0.9314,
+      "cv_f1_std": 0.0116,
+      "cv_auc_mean": 0.9984,
+      "cv_auc_std": 0.0006
+    },
+    {
+      "accuracy": 0.9911,
+      "precision": 0.9609,
+      "recall": 0.9318,
+      "f1_score": 0.9462,
+      "roc_auc": 0.9985,
+      "pr_auc": 0.9865,
+      "brier_score": 0.0104,
+      "ece": 0.0469,
+      "model": "Hybrid Ensemble (XGB + IForest)",
+      "cv_f1_mean": 0.9314,
+      "cv_f1_std": 0.0116,
+      "cv_auc_mean": 0.9984,
+      "cv_auc_std": 0.0006
+    }
+  ],
+  "best_metrics": {
+    "accuracy": 0.9911,
+    "precision": 0.9609,
+    "recall": 0.9318,
+    "f1_score": 0.9462,
+    "roc_auc": 0.9985,
+    "pr_auc": 0.9865,
+    "brier_score": 0.0104,
+    "ece": 0.0469,
+    "model": "Hybrid Ensemble (XGB + IForest)",
+    "cv_f1_mean": 0.9314,
+    "cv_f1_std": 0.0116,
+    "cv_auc_mean": 0.9984,
+    "cv_auc_std": 0.0006
+  },
+  "scenario_recall": {
+    "fake_gps_off_cluster": {
+      "count": 34,
+      "recall_at_0_40": 0.9412,
+      "recall_at_0_50": 0.9412
+    },
+    "shared_device_proxy": {
+      "count": 38,
+      "recall_at_0_40": 0.8684,
+      "recall_at_0_50": 0.8158
+    },
+    "pin_chat_sharing": {
+      "count": 31,
+      "recall_at_0_40": 1.0,
+      "recall_at_0_50": 1.0
+    },
+    "impossible_travel": {
+      "count": 29,
+      "recall_at_0_40": 1.0,
+      "recall_at_0_50": 1.0
+    }
+  },
+  "threshold_analysis": [
+    {
+      "threshold": 0.3,
+      "precision": 0.913,
+      "recall": 0.9545,
+      "f1_score": 0.9333,
+      "alert_rate": 0.0877,
+      "tp": 126,
+      "fp": 12,
+      "fn": 6,
+      "tn": 1430
+    },
+    {
+      "threshold": 0.4,
+      "precision": 0.9542,
+      "recall": 0.947,
+      "f1_score": 0.9506,
+      "alert_rate": 0.0832,
+      "tp": 125,
+      "fp": 6,
+      "fn": 7,
+      "tn": 1436
+    },
+    {
+      "threshold": 0.5,
+      "precision": 0.9609,
+      "recall": 0.9318,
+      "f1_score": 0.9462,
+      "alert_rate": 0.0813,
+      "tp": 123,
+      "fp": 5,
+      "fn": 9,
+      "tn": 1437
+    },
+    {
+      "threshold": 0.6,
+      "precision": 0.9754,
+      "recall": 0.9015,
+      "f1_score": 0.937,
+      "alert_rate": 0.0775,
+      "tp": 119,
+      "fp": 3,
+      "fn": 13,
+      "tn": 1439
+    },
+    {
+      "threshold": 0.7,
+      "precision": 0.9744,
+      "recall": 0.8636,
+      "f1_score": 0.9157,
+      "alert_rate": 0.0743,
+      "tp": 114,
+      "fp": 3,
+      "fn": 18,
+      "tn": 1439
+    }
+  ],
+  "feature_importance": [
+    {
+      "feature": "device_shared_student_count",
+      "importance": 0.2459
+    },
+    {
+      "feature": "delay_zscore_in_session",
+      "importance": 0.1776
+    },
+    {
+      "feature": "distance_to_class_centroid_m",
+      "importance": 0.1136
+    },
+    {
+      "feature": "student_device_switch_count",
+      "importance": 0.0999
+    },
+    {
+      "feature": "used_pin_fallback",
+      "importance": 0.0895
+    },
+    {
+      "feature": "impossible_travel_speed_kmh",
+      "importance": 0.0877
+    },
+    {
+      "feature": "is_reopened_session",
+      "importance": 0.0599
+    },
+    {
+      "feature": "scan_delay_sec",
+      "importance": 0.0593
+    },
+    {
+      "feature": "distance_to_session_m",
+      "importance": 0.0553
+    },
+    {
+      "feature": "has_gps",
+      "importance": 0.0114
+    }
+  ]
+}

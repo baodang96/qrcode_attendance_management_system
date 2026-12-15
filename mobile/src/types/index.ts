@@ -116,6 +116,34 @@ export interface AttendanceResponse {
   longitude?: number | null;
   distanceMeters?: number | null;
   deviceId?: string | null;
+  fraudScore?: number | null;
+  fraudLevel?: 'NORMAL' | 'SUSPICIOUS' | 'HIGH_RISK' | null;
+  fraudReasons?: string[] | null;
+}
+
+export interface StudentMyRiskItemDto {
+  courseId: number;
+  courseName: string;
+  subjectCode: string;
+  subjectName: string;
+  sessionsHeld: number;
+  totalSessions: number;
+  totalAbsences: number;
+  riskProbability: number;
+  riskPercent: number;
+  riskLevel: 'LOW' | 'MEDIUM' | 'HIGH';
+  confidenceLevel: 'LOW' | 'MEDIUM' | 'HIGH';
+  reasons: string[];
+}
+
+export interface SessionFraudReportDto {
+  sessionId: number;
+  aiServiceAvailable: boolean;
+  modelVersion?: string;
+  totalScanned: number;
+  highRiskCount: number;
+  suspiciousCount: number;
+  normalCount: number;
 }
 
 export interface ClassGroupDto {

@@ -60,6 +60,18 @@ public class AttendanceRecord {
     @Column(name = "device_id")
     private String deviceId;
 
+    // Điểm nghi vấn gian lận do mô hình AI tự huấn luyện tính toán (0.0 -> 1.0)
+    @Column(name = "fraud_score")
+    private Double fraudScore;
+
+    // Mức độ nghi vấn gian lận (NORMAL, SUSPICIOUS, HIGH_RISK)
+    @Column(name = "fraud_level", length = 32)
+    private String fraudLevel;
+
+    // Các lý do cảnh báo gian lận bằng tiếng Việt (ngăn cách bởi dấu "; ")
+    @Column(name = "fraud_reasons", length = 1000)
+    private String fraudReasons;
+
     // Thời điểm bản ghi điểm danh được cập nhật lần gần nhất
     @Column(name = "updated_at")
     private Instant updatedAt;
@@ -311,6 +323,15 @@ public class AttendanceRecord {
      * @author baodang96
      */
     public void setDeviceId(String deviceId) { this.deviceId = deviceId; }
+
+    public Double getFraudScore() { return fraudScore; }
+    public void setFraudScore(Double fraudScore) { this.fraudScore = fraudScore; }
+
+    public String getFraudLevel() { return fraudLevel; }
+    public void setFraudLevel(String fraudLevel) { this.fraudLevel = fraudLevel; }
+
+    public String getFraudReasons() { return fraudReasons; }
+    public void setFraudReasons(String fraudReasons) { this.fraudReasons = fraudReasons; }
 
     /**
      * Lấy thời điểm cập nhật gần nhất của bản ghi điểm danh.

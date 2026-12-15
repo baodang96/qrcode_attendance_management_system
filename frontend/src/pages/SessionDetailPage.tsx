@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { attendanceService, AttendanceResponse } from '../services/attendanceService';
 import { sessionService, SessionResponse } from '../services/sessionService';
 import { exportSessionAttendanceToCSV } from '../utils/fileUtils';
+import { aiAnalyticsService, SessionFraudReportDto } from '../services/aiAnalyticsService';
 
 /**
  * Component trang Quản lý chi tiết điểm danh của một phiên học cụ thể.
@@ -35,6 +36,45 @@ export default function SessionDetailPage() {
   const [savingStudentId, setSavingStudentId] = useState<string | null>(null);
   // State lưu nội dung thông báo nhanh (toast) hiển thị ở góc trên bên phải sau khi cập nhật thành công
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  // State lưu kết quả phân tích gian lận AI cho phiên điểm danh
+  const [fraudReport, setFraudReport] = useState<SessionFraudReportDto | null>(null);
+  const [analyzingFraud, setAnalyzingFraud] = useState(false);
+
+  const handleAnalyzeFraud = async () => {
+    if (!sessionId) return;
+    setAnalyzingFraud(true);
+    try {
+      const report = await aiAnalyticsService.analyzeSessionFraud(sessionId);
+      setFraudReport(report);
+      if (!report.aiServiceAvailable) {
+        setToastMessage('AI Analytics Service tạm thời chưa kết nối.');
+      } else {
+        const byStudent = new Map(report.records.map((r) => [r.studentId, r]));
+        setAttendanceList((prev) =>
+          prev.map((item) => {
+            const found = byStudent.get(item.studentId);
+            if (!found) return item;
+            return {
+              ...item,
+              fraudScore: found.fraudScore,
+              fraudLevel: found.fraudLevel,
+              fraudReasons: found.reasons,
+            };
+          })
+        );
+        setToastMessage(
+          `Đã phân tích AI: ${report.highRiskCount} nguy cơ cao, ${report.suspiciousCount} nghi vấn.`
+        );
+      }
+      setTimeout(() => setToastMessage(null), 4000);
+    } catch (err) {
+      console.error('Lỗi phân tích gian lận AI:', err);
+      setToastMessage('Không thể chạy phân tích gian lận AI.');
+      setTimeout(() => setToastMessage(null), 3500);
+    } finally {
+      setAnalyzingFraud(false);
+    }
+  };
 
   /**
    * Hook useEffect tải dữ liệu thông tin phiên học và danh sách điểm danh sinh viên khi `sessionId` thay đổi.
@@ -335,7 +375,22 @@ export default function SessionDetailPage() {
             </svg>
           </div>
 
-          <div className="flex items-center gap-3 w-full sm:w-auto justify-end">
+          <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto justify-end">
+            <button
+              type="button"
+              onClick={handleAnalyzeFraud}
+              disabled={analyzingFraud}
+              className="px-3.5 py-2 rounded-xl bg-indigo-600 text-white font-bold text-xs hover:bg-indigo-700 transition-colors shadow-sm disabled:opacity-50 inline-flex items-center gap-1.5"
+            >
+              {analyzingFraud ? (
+                <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+              ) : (
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                </svg>
+              )}
+              Phân tích Gian lận AI
+            </button>
             <span className="text-xs font-extrabold text-[#0055c9] uppercase tracking-wider">Lọc Theo Trạng Thái:</span>
             <select
               value={statusFilter}
@@ -367,6 +422,7 @@ export default function SessionDetailPage() {
                   <th className="px-6 py-3.5">Họ & Tên Sinh Viên</th>
                   <th className="px-6 py-3.5">Thời Gian Quét QR</th>
                   <th className="px-6 py-3.5">Trạng Thái Điểm Danh</th>
+                  <th className="px-6 py-3.5">AI Chống Gian Lận</th>
                   <th className="px-6 py-3.5">Ghi Chú Giảng Viên</th>
                   <th className="px-6 py-3.5 text-center">Thao Tác</th>
                 </tr>
@@ -415,6 +471,36 @@ export default function SessionDetailPage() {
                           <option value="REJECTED">VẮNG KHÔNG PHÉP (REJECTED)</option>
                           <option value="DUPLICATE">NGHI VẤN (DUPLICATE)</option>
                         </select>
+                      </td>
+                      <td className="px-6 py-4">
+                        {item.fraudLevel ? (
+                          <div className="space-y-1">
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-extrabold ${
+                                item.fraudLevel === 'HIGH_RISK'
+                                  ? 'bg-[#ffdad6] text-[#ba1a1a]'
+                                  : item.fraudLevel === 'SUSPICIOUS'
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : 'bg-[#d1fae5] text-[#065f46]'
+                              }`}
+                            >
+                              {item.fraudLevel === 'HIGH_RISK'
+                                ? `Nguy cơ cao (${Math.round((item.fraudScore || 0) * 100)}%)`
+                                : item.fraudLevel === 'SUSPICIOUS'
+                                  ? `Nghi vấn (${Math.round((item.fraudScore || 0) * 100)}%)`
+                                  : `Bình thường (${Math.round((item.fraudScore || 0) * 100)}%)`}
+                            </span>
+                            {item.fraudReasons && item.fraudReasons.length > 0 && item.fraudLevel !== 'NORMAL' && (
+                              <div className="text-[10px] text-slate-600 max-w-[220px] leading-snug">
+                                {item.fraudReasons[0]}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-400 italic">
+                            {fraudReport ? 'Chưa quét' : 'Chưa phân tích'}
+                          </span>
+                        )}
                       </td>
                       <td className="px-6 py-4">
                         <input
