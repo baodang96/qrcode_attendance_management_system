@@ -1,0 +1,51 @@
+{
+  "risk": {
+    "n_students": 1200,
+    "n_samples": 6000,
+    "positive_rate": 0.3767,
+    "archetype_counts": {
+      "diligent": 536,
+      "occasional_late": 240,
+      "busy_scattered": 178,
+      "midterm_drop": 147,
+      "chronic_absent": 99
+    },
+    "features": [
+      "progress_ratio",
+      "absence_rate",
+      "excused_rate",
+      "max_absence_streak",
+      "recent_absence_rate",
+      "attendance_trend",
+      "late_reopen_ratio",
+      "avg_scan_delay_sec",
+      "early_morning_ratio",
+      "remaining_allowed_absences",
+      "past_avg_attendance_rate",
+      "class_avg_attendance_rate"
+    ]
+  },
+  "fraud": {
+    "n_samples": 10000,
+    "fraud_rate": 0.09,
+    "scenario_counts": {
+      "normal": 9100,
+      "fake_gps_off_cluster": 250,
+      "shared_device_proxy": 246,
+      "pin_chat_sharing": 255,
+      "impossible_travel": 149
+    },
+    "features": [
+      "distance_to_session_m",
+      "distance_to_class_centroid_m",
+      "has_gps",
+      "scan_delay_sec",
+      "delay_zscore_in_session",
+      "used_pin_fallback",
+      "device_shared_student_count",
+      "student_device_switch_count",
+      "impossible_travel_speed_kmh",
+      "is_reopened_session"
+    ]
+  }
+}

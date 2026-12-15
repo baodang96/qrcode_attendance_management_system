@@ -36,6 +36,13 @@ public class AttendanceService {
     private final ClassSessionRepository sessionRepository;
     // Dịch vụ tính toán lại điểm chuyên cần cho sinh viên sau khi ghi nhận hoặc cập nhật điểm danh
     private final AttendanceScoreService scoreService;
+    // Dịch vụ AI tự huấn luyện chấm điểm gian lận điểm danh (tùy chọn, không làm gián đoạn luồng chính)
+    private AiAnalyticsService aiAnalyticsService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setAiAnalyticsService(AiAnalyticsService aiAnalyticsService) {
+        this.aiAnalyticsService = aiAnalyticsService;
+    }
 
     /**
      * Khởi tạo AttendanceService với đầy đủ các repository và service phụ thuộc thông qua Constructor Injection.
@@ -197,6 +204,12 @@ public class AttendanceService {
             record.setDeviceId(deviceId.trim());
         }
         record = attendanceRecordRepository.save(record);
+
+        // Chấm điểm gian lận AI theo thời gian thực (an toàn, không chặn điểm danh nếu ai-service tắt)
+        if (aiAnalyticsService != null) {
+            boolean usedPin = qrToken != null && qrToken.trim().toUpperCase().startsWith("PIN_");
+            aiAnalyticsService.scoreSingleRecordQuietly(record, usedPin);
+        }
 
         // Recalculate score if feature enabled
         try {
@@ -362,6 +375,13 @@ public class AttendanceService {
         response.setLongitude(record.getLongitude());
         response.setDistanceMeters(record.getDistanceMeters());
         response.setDeviceId(record.getDeviceId());
+        response.setFraudScore(record.getFraudScore());
+        response.setFraudLevel(record.getFraudLevel());
+        if (record.getFraudReasons() != null && !record.getFraudReasons().isBlank()) {
+            response.setFraudReasons(java.util.Arrays.stream(record.getFraudReasons().split(";\\s*"))
+                    .filter(s -> !s.isBlank())
+                    .collect(Collectors.toList()));
+        }
         return response;
     }
 }

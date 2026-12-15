@@ -1,0 +1,13 @@
+,min,mean,std,50%,max
+progress_ratio,0.2,0.4337,0.1534,0.4667,0.6667
+absence_rate,0.0,0.142,0.1779,0.1,1.0
+excused_rate,0.0,0.0423,0.0865,0.0,0.6667
+max_absence_streak,0.0,0.9407,1.0798,1.0,9.0
+recent_absence_rate,0.0,0.2029,0.2761,0.0,1.0
+attendance_trend,-1.0,0.0382,0.2876,0.0,1.0
+late_reopen_ratio,0.0,0.2163,0.2389,0.1667,1.0
+avg_scan_delay_sec,5.0,123.1919,76.6906,107.755,394.98
+early_morning_ratio,0.0,0.425,0.3867,0.5,1.0
+remaining_allowed_absences,-5.0,1.7728,1.4535,2.0,3.0
+past_avg_attendance_rate,0.4512,0.8356,0.1057,0.859,0.9899
+class_avg_attendance_rate,0.6328,0.84,0.0671,0.8398,0.97

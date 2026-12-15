@@ -9,6 +9,7 @@ import { useSessionAttendanceQuery } from '@/hooks/queries/useAttendanceQuery';
 import { useSessionDetailQuery } from '@/hooks/queries/useSessionsQuery';
 import { useUpdateAttendanceStatusMutation } from '@/hooks/mutations/useUpdateAttendanceStatusMutation';
 import { exportCSVMobile } from '@/utils/fileUtils';
+import { aiAnalyticsService } from '@/services/aiAnalyticsService';
 import { AttendanceResponse } from '@/types';
 
 type StatusFilter = 'ALL' | 'VERIFIED' | 'EXCUSED' | 'REJECTED';
@@ -23,6 +24,28 @@ export default function SessionAttendanceScreen() {
   const [newStatus, setNewStatus] = useState<string>('VERIFIED');
   const [noteText, setNoteText] = useState<string>('');
   const [isExporting, setIsExporting] = useState(false);
+  const [isAnalyzingFraud, setIsAnalyzingFraud] = useState(false);
+
+  const handleAnalyzeFraud = async () => {
+    if (!sessionId) return;
+    setIsAnalyzingFraud(true);
+    try {
+      const report = await aiAnalyticsService.analyzeSessionFraud(sessionId);
+      if (!report.aiServiceAvailable) {
+        Toast.show({ type: 'info', text1: 'AI Analytics Service tạm chưa kết nối' });
+      } else {
+        await refetch();
+        Toast.show({
+          type: 'success',
+          text1: `Phân tích AI xong: ${report.highRiskCount} nguy cơ cao, ${report.suspiciousCount} nghi vấn`,
+        });
+      }
+    } catch {
+      Toast.show({ type: 'error', text1: 'Không thể chạy phân tích gian lận AI' });
+    } finally {
+      setIsAnalyzingFraud(false);
+    }
+  };
 
   const { data: attendanceList, isLoading, refetch, isRefetching } = useSessionAttendanceQuery(sessionId);
   const { data: session } = useSessionDetailQuery(sessionId);
@@ -172,6 +195,15 @@ export default function SessionAttendanceScreen() {
               </Text>
             </TouchableOpacity>
           ))}
+          <TouchableOpacity
+            onPress={handleAnalyzeFraud}
+            disabled={isAnalyzingFraud}
+            className="px-3 py-1.5 rounded-full bg-indigo-600 border border-indigo-600 ml-auto"
+          >
+            <Text className="text-xs font-bold text-white">
+              {isAnalyzingFraud ? 'Đang quét...' : 'AI Gian lận'}
+            </Text>
+          </TouchableOpacity>
         </View>
       </View>
 
@@ -231,6 +263,23 @@ export default function SessionAttendanceScreen() {
                         <Text className="text-[11px] text-iuh-600 mt-0.5" numberOfLines={1}>
                           Ghi chú: {item.note}
                         </Text>
+                      ) : null}
+                      {item.fraudLevel && item.fraudLevel !== 'NORMAL' ? (
+                        <View
+                          className={`mt-1 px-2 py-0.5 rounded-md self-start ${
+                            item.fraudLevel === 'HIGH_RISK' ? 'bg-red-100' : 'bg-amber-100'
+                          }`}
+                        >
+                          <Text
+                            className={`text-[10px] font-bold ${
+                              item.fraudLevel === 'HIGH_RISK' ? 'text-red-700' : 'text-amber-800'
+                            }`}
+                            numberOfLines={1}
+                          >
+                            AI {item.fraudLevel === 'HIGH_RISK' ? 'Nguy cơ cao' : 'Nghi vấn'} ({Math.round((item.fraudScore || 0) * 100)}%)
+                            {item.fraudReasons && item.fraudReasons[0] ? ` • ${item.fraudReasons[0]}` : ''}
+                          </Text>
+                        </View>
                       ) : null}
                     </View>
                   </View>

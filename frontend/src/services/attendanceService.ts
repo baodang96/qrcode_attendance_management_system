@@ -35,6 +35,12 @@ export interface AttendanceResponse {
   distanceMeters?: number | null;
   // Mã định danh thiết bị (fingerprint/UUID thiết bị) dùng để chống điểm danh hộ trên cùng thiết bị
   deviceId?: string | null;
+  // Điểm nghi vấn gian lận AI (0.0 -> 1.0)
+  fraudScore?: number | null;
+  // Mức độ nghi vấn gian lận AI
+  fraudLevel?: 'NORMAL' | 'SUSPICIOUS' | 'HIGH_RISK' | null;
+  // Danh sách lý do cảnh báo gian lận AI bằng tiếng Việt
+  fraudReasons?: string[] | null;
 }
 
 // Đối tượng dịch vụ cung cấp các phương thức giao tiếp REST API liên quan đến nghiệp vụ điểm danh

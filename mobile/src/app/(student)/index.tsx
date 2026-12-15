@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -9,7 +9,8 @@ import { MobileScheduleView } from '@/components/schedule/MobileScheduleView';
 import { useAuth } from '@/hooks/useAuth';
 import { useStudentDashboardQuery } from '@/hooks/queries/useStudentDashboardQuery';
 import { useNotificationStore } from '@/stores/notificationStore';
-import { CourseLessonDto } from '@/types';
+import { CourseLessonDto, StudentMyRiskItemDto } from '@/types';
+import { aiAnalyticsService } from '@/services/aiAnalyticsService';
 
 export default function StudentDashboardScreen() {
   const router = useRouter();
@@ -18,6 +19,18 @@ export default function StudentDashboardScreen() {
   const unreadNotiCount = useNotificationStore((state) => state.unreadCount);
 
   const [selectedLesson, setSelectedLesson] = useState<CourseLessonDto | null>(null);
+  const [aiRisks, setAiRisks] = useState<StudentMyRiskItemDto[]>([]);
+
+  const fetchAiRisks = () => {
+    aiAnalyticsService
+      .getMyRiskPredictions()
+      .then((list) => setAiRisks((list || []).filter((r) => r.riskLevel === 'HIGH' || r.riskLevel === 'MEDIUM')))
+      .catch(() => setAiRisks([]));
+  };
+
+  useEffect(() => {
+    fetchAiRisks();
+  }, []);
 
   const activeSessionsForStudent = (data?.classDetails || []).flatMap((cd) => {
     return (cd.sessions || [])
@@ -41,6 +54,7 @@ export default function StudentDashboardScreen() {
             refreshing={isRefetching}
             onRefresh={() => {
               refetch();
+              fetchAiRisks();
               useNotificationStore.getState().fetchUnreadCount();
             }}
             colors={['#0055c9']}
@@ -80,6 +94,46 @@ export default function StudentDashboardScreen() {
             </TouchableOpacity>
           </View>
         </View>
+
+        {/* AI Early Exam-Ban Risk Warning Banner */}
+        {aiRisks.length > 0 && (
+          <View className="mb-4 bg-white rounded-2xl p-4 border border-amber-200 shadow-sm">
+            <View className="flex-row items-center mb-2">
+              <Ionicons name="warning" size={18} color="#d97706" />
+              <Text className="text-xs font-extrabold text-amber-800 uppercase ml-1.5">
+                Cảnh báo sớm từ AI (Nguy cơ cấm thi)
+              </Text>
+            </View>
+            {aiRisks.slice(0, 2).map((risk) => (
+              <View
+                key={risk.courseId}
+                className={`p-3 rounded-xl mb-1.5 border ${
+                  risk.riskLevel === 'HIGH'
+                    ? 'bg-red-50 border-red-200'
+                    : 'bg-amber-50 border-amber-200'
+                }`}
+              >
+                <View className="flex-row items-center justify-between">
+                  <Text className="text-xs font-bold text-figma-navy flex-1 mr-2" numberOfLines={1}>
+                    {risk.subjectName || risk.courseName}
+                  </Text>
+                  <Text
+                    className={`text-xs font-extrabold ${
+                      risk.riskLevel === 'HIGH' ? 'text-red-700' : 'text-amber-700'
+                    }`}
+                  >
+                    {risk.riskPercent.toFixed(0)}% nguy cơ
+                  </Text>
+                </View>
+                {risk.reasons && risk.reasons.length > 0 && (
+                  <Text className="text-[11px] text-slate-600 mt-1" numberOfLines={2}>
+                    • {risk.reasons[0]}
+                  </Text>
+                )}
+              </View>
+            ))}
+          </View>
+        )}
 
         {/* Active Live Session Alert Banner for Student */}
         {activeSessionsForStudent.length > 0 && (

@@ -1,0 +1,196 @@
+{
+  "selected_model": "XGBoost (Calibrated)",
+  "training_seconds": 9.69,
+  "split": {
+    "train_rows": 4195,
+    "val_rows": 895,
+    "test_rows": 910,
+    "train_students": 839,
+    "val_students": 179,
+    "test_students": 182
+  },
+  "comparison": [
+    {
+      "accuracy": 0.8505,
+      "precision": 0.7714,
+      "recall": 0.8609,
+      "f1_score": 0.8137,
+      "roc_auc": 0.9402,
+      "pr_auc": 0.9167,
+      "brier_score": 0.1008,
+      "ece": 0.0636,
+      "model": "Logistic Regression",
+      "cv_f1_mean": 0.818,
+      "cv_f1_std": 0.0296,
+      "cv_auc_mean": 0.9347,
+      "cv_auc_std": 0.0228
+    },
+    {
+      "accuracy": 0.844,
+      "precision": 0.7458,
+      "recall": 0.8928,
+      "f1_score": 0.8127,
+      "roc_auc": 0.9346,
+      "pr_auc": 0.9017,
+      "brier_score": 0.1048,
+      "ece": 0.0557,
+      "model": "Random Forest",
+      "cv_f1_mean": 0.8268,
+      "cv_f1_std": 0.0237,
+      "cv_auc_mean": 0.9412,
+      "cv_auc_std": 0.0167
+    },
+    {
+      "accuracy": 0.8286,
+      "precision": 0.7405,
+      "recall": 0.8435,
+      "f1_score": 0.7886,
+      "roc_auc": 0.9271,
+      "pr_auc": 0.8974,
+      "brier_score": 0.1172,
+      "ece": 0.0865,
+      "model": "XGBoost",
+      "cv_f1_mean": 0.8095,
+      "cv_f1_std": 0.0309,
+      "cv_auc_mean": 0.9322,
+      "cv_auc_std": 0.0209
+    },
+    {
+      "accuracy": 0.8407,
+      "precision": 0.7874,
+      "recall": 0.7942,
+      "f1_score": 0.7908,
+      "roc_auc": 0.9314,
+      "pr_auc": 0.9061,
+      "brier_score": 0.1018,
+      "ece": 0.0601,
+      "model": "XGBoost (Calibrated)",
+      "cv_f1_mean": 0.8095,
+      "cv_f1_std": 0.0309,
+      "cv_auc_mean": 0.9322,
+      "cv_auc_std": 0.0209
+    }
+  ],
+  "best_metrics": {
+    "accuracy": 0.8407,
+    "precision": 0.7874,
+    "recall": 0.7942,
+    "f1_score": 0.7908,
+    "roc_auc": 0.9314,
+    "pr_auc": 0.9061,
+    "brier_score": 0.1018,
+    "ece": 0.0601,
+    "model": "XGBoost (Calibrated)",
+    "cv_f1_mean": 0.8095,
+    "cv_f1_std": 0.0309,
+    "cv_auc_mean": 0.9322,
+    "cv_auc_std": 0.0209
+  },
+  "threshold_analysis": [
+    {
+      "threshold": 0.3,
+      "precision": 0.6886,
+      "recall": 0.8783,
+      "f1_score": 0.772,
+      "alert_rate": 0.4835,
+      "tp": 303,
+      "fp": 137,
+      "fn": 42,
+      "tn": 428
+    },
+    {
+      "threshold": 0.4,
+      "precision": 0.7393,
+      "recall": 0.8551,
+      "f1_score": 0.793,
+      "alert_rate": 0.4385,
+      "tp": 295,
+      "fp": 104,
+      "fn": 50,
+      "tn": 461
+    },
+    {
+      "threshold": 0.5,
+      "precision": 0.7874,
+      "recall": 0.7942,
+      "f1_score": 0.7908,
+      "alert_rate": 0.3824,
+      "tp": 274,
+      "fp": 74,
+      "fn": 71,
+      "tn": 491
+    },
+    {
+      "threshold": 0.6,
+      "precision": 0.8709,
+      "recall": 0.7623,
+      "f1_score": 0.813,
+      "alert_rate": 0.3319,
+      "tp": 263,
+      "fp": 39,
+      "fn": 82,
+      "tn": 526
+    },
+    {
+      "threshold": 0.7,
+      "precision": 0.8996,
+      "recall": 0.6754,
+      "f1_score": 0.7715,
+      "alert_rate": 0.2846,
+      "tp": 233,
+      "fp": 26,
+      "fn": 112,
+      "tn": 539
+    }
+  ],
+  "feature_importance_shap": [
+    {
+      "feature": "past_avg_attendance_rate",
+      "mean_abs_shap": 2.0797
+    },
+    {
+      "feature": "remaining_allowed_absences",
+      "mean_abs_shap": 0.9862
+    },
+    {
+      "feature": "class_avg_attendance_rate",
+      "mean_abs_shap": 0.483
+    },
+    {
+      "feature": "avg_scan_delay_sec",
+      "mean_abs_shap": 0.4582
+    },
+    {
+      "feature": "absence_rate",
+      "mean_abs_shap": 0.4125
+    },
+    {
+      "feature": "progress_ratio",
+      "mean_abs_shap": 0.3079
+    },
+    {
+      "feature": "early_morning_ratio",
+      "mean_abs_shap": 0.2934
+    },
+    {
+      "feature": "excused_rate",
+      "mean_abs_shap": 0.2342
+    },
+    {
+      "feature": "max_absence_streak",
+      "mean_abs_shap": 0.2338
+    },
+    {
+      "feature": "recent_absence_rate",
+      "mean_abs_shap": 0.1194
+    },
+    {
+      "feature": "late_reopen_ratio",
+      "mean_abs_shap": 0.0988
+    },
+    {
+      "feature": "attendance_trend",
+      "mean_abs_shap": 0.0364
+    }
+  ]
+}
