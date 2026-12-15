@@ -18,10 +18,11 @@ COPY training ./training
 COPY app ./app
 COPY artifacts ./artifacts
 
-# Ensure trained models exist inside the image if artifacts/models is empty
-RUN if [ ! -f artifacts/models/risk_model.joblib ] || [ ! -f artifacts/models/fraud_model.joblib ]; then \
-      python -m training.run_all; \
-    fi
+# Verify pre-trained models load cleanly under this container's Python/numpy/sklearn versions;
+# if incompatible (e.g. trained on a different Python/OS) or missing, retrain inside the image.
+RUN python -c "from app.core.model_registry import model_registry; model_registry.load(); assert model_registry.is_ready" \
+    || (echo "Retraining models for container runtime..." && python -m training.run_all \
+        && python -c "from app.core.model_registry import model_registry; model_registry.load(); assert model_registry.is_ready")
 
 EXPOSE 8001
 

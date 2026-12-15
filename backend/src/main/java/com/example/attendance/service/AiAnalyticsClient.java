@@ -29,8 +29,8 @@ public class AiAnalyticsClient {
             @Value("${app.ai-analytics.timeout-ms:2500}") int timeoutMs) {
         this.enabled = enabled;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(timeoutMs);
-        factory.setReadTimeout(timeoutMs);
+        factory.setConnectTimeout(Math.min(timeoutMs, 2500));
+        factory.setReadTimeout(Math.max(timeoutMs, 8000));
         this.restClient = RestClient.builder()
                 .baseUrl(baseUrl)
                 .requestFactory(factory)
