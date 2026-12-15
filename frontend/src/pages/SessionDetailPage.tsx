@@ -408,26 +408,26 @@ export default function SessionDetailPage() {
         </div>
 
         {/* Attendance Table */}
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto overflow-y-auto max-h-[540px] print:max-h-none print:overflow-visible">
           {filteredAttendance.length === 0 ? (
             <div className="text-center py-16 text-slate-500 font-medium">
               Không tìm thấy sinh viên nào phù hợp với bộ lọc/tìm kiếm.
             </div>
           ) : (
-            <table className="w-full text-left border-collapse">
+            <table className="w-full text-left border-separate border-spacing-0">
               <thead>
-                <tr className="bg-[#f0f4fc] text-xs font-bold text-[#022448] uppercase tracking-wider border-b border-iuh-100">
-                  <th className="px-6 py-3.5">STT</th>
-                  <th className="px-6 py-3.5">Mã Sinh Viên (MSSV)</th>
-                  <th className="px-6 py-3.5">Họ & Tên Sinh Viên</th>
-                  <th className="px-6 py-3.5">Thời Gian Quét QR</th>
-                  <th className="px-6 py-3.5">Trạng Thái Điểm Danh</th>
-                  <th className="px-6 py-3.5">AI Chống Gian Lận</th>
-                  <th className="px-6 py-3.5">Ghi Chú Giảng Viên</th>
-                  <th className="px-6 py-3.5 text-center">Thao Tác</th>
+                <tr className="text-xs font-bold text-[#022448] uppercase tracking-wider">
+                  <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-6 py-3.5">STT</th>
+                  <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-6 py-3.5">Mã Sinh Viên (MSSV)</th>
+                  <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-6 py-3.5">Họ & Tên Sinh Viên</th>
+                  <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-6 py-3.5">Thời Gian Quét QR</th>
+                  <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-6 py-3.5">Trạng Thái Điểm Danh</th>
+                  <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-6 py-3.5">AI Chống Gian Lận</th>
+                  <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-6 py-3.5">Ghi Chú Giảng Viên</th>
+                  <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-6 py-3.5 text-center">Thao Tác</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-iuh-100 text-xs font-medium">
+              <tbody className="text-xs font-medium [&_td]:border-b [&_td]:border-iuh-100">
                 {filteredAttendance.map((item, idx) => {
                   // Biến cờ kiểm tra xem sinh viên ở dòng hiện tại có đang trong quá trình lưu cập nhật lên máy chủ hay không
                   const isSaving = savingStudentId === item.studentId;
