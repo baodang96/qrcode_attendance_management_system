@@ -20,9 +20,9 @@ COPY artifacts ./artifacts
 
 # Verify pre-trained models load cleanly under this container's Python/numpy/sklearn versions;
 # if incompatible (e.g. trained on a different Python/OS) or missing, retrain inside the image.
-RUN python -c "from app.core.model_registry import model_registry; model_registry.load(); assert model_registry.is_ready" \
+RUN python -c "from app.core.model_registry import registry; registry.load_all(); assert registry.loaded" \
     || (echo "Retraining models for container runtime..." && python -m training.run_all \
-        && python -c "from app.core.model_registry import model_registry; model_registry.load(); assert model_registry.is_ready")
+        && python -c "from app.core.model_registry import registry; registry.load_all(); assert registry.loaded")
 
 EXPOSE 8001
 
