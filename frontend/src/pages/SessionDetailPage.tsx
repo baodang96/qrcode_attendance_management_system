@@ -424,7 +424,6 @@ export default function SessionDetailPage() {
                   <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-6 py-3.5">Trạng Thái Điểm Danh</th>
                   <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-6 py-3.5">AI Chống Gian Lận</th>
                   <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-6 py-3.5">Ghi Chú Giảng Viên</th>
-                  <th className="sticky top-0 z-20 bg-[#f0f4fc] border-b border-iuh-100 px-6 py-3.5 text-center">Thao Tác</th>
                 </tr>
               </thead>
               <tbody className="text-xs font-medium [&_td]:border-b [&_td]:border-iuh-100">
@@ -521,22 +520,6 @@ export default function SessionDetailPage() {
                           disabled={isSaving}
                           className="w-full text-xs px-3.5 py-1.5 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0055c9] focus:ring-1 focus:ring-[#0055c9] bg-white font-medium text-[#022448]"
                         />
-                      </td>
-                      <td className="px-6 py-4 text-center">
-                        <button
-                          onClick={() => handleUpdateStudent(item.studentId, item.verificationStatus, draftNotes[item.studentId])}
-                          disabled={isSaving}
-                          className="px-3.5 py-1.5 rounded-xl bg-[#0055c9] text-white font-bold text-xs hover:bg-[#022448] transition-colors shadow-sm disabled:opacity-50 inline-flex items-center gap-1.5"
-                        >
-                          {isSaving ? (
-                            <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                          ) : (
-                            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                            </svg>
-                          )}
-                          Lưu
-                        </button>
                       </td>
                     </tr>
                   );
