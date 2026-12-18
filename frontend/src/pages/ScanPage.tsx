@@ -250,13 +250,21 @@ export default function ScanPage() {
       tokenToUse = `PIN_${fullPin}`;
     }
 
-    if (tokenToUse.includes('token=')) {
-      // Biến cục bộ lưu kết quả đối chiếu regex nhằm bóc tách giá trị tham số token từ chuỗi URL đầy đủ
-      const match = tokenToUse.match(/token=([^&#]+)/);
-      if (match) tokenToUse = match[1];
-    }
     if (tokenToUse.includes('#')) {
       tokenToUse = tokenToUse.split('#')[0];
+    }
+    if (tokenToUse.includes('token=')) {
+      // Giữ lại đầy đủ token, slot và sig (chữ ký HMAC động) khi quét từ URL hoặc query string
+      const queryStr = tokenToUse.includes('?') ? tokenToUse.split('?')[1] : tokenToUse;
+      const tokenMatch = queryStr.match(/(?:^|&)token=([^&]+)/);
+      const slotMatch = queryStr.match(/(?:^|&)slot=([^&]+)/);
+      const sigMatch = queryStr.match(/(?:^|&)sig=([^&]+)/);
+      if (tokenMatch) {
+        tokenToUse =
+          slotMatch && sigMatch
+            ? `token=${tokenMatch[1]}&slot=${slotMatch[1]}&sig=${sigMatch[1]}`
+            : tokenMatch[1];
+      }
     }
 
     if (!tokenToUse.trim()) {
