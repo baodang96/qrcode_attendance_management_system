@@ -1,6 +1,6 @@
 {
   "selected_model": "Hybrid Ensemble (XGBoost + Isolation Forest)",
-  "training_seconds": 9.46,
+  "training_seconds": 5.68,
   "split": {
     "train_rows": 6991,
     "val_rows": 1435,

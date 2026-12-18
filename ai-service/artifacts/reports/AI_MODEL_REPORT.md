@@ -1,6 +1,6 @@
 # Báo Cáo Kỹ Thuật: Huấn Luyện, Đánh Giá & Độ Tin Cậy Mô Hình AI (`ai-service`)
 
-*Ngày sinh báo cáo tự động:* `2026-12-15 06:30 UTC`  
+*Ngày sinh báo cáo tự động:* `2026-12-18 09:07 UTC`  
 *Hệ thống:* QR Code Attendance Management System (IUH)  
 *Kiến trúc:* Decoupled Offline Training & Online Inference Microservice (Python FastAPI + scikit-learn + XGBoost + SHAP)
 
@@ -62,14 +62,14 @@
 ## 2. Báo Cáo Đánh Giá & So Sánh Mô Hình (Model Evaluation Report)
 
 ### 2.1. Mô hình 1: Dự báo sớm Nguy cơ Cấm thi (Test Set & 5-Fold Group CV)
-*Thời gian huấn luyện toàn bộ 3 thuật toán + Calibration + SHAP:* **`9.69 giây`** (CPU).
+*Thời gian huấn luyện toàn bộ 3 thuật toán + Calibration + SHAP:* **`9.89 giây`** (CPU).
 
 | Mô hình | Accuracy | Precision | Recall | F1-Score | ROC-AUC | PR-AUC | 5-Fold CV F1 | 5-Fold CV AUC |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :---: | :---: |
 | Logistic Regression | 0.8505 | 0.7714 | 0.8609 | **0.8137** | **0.9402** | 0.9167 | 0.8180 ± 0.0296 | 0.9347 ± 0.0228 |
 | Random Forest | 0.8440 | 0.7458 | 0.8928 | **0.8127** | **0.9346** | 0.9017 | 0.8268 ± 0.0237 | 0.9412 ± 0.0167 |
 | XGBoost | 0.8286 | 0.7405 | 0.8435 | **0.7886** | **0.9271** | 0.8974 | 0.8095 ± 0.0309 | 0.9322 ± 0.0209 |
-| XGBoost (Calibrated) | 0.8407 | 0.7874 | 0.7942 | **0.7908** | **0.9314** | 0.9061 | 0.8095 ± 0.0309 | 0.9322 ± 0.0209 |
+| XGBoost (Calibrated) | 0.8659 | 0.8270 | 0.8174 | **0.8222** | **0.9416** | 0.9182 | 0.8095 ± 0.0309 | 0.9322 ± 0.0209 |
 
 **Mô hình được chọn đưa vào Production:** `XGBoost (Calibrated)` (kết hợp `TreeExplainer` của SHAP để giải thích từng sinh viên).
 
@@ -79,7 +79,7 @@
 ![Risk SHAP Summary](risk_shap_summary.png)
 
 ### 2.2. Mô hình 2: Phát hiện Gian lận Điểm danh (Test Set & 5-Fold Group CV)
-*Thời gian huấn luyện toàn bộ 4 mô hình:* **`9.46 giây`** (CPU).
+*Thời gian huấn luyện toàn bộ 4 mô hình:* **`5.68 giây`** (CPU).
 
 | Mô hình | Accuracy | Precision | Recall | F1-Score | ROC-AUC | PR-AUC | 5-Fold CV F1 |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
@@ -111,7 +111,7 @@
 
 | Mô hình Production | Brier Score | ECE | Đánh giá độ hiệu chỉnh |
 | :--- | ---: | ---: | :--- |
-| Mô hình 1: `XGBoost (Calibrated)` | `0.1018` | `0.0601` | Xác suất dự báo bám sát xác suất thực nghiệm (Platt/Sigmoid Calibrated) |
+| Mô hình 1: `XGBoost (Calibrated)` | `0.0937` | `0.0364` | Xác suất dự báo bám sát xác suất thực nghiệm (Platt/Sigmoid Calibrated) |
 | Mô hình 2: `Hybrid Ensemble (XGBoost + Isolation Forest)` | `0.0104` | `0.0469` | Phù hợp xếp hạng mức độ nghi vấn (`NORMAL` / `SUSPICIOUS` / `HIGH_RISK`) |
 
 ![Risk Calibration Curve](risk_calibration_curve.png)
@@ -123,11 +123,11 @@
 
 | Ngưỡng (Threshold) | Precision | Recall | F1-Score | Tỷ lệ cảnh báo | TP | FP | FN | TN |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 0.30 | 0.6886 | 0.8783 | 0.7720 | 48.35% | 303 | 137 | 42 | 428 |
-| 0.40 | 0.7393 | 0.8551 | 0.7930 | 43.85% | 295 | 104 | 50 | 461 |
-| 0.50 | 0.7874 | 0.7942 | 0.7908 | 38.24% | 274 | 74 | 71 | 491 |
-| 0.60 | 0.8709 | 0.7623 | 0.8130 | 33.19% | 263 | 39 | 82 | 526 |
-| 0.70 | 0.8996 | 0.6754 | 0.7715 | 28.46% | 233 | 26 | 112 | 539 |
+| 0.30 | 0.7111 | 0.9130 | 0.7995 | 48.68% | 315 | 128 | 30 | 437 |
+| 0.40 | 0.7732 | 0.8696 | 0.8186 | 42.64% | 300 | 88 | 45 | 477 |
+| 0.50 | 0.8270 | 0.8174 | 0.8222 | 37.47% | 282 | 59 | 63 | 506 |
+| 0.60 | 0.8585 | 0.7739 | 0.8140 | 34.18% | 267 | 44 | 78 | 521 |
+| 0.70 | 0.9051 | 0.7188 | 0.8013 | 30.11% | 248 | 26 | 97 | 539 |
 
 **Mô hình 2 — Phát hiện gian lận điểm danh:**
 

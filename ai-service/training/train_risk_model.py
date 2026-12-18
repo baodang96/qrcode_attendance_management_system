@@ -160,18 +160,21 @@ def train_and_evaluate() -> dict:
         cal_curves[name] = (y_test, y_prob_test)
         fitted_models[name] = model
 
-    # Calibrated XGBoost (Platt / Sigmoid calibration with 5-fold CV) for well-calibrated probabilities
+    # Calibrated XGBoost (Platt / Sigmoid calibration with 5-fold Group-Stratified CV) for well-calibrated probabilities
     xgb_base_for_cal = XGBClassifier(
-        n_estimators=240,
-        max_depth=5,
-        learning_rate=0.06,
+        n_estimators=160,
+        max_depth=3,
+        min_child_weight=5,
+        reg_lambda=3.0,
+        learning_rate=0.05,
         subsample=0.85,
         colsample_bytree=0.85,
         eval_metric="logloss",
         random_state=42,
         n_jobs=-1,
     )
-    calibrated_xgb = CalibratedClassifierCV(xgb_base_for_cal, method="sigmoid", cv=5)
+    cal_cv_splits = list(sgkf.split(X_tv, y_tv, groups_tv))
+    calibrated_xgb = CalibratedClassifierCV(xgb_base_for_cal, method="sigmoid", cv=cal_cv_splits)
     calibrated_xgb.fit(X_tv, y_tv)
     y_prob_cal = calibrated_xgb.predict_proba(X_test)[:, 1]
     cal_metrics = compute_binary_metrics(y_test, y_prob_cal)
