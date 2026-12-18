@@ -1,6 +1,6 @@
 import '../global.css';
 import React, { useEffect } from 'react';
-import { Stack, useRouter } from 'expo-router';
+import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Toast from 'react-native-toast-message';
@@ -12,6 +12,7 @@ import { useChatStore } from '@/stores/chatStore';
 import { useNotificationStore } from '@/stores/notificationStore';
 import { websocketService } from '@/services/websocketService';
 import { notificationService } from '@/services/notificationService';
+import { getApiToken } from '@/services/api';
 
 import { AppState, LogBox } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
@@ -43,10 +44,12 @@ const queryClient = new QueryClient({
 
 export default function RootLayout() {
   const router = useRouter();
+  const segments = useSegments();
   const hydrate = useAuthStore((state) => state.hydrate);
   const user = useAuthStore((state) => state.user);
   const token = useAuthStore((state) => state.token);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const isLoading = useAuthStore((state) => state.isLoading);
 
   useEffect(() => {
     // Hydrate saved JWT and user credentials from secure storage
@@ -54,6 +57,12 @@ export default function RootLayout() {
       SplashScreen.hideAsync().catch(() => {});
     });
   }, [hydrate]);
+
+  useEffect(() => {
+    if (!isLoading && !isAuthenticated && segments.length > 0 && segments[0] !== 'login') {
+      router.replace('/login' as any);
+    }
+  }, [isLoading, isAuthenticated, segments, router]);
 
   // Hook WebSocket & Push Notifications lifecycle when authenticated
   useEffect(() => {
@@ -118,7 +127,7 @@ export default function RootLayout() {
       const appStateSub = AppState.addEventListener('change', (nextState) => {
         if (nextState === 'active') {
           if (!websocketService.isConnected()) {
-            websocketService.connect(token, user.id.toString());
+            websocketService.connect(getApiToken() || token, user.id.toString());
           }
           const chatState = useChatStore.getState();
           chatState.fetchConversations();

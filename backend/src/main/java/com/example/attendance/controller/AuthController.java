@@ -2,13 +2,17 @@ package com.example.attendance.controller;
 
 import com.example.attendance.dto.LoginRequest;
 import com.example.attendance.dto.LoginResponse;
+import com.example.attendance.dto.RefreshTokenRequest;
 import com.example.attendance.service.AuthService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Map;
+
 /**
- * Controller xử lý các yêu cầu xác thực tài khoản người dùng (đăng nhập và cấp phát JWT token).
+ * Controller xử lý các yêu cầu xác thực tài khoản người dùng (đăng nhập, làm mới Access Token và đăng xuất).
  * Tác giả: baodang96
  * @author baodang96
  */
@@ -41,5 +45,31 @@ public class AuthController {
         // Đối tượng phản hồi chứa JWT token và thông tin người dùng sau khi đăng nhập thành công
         LoginResponse response = authService.login(request);
         return ResponseEntity.ok(response);
+    }
+
+    /**
+     * API làm mới Access Token khi Access Token (30 phút) hết hạn bằng Refresh Token (7 ngày).
+     */
+    @PostMapping("/refresh")
+    public ResponseEntity<LoginResponse> refresh(@Valid @RequestBody RefreshTokenRequest request) {
+        return ResponseEntity.ok(authService.refreshToken(request.getRefreshToken()));
+    }
+
+    /**
+     * API đăng xuất và thu hồi Refresh Token hiện tại.
+     */
+    @PostMapping("/logout")
+    public ResponseEntity<Map<String, String>> logout(
+            @RequestBody(required = false) Map<String, String> body,
+            Authentication authentication) {
+        String refreshToken = body != null ? body.get("refreshToken") : null;
+        Long userId = null;
+        if (authentication != null && authentication.getName() != null) {
+            try {
+                userId = Long.parseLong(authentication.getName());
+            } catch (NumberFormatException ignored) {}
+        }
+        authService.logout(refreshToken, userId);
+        return ResponseEntity.ok(Map.of("message", "Đăng xuất thành công"));
     }
 }

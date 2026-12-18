@@ -47,6 +47,17 @@ api.interceptors.request.use((config) => {
  *   và trả về `Promise.reject(error)` để thông báo lỗi cho luồng gọi API.
  * @author baodang96
  */
+let refreshPromise: Promise<string> | null = null;
+
+function clearAuthSessionAndRedirect() {
+  localStorage.removeItem('accessToken');
+  localStorage.removeItem('refreshToken');
+  localStorage.removeItem('user');
+  if (window.location.pathname !== '/login') {
+    window.location.href = '/login';
+  }
+}
+
 api.interceptors.response.use(
   /**
    * Hàm xử lý phản hồi thành công từ server: nhận `response` đầu vào và trả tiếp nguyên đối tượng `response`.
@@ -54,14 +65,66 @@ api.interceptors.response.use(
    */
   (response) => response,
   /**
-   * Hàm xử lý lỗi phản hồi từ server: kiểm tra lỗi 401 để xóa dữ liệu đăng nhập cục bộ, chuyển hướng về `/login` và ném tiếp lỗi.
+   * Hàm xử lý lỗi phản hồi từ server: khi gặp HTTP 401 (Access Token hết hạn),
+   * tự động gọi `/auth/refresh` bằng Refresh Token để gia hạn Access Token và retry request ban đầu.
+   * Nếu Refresh Token hết hạn hoặc bị thu hồi thì xóa phiên cục bộ và chuyển hướng về `/login`.
    * @author baodang96
    */
-  (error) => {
+  async (error) => {
+    const originalRequest = error.config as any;
+    const reqUrl = String(originalRequest?.url || '');
+
     if (error.response?.status === 401) {
-      localStorage.removeItem('accessToken');
-      localStorage.removeItem('user');
-      window.location.href = '/login';
+      if (reqUrl.includes('/auth/login')) {
+        return Promise.reject(error);
+      }
+
+      if (!originalRequest || originalRequest._retry || reqUrl.includes('/auth/refresh') || reqUrl.includes('/auth/logout')) {
+        clearAuthSessionAndRedirect();
+        return Promise.reject(error);
+      }
+
+      const storedRefreshToken = localStorage.getItem('refreshToken');
+      if (!storedRefreshToken) {
+        clearAuthSessionAndRedirect();
+        return Promise.reject(error);
+      }
+
+      originalRequest._retry = true;
+      if (!refreshPromise) {
+        refreshPromise = axios
+          .post(
+            `${API_BASE_URL}/auth/refresh`,
+            { refreshToken: storedRefreshToken },
+            {
+              headers: {
+                'Content-Type': 'application/json',
+                'ngrok-skip-browser-warning': 'true',
+              },
+            }
+          )
+          .then((res) => {
+            const data = res.data;
+            localStorage.setItem('accessToken', data.accessToken);
+            if (data.refreshToken) {
+              localStorage.setItem('refreshToken', data.refreshToken);
+            }
+            return data.accessToken as string;
+          })
+          .finally(() => {
+            refreshPromise = null;
+          });
+      }
+
+      try {
+        const newAccessToken = await refreshPromise;
+        originalRequest.headers = originalRequest.headers || {};
+        originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
+        return api(originalRequest);
+      } catch (refreshError) {
+        clearAuthSessionAndRedirect();
+        return Promise.reject(refreshError);
+      }
     }
     return Promise.reject(error);
   }

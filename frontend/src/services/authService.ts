@@ -23,6 +23,8 @@ export interface LoginRequest {
 export interface LoginResponse {
   // Chuỗi JWT access token dùng để xác thực các yêu cầu API tiếp theo
   accessToken: string;
+  // Chuỗi Refresh Token dùng để gia hạn Access Token khi hết hạn
+  refreshToken?: string;
   // Mã định danh duy nhất của người dùng trong hệ thống
   userId: string;
   // Họ và tên hiển thị của người dùng
@@ -104,6 +106,9 @@ export const authService = {
     // Biến cục bộ trích xuất dữ liệu payload kết quả đăng nhập từ phản hồi HTTP
     const data = response.data;
     localStorage.setItem('accessToken', data.accessToken);
+    if (data.refreshToken) {
+      localStorage.setItem('refreshToken', data.refreshToken);
+    }
     localStorage.setItem('user', JSON.stringify({
       id: data.userId,
       name: data.name,
@@ -130,7 +135,12 @@ export const authService = {
    * @author baodang96
    */
   logout(): void {
+    const refreshToken = localStorage.getItem('refreshToken');
+    if (refreshToken) {
+      api.post('/auth/logout', { refreshToken }).catch(() => {});
+    }
     localStorage.removeItem('accessToken');
+    localStorage.removeItem('refreshToken');
     localStorage.removeItem('user');
   },
 

@@ -82,6 +82,12 @@ public class GlobalExceptionHandler {
         return buildResponse(HttpStatus.UNAUTHORIZED, "Invalid email or password");
     }
 
+    @ExceptionHandler(org.springframework.security.authentication.CredentialsExpiredException.class)
+    public ResponseEntity<Map<String, Object>> handleCredentialsExpired(
+            org.springframework.security.authentication.CredentialsExpiredException ex) {
+        return buildResponse(HttpStatus.UNAUTHORIZED, ex.getMessage());
+    }
+
     /**
      * Bắt và xử lý ngoại lệ DisabledException khi tài khoản người dùng đã bị khóa hoặc vô hiệu hóa nhưng cố gắng đăng nhập/thao tác.
      * Trả về thông điệp lỗi của ngoại lệ kèm mã trạng thái HTTP 403 (Forbidden).

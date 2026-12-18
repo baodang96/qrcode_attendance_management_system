@@ -35,6 +35,17 @@ const api: AxiosInstance = axios.create({
 });
 
 let inMemoryToken: string | null = null;
+let refreshPromise: Promise<string> | null = null;
+let sessionExpiredHandler: (() => void) | null = null;
+let tokenRefreshedHandler: ((newToken: string) => void) | null = null;
+
+export function setSessionExpiredHandler(handler: (() => void) | null) {
+  sessionExpiredHandler = handler;
+}
+
+export function setTokenRefreshedHandler(handler: ((newToken: string) => void) | null) {
+  tokenRefreshedHandler = handler;
+}
 
 export function setApiToken(token: string) {
   inMemoryToken = token;
@@ -66,16 +77,83 @@ api.interceptors.request.use(async (config) => {
   return config;
 });
 
-// Response interceptor: handle 401 Unauthorized
+async function clearStoredAuthSession() {
+  clearApiToken();
+  try {
+    await Promise.all([
+      SecureStore.deleteItemAsync(STORAGE_KEYS.ACCESS_TOKEN),
+      SecureStore.deleteItemAsync(STORAGE_KEYS.REFRESH_TOKEN),
+      AsyncStorage.removeItem(STORAGE_KEYS.USER_INFO),
+    ]);
+  } catch {}
+  sessionExpiredHandler?.();
+}
+
+// Response interceptor: auto refresh 30m Access Token using 7d Refresh Token on 401
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
+    const originalRequest = error.config as any;
+    const reqUrl = String(originalRequest?.url || '');
+
     if (error.response?.status === 401) {
-      clearApiToken();
+      if (reqUrl.includes('/auth/login')) {
+        return Promise.reject(error);
+      }
+
+      if (!originalRequest || originalRequest._retry || reqUrl.includes('/auth/refresh') || reqUrl.includes('/auth/logout')) {
+        await clearStoredAuthSession();
+        return Promise.reject(error);
+      }
+
+      let storedRefreshToken: string | null = null;
       try {
-        await SecureStore.deleteItemAsync(STORAGE_KEYS.ACCESS_TOKEN);
-        await AsyncStorage.removeItem(STORAGE_KEYS.USER_INFO);
+        storedRefreshToken = await SecureStore.getItemAsync(STORAGE_KEYS.REFRESH_TOKEN);
       } catch {}
+
+      if (!storedRefreshToken) {
+        await clearStoredAuthSession();
+        return Promise.reject(error);
+      }
+
+      originalRequest._retry = true;
+      if (!refreshPromise) {
+        refreshPromise = axios
+          .post<LoginResponse>(
+            `${API_BASE_URL}/auth/refresh`,
+            { refreshToken: storedRefreshToken },
+            {
+              headers: { 'Content-Type': 'application/json' },
+              timeout: 15000,
+            }
+          )
+          .then(async (res) => {
+            const data = res.data;
+            setApiToken(data.accessToken);
+            const writes: Promise<void>[] = [
+              SecureStore.setItemAsync(STORAGE_KEYS.ACCESS_TOKEN, data.accessToken),
+            ];
+            if (data.refreshToken) {
+              writes.push(SecureStore.setItemAsync(STORAGE_KEYS.REFRESH_TOKEN, data.refreshToken));
+            }
+            await Promise.all(writes);
+            tokenRefreshedHandler?.(data.accessToken);
+            return data.accessToken;
+          })
+          .finally(() => {
+            refreshPromise = null;
+          });
+      }
+
+      try {
+        const newAccessToken = await refreshPromise;
+        originalRequest.headers = originalRequest.headers || {};
+        originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
+        return api(originalRequest);
+      } catch (refreshError) {
+        await clearStoredAuthSession();
+        return Promise.reject(refreshError);
+      }
     }
     return Promise.reject(error);
   }
@@ -89,6 +167,10 @@ api.interceptors.response.use(
 export async function loginApi(credentials: LoginRequest): Promise<LoginResponse> {
   const res = await api.post<LoginResponse>('/auth/login', credentials);
   return res.data;
+}
+
+export async function logoutApi(refreshToken?: string | null): Promise<void> {
+  await api.post('/auth/logout', refreshToken ? { refreshToken } : {});
 }
 
 export async function getCurrentUserApi(): Promise<UserInfo> {
