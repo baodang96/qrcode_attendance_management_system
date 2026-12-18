@@ -55,6 +55,7 @@ export interface LoginRequest {
 
 export interface LoginResponse {
   accessToken: string;
+  refreshToken?: string;
   userId: string;
   name: string;
   email: string;
@@ -82,6 +83,10 @@ export interface SessionResponse {
   startedAt: string;
   endedAt: string | null;
   qrToken: string;
+  qrSlot?: number;
+  qrSignature?: string;
+  qrRotationSeconds?: number;
+  qrSlotExpiresInSeconds?: number;
   qrExpiresAt: string;
   status: 'ACTIVE' | 'EXPIRED' | 'CLOSED' | 'REOPENED';
   attendanceCount: number;

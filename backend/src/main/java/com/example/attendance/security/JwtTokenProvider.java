@@ -2,6 +2,7 @@ package com.example.attendance.security;
 
 import io.jsonwebtoken.*;
 import io.jsonwebtoken.security.Keys;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -18,22 +19,43 @@ public class JwtTokenProvider {
 
     // Khóa mật mã đối xứng HMAC-SHA dùng để ký số và xác minh chữ ký của mọi chuỗi JWT
     private final Key key;
-    // Khoảng thời gian sống (hiệu lực) của mỗi JWT token tính theo đơn vị mili-giây
+    // Khoảng thời gian sống (hiệu lực) của mỗi Access Token tính theo đơn vị mili-giây (mặc định 30 phút = 1800000 ms)
     private final long expirationMs;
+    // Khoảng thời gian sống (hiệu lực) của mỗi Refresh Token tính theo đơn vị mili-giây (mặc định 7 ngày = 604800000 ms)
+    private final long refreshExpirationMs;
 
     /**
-     * Hàm khởi tạo JwtTokenProvider, đọc chuỗi khóa bí mật và thời hạn token từ cấu hình ứng dụng.
+     * Constructor 2 tham số tương thích ngược (dùng refreshExpirationMs mặc định 7 ngày).
+     */
+    public JwtTokenProvider(String secret, long expirationMs) {
+        this(secret, expirationMs, 604_800_000L);
+    }
+
+    /**
+     * Hàm khởi tạo JwtTokenProvider, đọc chuỗi khóa bí mật và thời hạn Access Token / Refresh Token từ cấu hình ứng dụng.
      * Chuyển đổi mảng byte của chuỗi secret thành đối tượng khóa HMAC-SHA chuẩn thông qua Keys.hmacShaKeyFor.
      *
-     * @param secret       Chuỗi bí mật cấu hình tại thuộc tính app.jwt.secret
-     * @param expirationMs Thời gian hiệu lực của token (mili-giây) cấu hình tại thuộc tính app.jwt.expiration-ms
+     * @param secret              Chuỗi bí mật cấu hình tại thuộc tính app.jwt.secret
+     * @param expirationMs        Thời gian hiệu lực của Access Token (mili-giây), mặc định 1800000 (30 phút)
+     * @param refreshExpirationMs Thời gian hiệu lực của Refresh Token (mili-giây), mặc định 604800000 (7 ngày)
      * @author baodang96
      */
+    @Autowired
     public JwtTokenProvider(
             @Value("${app.jwt.secret}") String secret,
-            @Value("${app.jwt.expiration-ms}") long expirationMs) {
+            @Value("${app.jwt.expiration-ms:1800000}") long expirationMs,
+            @Value("${app.jwt.refresh-expiration-ms:604800000}") long refreshExpirationMs) {
         this.key = Keys.hmacShaKeyFor(secret.getBytes());
         this.expirationMs = expirationMs;
+        this.refreshExpirationMs = refreshExpirationMs;
+    }
+
+    public long getExpirationMs() {
+        return expirationMs;
+    }
+
+    public long getRefreshExpirationMs() {
+        return refreshExpirationMs;
     }
 
     /**

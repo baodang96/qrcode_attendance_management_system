@@ -368,30 +368,50 @@ export default function SessionsPage() {
     return () => clearInterval(intervalTimer);
   }, [qrModal?.id]);
 
-  // Effect quản lý bộ đếm ngược xoay vòng QR 15 giây và polling tiến độ điểm danh mỗi 3 giây khi chiếu QR (Tác giả: baodang96)
+  // Effect quản lý bộ đếm ngược xoay vòng QR động (theo QR_ROTATION_SECONDS từ server, mặc định 15s) và cập nhật chữ ký mới
   useEffect(() => {
     if (!qrModal || (qrModal.status !== 'ACTIVE' && qrModal.status !== 'REOPENED')) return;
-    // Bộ đếm nhịp mỗi 1 giây để giảm số giây còn lại trước khi xoay mã QR mới (tự đặt lại về 15 khi chạm 1)
-    const interval = setInterval(() => {
-      setSecondsRemaining(prev => (prev <= 1 ? 15 : prev - 1));
-    }, 1000);
 
-    // Poll session attendance count every 3 seconds for live real-time progress update
-    // Bộ định thời gọi API mỗi 3 giây để cập nhật trực tiếp số lượng sinh viên đã quét mã điểm danh
-    const pollInterval = setInterval(() => {
-      sessionService.getSession(qrModal.id).then(updated => {
-        // Đối tượng phiên điểm danh mới nhận từ server sau khi đã kiểm tra chuẩn hóa trạng thái hết hạn
+    const rotationSec = qrModal.qrRotationSeconds && qrModal.qrRotationSeconds > 0 ? qrModal.qrRotationSeconds : 15;
+    if (qrModal.qrSlotExpiresInSeconds && qrModal.qrSlotExpiresInSeconds > 0) {
+      setSecondsRemaining(qrModal.qrSlotExpiresInSeconds);
+    } else {
+      setSecondsRemaining(rotationSec);
+    }
+
+    const fetchFreshSession = () => {
+      sessionService.getDynamicQrToken(qrModal.id).then(updated => {
         const formatted = sessionService.checkAndUpdateStatus(updated);
         setQrModal(formatted);
+        if (formatted.qrSlotExpiresInSeconds && formatted.qrSlotExpiresInSeconds > 0) {
+          setSecondsRemaining(formatted.qrSlotExpiresInSeconds);
+        }
         setSessions(prev => prev.map(s => s.id === formatted.id ? formatted : s));
       }).catch(() => {});
-    }, 3000);
+    };
+
+    // Đồng bộ ngay khi mở modal để chắc chắn có chữ ký của khung thời gian hiện tại
+    fetchFreshSession();
+
+    // Bộ đếm nhịp mỗi 1 giây; khi chạm 1s sẽ gọi server lấy (qrSlot, qrSignature) của khung thời gian mới ngay lập tức
+    const interval = setInterval(() => {
+      setSecondsRemaining(prev => {
+        if (prev <= 1) {
+          fetchFreshSession();
+          return rotationSec;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    // Poll mỗi 3 giây để cập nhật tiến độ điểm danh realtime & đồng bộ chữ ký QR nếu lệch đồng hồ
+    const pollInterval = setInterval(fetchFreshSession, 3000);
 
     return () => {
       clearInterval(interval);
       clearInterval(pollInterval);
     };
-  }, [qrModal?.id, qrModal?.status]);
+  }, [qrModal?.id, qrModal?.status, qrModal?.qrRotationSeconds]);
 
   /**
    * Hàm xử lý tạo phiên điểm danh mới và bắt đầu trình chiếu mã QR lên màn hình.
@@ -1278,7 +1298,15 @@ export default function SessionsPage() {
                     </div>
                   ) : (
                     <>
-                      <QRCodeSVG value={`${window.location.origin}/scan?token=${qrModal.qrToken}#t=${secondsRemaining}`} size={230} level="H" />
+                      <QRCodeSVG
+                        value={
+                          qrModal.qrSlot != null && qrModal.qrSignature
+                            ? `${window.location.origin}/scan?token=${qrModal.qrToken}&slot=${qrModal.qrSlot}&sig=${qrModal.qrSignature}`
+                            : `${window.location.origin}/scan?token=${qrModal.qrToken}`
+                        }
+                        size={230}
+                        level="H"
+                      />
                       <div className="absolute -top-3 -right-3 bg-[#0055c9] text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow">
                         IUH SECURE
                       </div>

@@ -30,6 +30,14 @@ export interface SessionResponse {
   endedAt: string | null;
   // Chuỗi mã thông báo bảo mật dùng để sinh mã QR cho sinh viên quét
   qrToken: string;
+  // Chỉ số khung thời gian xoay vòng QR hiện tại (slot = floor(epochSeconds / qrRotationSeconds))
+  qrSlot?: number;
+  // Chữ ký HMAC-SHA256 tương ứng với cặp (qrToken, qrSlot)
+  qrSignature?: string;
+  // Chu kỳ xoay vòng mã QR tính bằng giây (cấu hình từ .env QR_ROTATION_SECONDS, mặc định 15s)
+  qrRotationSeconds?: number;
+  // Số giây còn lại trong khung thời gian hiện tại (đồng bộ từ server)
+  qrSlotExpiresInSeconds?: number;
   // Thời điểm hết hạn hiệu lực của mã QR hiện tại (chuỗi thời gian ISO)
   qrExpiresAt: string;
   // Trạng thái hiện tại của phiên điểm danh (Đang mở, Đã hết hạn, Đã đóng, hoặc Đang mở lại)
@@ -136,6 +144,15 @@ export const sessionService = {
   async getSession(id: string): Promise<SessionResponse> {
     // Biến cục bộ lưu phản hồi HTTP chứa thông tin chi tiết của phiên điểm danh cần tra cứu
     const response = await api.get<SessionResponse>(`/sessions/${id}`);
+    return response.data;
+  },
+
+  /**
+   * Lấy thông tin mã QR động hiện hành (qrSlot, qrSignature, qrRotationSeconds, qrSlotExpiresInSeconds)
+   * phục vụ xoay vòng chữ ký QR định kỳ theo cấu hình QR_ROTATION_SECONDS.
+   */
+  async getDynamicQrToken(id: string): Promise<SessionResponse> {
+    const response = await api.get<SessionResponse>(`/sessions/${id}/qr-token`);
     return response.data;
   },
 

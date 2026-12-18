@@ -92,8 +92,20 @@ public class SessionController {
         SessionResponse resp = sessionService.getSession(id);
         if (isStudent(authentication)) {
             resp.setQrToken(null);
+            resp.setQrSlot(null);
+            resp.setQrSignature(null);
         }
         return ResponseEntity.ok(resp);
+    }
+
+    /**
+     * API lấy mã QR động hiện hành (kèm qrSlot, qrSignature, qrRotationSeconds, qrSlotExpiresInSeconds)
+     * dành riêng cho Giảng viên / Admin khi trình chiếu mã QR xoay vòng theo chu kỳ cấu hình.
+     */
+    @GetMapping("/{id}/qr-token")
+    @PreAuthorize("hasAnyRole('ADMIN', 'LECTURER')")
+    public ResponseEntity<SessionResponse> getDynamicQrToken(@PathVariable String id) {
+        return ResponseEntity.ok(sessionService.getSession(id));
     }
 
     /**
@@ -106,10 +118,10 @@ public class SessionController {
     @GetMapping("/{id}/qrcode")
     @PreAuthorize("hasAnyRole('ADMIN', 'LECTURER')")
     public ResponseEntity<byte[]> getQrCodeImage(@PathVariable String id) {
-        // Thông tin phiên điểm danh được truy xuất để lấy chuỗi qrToken hiện hành
-        SessionResponse session = sessionService.getSession(id);
-        // Dữ liệu nhị phân của bức ảnh mã QR định dạng PNG được sinh ra từ qrToken
-        byte[] image = qrCodeService.generateQrCodeImage(session.getQrToken());
+        // Chuỗi nội dung mã QR động (token=...&slot=...&sig=...) của khung thời gian hiện tại
+        String signedPayload = sessionService.getSignedQrPayload(id);
+        // Dữ liệu nhị phân của bức ảnh mã QR định dạng PNG được sinh ra từ mã QR động
+        byte[] image = qrCodeService.generateQrCodeImage(signedPayload);
         return ResponseEntity.ok()
                 .contentType(MediaType.IMAGE_PNG)
                 .body(image);

@@ -8,6 +8,8 @@ package com.example.attendance.dto;
 public class LoginResponse {
     // Chuỗi JWT access token dùng để xác thực các yêu cầu API tiếp theo của người dùng
     private String accessToken;
+    // Chuỗi Refresh Token dùng để gia hạn Access Token khi hết hạn (mặc định 7 ngày)
+    private String refreshToken;
     // Mã định danh duy nhất của người dùng trong hệ thống
     private String userId;
     // Họ và tên hiển thị của người dùng
@@ -263,4 +265,8 @@ public class LoginResponse {
      * Tác giả: baodang96
      */
     public void setStatus(Boolean status) { this.status = status; }
+
+    public String getRefreshToken() { return refreshToken; }
+
+    public void setRefreshToken(String refreshToken) { this.refreshToken = refreshToken; }
 }

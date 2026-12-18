@@ -48,7 +48,8 @@ import java.util.stream.Collectors;
         "spring.main.allow-bean-definition-overriding=true",
         "SERVER_PORT=0",
         "JWT_SECRET=dGhpc19pc19hX3Zlcnlfc2VjdXJlX2p3dF9zZWNyZXRfa2V5XzIwMjZfZm9yX3Rlc3Rpbmc=",
-        "JWT_EXPIRATION_MS=86400000",
+        "JWT_EXPIRATION_MS=1800000",
+        "JWT_REFRESH_EXPIRATION_MS=604800000",
         "QR_DEFAULT_DURATION_MINUTES=15",
         "CORS_ALLOWED_ORIGINS=*",
         "app.firebase.credentials-path=nonexistent-firebase-test.json"

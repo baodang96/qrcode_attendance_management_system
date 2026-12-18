@@ -50,6 +50,13 @@ public class SessionService {
     private final NotificationService notificationService;
     // Dịch vụ xử lý lịch buổi học, tiết học và thời gian hiệu lực của lớp học phần
     private final CourseLessonService courseLessonService;
+    // Dịch vụ ký và xác thực mã QR động theo khung thời gian (HMAC-SHA256, cấu hình QR_ROTATION_SECONDS)
+    private DynamicQrTokenService dynamicQrTokenService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setDynamicQrTokenService(DynamicQrTokenService dynamicQrTokenService) {
+        this.dynamicQrTokenService = dynamicQrTokenService;
+    }
 
     /**
      * Khởi tạo SessionService với các repository và dịch vụ phụ thuộc thông qua Constructor Injection.
@@ -640,17 +647,43 @@ public class SessionService {
         if (qrToken == null || qrToken.trim().isEmpty()) {
             throw new ResourceNotFoundException("Mã QR không được để trống");
         }
-        // Chuỗi token sau khi loại bỏ khoảng trắng thừa ở hai đầu và bóc tách khỏi URL (nếu có)
+
+        if (dynamicQrTokenService != null) {
+            DynamicQrTokenService.ParsedQrInput parsed = dynamicQrTokenService.parseInput(qrToken);
+            if (parsed.pin()) {
+                String targetPin = parsed.token().substring(4).replaceAll("\\s+", "");
+                return sessionRepository.findAll().stream()
+                        .filter(s -> s.getStatus() == SessionStatus.ACTIVE || s.getStatus() == SessionStatus.REOPENED)
+                        .filter(s -> generatePinFromToken(s.getQrToken()).equals(targetPin))
+                        .findFirst()
+                        .orElseThrow(() -> new SessionExpiredException("Mã PIN không đúng hoặc phiên điểm danh đã đóng"));
+            }
+            if (parsed.token().isEmpty()) {
+                throw new ResourceNotFoundException("Mã QR hoặc PIN không hợp lệ");
+            }
+            ClassSession session = sessionRepository.findByQrToken(parsed.token())
+                    .orElseThrow(() -> new ResourceNotFoundException("Mã QR hoặc PIN không hợp lệ"));
+            // Kiểm tra chữ ký động & độ trễ khung thời gian {0, 1}
+            if (parsed.hasDynamicParams() || dynamicQrTokenService.isRequireDynamicSignature()) {
+                dynamicQrTokenService.verifySlotAndSignature(
+                        session.getQrToken(),
+                        parsed.slot(),
+                        parsed.signature(),
+                        courseLessonService.nowInstant()
+                );
+            }
+            return session;
+        }
+
+        // Fallback khi chạy unit test không tiêm DynamicQrTokenService
         String cleanToken = qrToken.trim();
         if (cleanToken.contains("token=")) {
-            // Mảng các phần chuỗi tách theo từ khóa "token=" khi sinh viên quét đường dẫn URL đầy đủ
             String[] parts = cleanToken.split("token=");
             if (parts.length > 1) {
-                cleanToken = parts[1].split("&")[0];
+                cleanToken = parts[1].split("&")[0].split("#")[0];
             }
         }
         if (cleanToken.startsWith("PIN_")) {
-            // Chuỗi mã PIN 6 chữ số đã loại bỏ tiền tố "PIN_" và mọi khoảng trắng để so khớp
             String targetPin = cleanToken.substring(4).replaceAll("\\s+", "");
             return sessionRepository.findAll().stream()
                     .filter(s -> s.getStatus() == SessionStatus.ACTIVE || s.getStatus() == SessionStatus.REOPENED)
@@ -658,10 +691,20 @@ public class SessionService {
                     .findFirst()
                     .orElseThrow(() -> new SessionExpiredException("Mã PIN không đúng hoặc phiên điểm danh đã đóng"));
         }
-        // Chuỗi mã QR token cuối cùng dùng để truy vấn chính xác phiên điểm danh trong cơ sở dữ liệu
         String finalToken = cleanToken;
         return sessionRepository.findByQrToken(finalToken)
                 .orElseThrow(() -> new ResourceNotFoundException("Mã QR hoặc PIN không hợp lệ"));
+    }
+
+    /**
+     * Tạo chuỗi nội dung QR đã ký chữ ký động (token=...&slot=...&sig=...) cho phiên điểm danh.
+     */
+    public String getSignedQrPayload(String sessionId) {
+        SessionResponse session = getSession(sessionId);
+        if (dynamicQrTokenService != null && session.getQrToken() != null) {
+            return dynamicQrTokenService.buildSignedQrPayload(session.getQrToken(), courseLessonService.nowInstant());
+        }
+        return session.getQrToken();
     }
 
     /**
@@ -727,6 +770,13 @@ public class SessionService {
         response.setGeofencingEnabled(session.isGeofencingEnabled());
         // Mốc thời gian hiện tại dùng để xác định phiên điểm danh còn có thể mở lại trong buổi học hay không
         Instant now = courseLessonService.nowInstant();
+        if (dynamicQrTokenService != null && session.getQrToken() != null) {
+            long slot = dynamicQrTokenService.currentSlot(now);
+            response.setQrSlot(slot);
+            response.setQrSignature(dynamicQrTokenService.signSlot(session.getQrToken(), slot));
+            response.setQrRotationSeconds(dynamicQrTokenService.getRotationSeconds());
+            response.setQrSlotExpiresInSeconds(dynamicQrTokenService.secondsRemainingInSlot(now));
+        }
         response.setCanReopen(courseLessonService.canSessionReopenWithinLesson(session, now));
         response.setReopenedAt(session.getReopenedAt());
         response.setHasReopened(session.getReopenedAt() != null);
