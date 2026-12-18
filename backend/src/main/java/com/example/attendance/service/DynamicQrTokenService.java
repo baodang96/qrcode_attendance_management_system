@@ -14,10 +14,15 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Dịch vụ sinh và xác thực mã QR động theo khung thời gian (Dynamic Signed QR — HMAC-SHA256).
- * Mỗi chu kỳ {@code app.qr.rotation-seconds} giây (mặc định 15 giây, cấu hình qua biến môi trường QR_ROTATION_SECONDS),
- * mã QR sẽ mang khung thời gian {@code slot = floor(epochSeconds / rotationSeconds)} và chữ ký HMAC-SHA256 tương ứng.
- * Khi xác thực, hệ thống chỉ chấp nhận độ trễ khung thời gian trong tập {0, 1} (khung hiện tại hoặc 1 khung liền trước)
+ * Dịch vụ sinh và xác thực mã QR động theo khung thời gian (Dynamic Signed QR —
+ * HMAC-SHA256).
+ * Mỗi chu kỳ {@code app.qr.rotation-seconds} giây (mặc định 15 giây, cấu hình
+ * qua biến môi trường QR_ROTATION_SECONDS),
+ * mã QR sẽ mang khung thời gian
+ * {@code slot = floor(epochSeconds / rotationSeconds)} và chữ ký HMAC-SHA256
+ * tương ứng.
+ * Khi xác thực, hệ thống chỉ chấp nhận độ trễ khung thời gian trong tập {0, 1}
+ * (khung hiện tại hoặc 1 khung liền trước)
  * và từ chối mọi mã QR cũ hơn hoặc bị giả mạo chữ ký.
  */
 @Service
@@ -52,7 +57,8 @@ public class DynamicQrTokenService {
     }
 
     /**
-     * Tính chỉ số khung thời gian hiện tại: slot = floor(epochSecond / rotationSeconds).
+     * Tính chỉ số khung thời gian hiện tại: slot = floor(epochSecond /
+     * rotationSeconds).
      */
     public long currentSlot(Instant now) {
         Instant ref = (now != null) ? now : Instant.now();
@@ -97,9 +103,11 @@ public class DynamicQrTokenService {
     }
 
     /**
-     * Xác thực khung thời gian (độ trễ cho phép {0, 1}) và chữ ký HMAC-SHA256 của mã QR.
+     * Xác thực khung thời gian (độ trễ cho phép {0, 1}) và chữ ký HMAC-SHA256 của
+     * mã QR.
      *
-     * @throws SessionExpiredException nếu mã QR đã quá khung thời gian cho phép {0, 1} hoặc chữ ký không hợp lệ
+     * @throws SessionExpiredException nếu mã QR đã quá khung thời gian cho phép {0,
+     *                                 1} hoặc chữ ký không hợp lệ
      */
     public void verifySlotAndSignature(String qrToken, Long providedSlot, String providedSig, Instant now) {
         if (providedSlot == null || providedSig == null || providedSig.isBlank()) {
@@ -112,7 +120,8 @@ public class DynamicQrTokenService {
         // Độ trễ khung thời gian cho phép đúng tập {0, 1}
         if (diff < 0 || diff > 1) {
             throw new SessionExpiredException(
-                    "Mã QR đã hết hiệu lực (quá thời gian xoay vòng " + rotationSeconds + " giây). Vui lòng quét mã QR mới trên màn hình!");
+                    "Mã QR đã hết hiệu lực (quá thời gian xoay vòng " + rotationSeconds
+                            + " giây). Vui lòng quét mã QR mới trên màn hình!");
         }
 
         String expectedSig = signSlot(qrToken, providedSlot);
@@ -171,7 +180,8 @@ public class DynamicQrTokenService {
     private Map<String, String> parseQueryParams(String query) {
         Map<String, String> map = new HashMap<>();
         for (String pair : query.split("&")) {
-            if (pair.isEmpty()) continue;
+            if (pair.isEmpty())
+                continue;
             int eq = pair.indexOf('=');
             if (eq > 0) {
                 String k = URLDecoder.decode(pair.substring(0, eq), StandardCharsets.UTF_8);
@@ -183,7 +193,8 @@ public class DynamicQrTokenService {
     }
 
     private Long parseLongOrNull(String val) {
-        if (val == null || val.isBlank()) return null;
+        if (val == null || val.isBlank())
+            return null;
         try {
             return Long.parseLong(val.trim());
         } catch (NumberFormatException e) {
@@ -196,6 +207,6 @@ public class DynamicQrTokenService {
             Long slot,
             String signature,
             boolean pin,
-            boolean hasDynamicParams
-    ) {}
+            boolean hasDynamicParams) {
+    }
 }
