@@ -62,6 +62,7 @@ jobs:
         working-directory: ai-service
         run: |
           pip install -r requirements.txt
+          python -c "from app.core.model_registry import registry; registry.load_all(); assert registry.loaded" || python -m training.run_all
           pytest -q
 
       - name: Validate Docker Compose (Backend, Frontend, AI, Redis, RabbitMQ, Caddy)
