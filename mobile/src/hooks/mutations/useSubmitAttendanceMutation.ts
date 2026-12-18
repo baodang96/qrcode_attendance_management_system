@@ -13,13 +13,23 @@ export function useSubmitAttendanceMutation() {
     mutationFn: async (rawToken: string) => {
       let tokenToUse = rawToken.trim();
 
-      // Extract token parameter if scanned string is a URL
-      if (tokenToUse.includes('token=')) {
-        const match = tokenToUse.match(/token=([^&#]+)/);
-        if (match) tokenToUse = match[1];
-      }
+      // Loại bỏ phần URL fragment (#...) nếu có
       if (tokenToUse.includes('#')) {
         tokenToUse = tokenToUse.split('#')[0];
+      }
+
+      // Giữ lại đầy đủ token, slot và sig (chữ ký HMAC động) nếu mã QR là URL hoặc query string
+      if (tokenToUse.includes('token=')) {
+        const queryStr = tokenToUse.includes('?') ? tokenToUse.split('?')[1] : tokenToUse;
+        const tokenMatch = queryStr.match(/(?:^|&)token=([^&]+)/);
+        const slotMatch = queryStr.match(/(?:^|&)slot=([^&]+)/);
+        const sigMatch = queryStr.match(/(?:^|&)sig=([^&]+)/);
+        if (tokenMatch) {
+          tokenToUse =
+            slotMatch && sigMatch
+              ? `token=${tokenMatch[1]}&slot=${slotMatch[1]}&sig=${sigMatch[1]}`
+              : tokenMatch[1];
+        }
       }
 
       // 🗺️ Lấy tọa độ GPS thiết bị (nếu người dùng cấp quyền)
