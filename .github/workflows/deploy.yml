@@ -19,7 +19,7 @@ on:
 
 jobs:
   ci:
-    name: Build & Verify (Backend & Frontend)
+    name: Build & Test (Backend, Frontend, AI Service & Compose)
     runs-on: ubuntu-latest
 
     steps:
@@ -34,9 +34,9 @@ jobs:
           cache: 'maven'
           cache-dependency-path: backend/pom.xml
 
-      - name: Compile Backend (Spring Boot)
+      - name: Build & Test Backend (Spring Boot + Redis/RabbitMQ Tests)
         working-directory: backend
-        run: mvn -B -DskipTests compile
+        run: mvn -B test
 
       - name: Set up Node.js 20
         uses: actions/setup-node@v4
@@ -50,6 +50,28 @@ jobs:
         run: |
           npm ci
           npm run build
+
+      - name: Set up Python 3.11 (AI Analytics Service)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: ai-service/requirements.txt
+
+      - name: Install & Test AI Analytics Service (FastAPI + ML)
+        working-directory: ai-service
+        run: |
+          pip install -r requirements.txt
+          python -c "from app.core.model_registry import registry; registry.load_all(); assert registry.loaded" || python -m training.run_all
+          pytest -q
+
+      - name: Validate Docker Compose (Backend, Frontend, AI, Redis, RabbitMQ, Caddy)
+        env:
+          DB_HOST: localhost
+          DB_PASSWORD: ci-placeholder-password
+          JWT_SECRET: ci-placeholder-jwt-secret-key-32-chars
+          DOMAIN: example.com
+        run: docker compose -f docker-compose.prod.yml config -q
 
   deploy:
     name: Deploy to AWS EC2
