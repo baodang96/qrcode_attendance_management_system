@@ -29,6 +29,14 @@ public class SessionResponse {
     private Instant endedAt;
     // Mã chuỗi token QR hiện tại dùng để sinh mã QR cho sinh viên quét điểm danh
     private String qrToken;
+    // Chỉ số khung thời gian xoay vòng QR hiện tại: slot = floor(epochSeconds / qrRotationSeconds)
+    private Long qrSlot;
+    // Chữ ký HMAC-SHA256 tương ứng với cặp (qrToken, qrSlot) để chống dùng lại QR cũ
+    private String qrSignature;
+    // Chu kỳ xoay vòng mã QR (tính bằng giây, cấu hình từ QR_ROTATION_SECONDS, mặc định 15 giây)
+    private Integer qrRotationSeconds;
+    // Số giây còn lại trong khung thời gian QR hiện tại (đồng bộ đếm ngược phía client)
+    private Integer qrSlotExpiresInSeconds;
     // Thời điểm hết hạn của mã qrToken hiện tại
     private Instant qrExpiresAt;
     // Trạng thái hoạt động hiện tại của phiên điểm danh (ví dụ: ACTIVE, CLOSED)
@@ -465,4 +473,16 @@ public class SessionResponse {
      * Tác giả: baodang96
      */
     public void setLessonEndTime(String lessonEndTime) { this.lessonEndTime = lessonEndTime; }
+
+    public Long getQrSlot() { return qrSlot; }
+    public void setQrSlot(Long qrSlot) { this.qrSlot = qrSlot; }
+
+    public String getQrSignature() { return qrSignature; }
+    public void setQrSignature(String qrSignature) { this.qrSignature = qrSignature; }
+
+    public Integer getQrRotationSeconds() { return qrRotationSeconds; }
+    public void setQrRotationSeconds(Integer qrRotationSeconds) { this.qrRotationSeconds = qrRotationSeconds; }
+
+    public Integer getQrSlotExpiresInSeconds() { return qrSlotExpiresInSeconds; }
+    public void setQrSlotExpiresInSeconds(Integer qrSlotExpiresInSeconds) { this.qrSlotExpiresInSeconds = qrSlotExpiresInSeconds; }
 }

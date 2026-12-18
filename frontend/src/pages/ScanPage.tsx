@@ -91,11 +91,17 @@ export default function ScanPage() {
    * Tác giả: baodang96
    */
   useEffect(() => {
-    // Biến cục bộ lưu giá trị mã token lấy từ tham số 'token' trên thanh địa chỉ URL
+    // Biến cục bộ lưu giá trị mã token, slot và chữ ký động lấy từ tham số trên thanh địa chỉ URL
     const urlToken = searchParams.get('token');
+    const urlSlot = searchParams.get('slot');
+    const urlSig = searchParams.get('sig');
     if (urlToken && !result && !submitting) {
-      setQrToken(urlToken);
-      handleSubmit(urlToken);
+      const signedPayload =
+        urlSlot && urlSig
+          ? `token=${urlToken}&slot=${urlSlot}&sig=${urlSig}`
+          : urlToken;
+      setQrToken(signedPayload);
+      handleSubmit(signedPayload);
     }
   }, [searchParams]);
 

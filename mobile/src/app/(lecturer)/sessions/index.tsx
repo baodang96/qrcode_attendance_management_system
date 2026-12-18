@@ -97,10 +97,30 @@ export default function LecturerSessionsScreen() {
       });
   }, []);
 
-  // Reset showPinCode when QR modal session changes
+  // Reset showPinCode when QR modal session changes & poll fresh dynamic QR slot/signature every 3s
   useEffect(() => {
     setShowPinCode(false);
-  }, [qrModalSession?.id]);
+    if (!qrModalSession || (qrModalSession.status !== 'ACTIVE' && qrModalSession.status !== 'REOPENED')) {
+      return;
+    }
+    let cancelled = false;
+    const refreshDynamicQr = () => {
+      api
+        .get<SessionResponse>(`/sessions/${qrModalSession.id}/qr-token`)
+        .then((res) => {
+          if (!cancelled && res.data) {
+            setQrModalSession(res.data);
+          }
+        })
+        .catch(() => {});
+    };
+    refreshDynamicQr();
+    const timer = setInterval(refreshDynamicQr, 3000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [qrModalSession?.id, qrModalSession?.status]);
 
   // Chỉ các lớp thuộc học kỳ đang hoạt động (isActive !== false)
   const activeClassGroups = useMemo(() => {
@@ -716,7 +736,11 @@ export default function LecturerSessionsScreen() {
             {/* QR Box */}
             <View className="p-4 bg-white rounded-3xl border border-gray-200 shadow-lg mb-3 items-center justify-center">
               <QRCode
-                value={qrModalSession.qrToken || `IUH_ATTENDANCE:${qrModalSession.id}`}
+                value={
+                  qrModalSession.qrToken && qrModalSession.qrSlot != null && qrModalSession.qrSignature
+                    ? `token=${qrModalSession.qrToken}&slot=${qrModalSession.qrSlot}&sig=${qrModalSession.qrSignature}`
+                    : qrModalSession.qrToken || `IUH_ATTENDANCE:${qrModalSession.id}`
+                }
                 size={QR_SIZE}
                 color="#022448"
               />
