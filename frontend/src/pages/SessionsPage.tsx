@@ -1369,10 +1369,6 @@ export default function SessionsPage() {
                     </p>
                   </div>
                   <div className="bg-[#f0f4fc] p-3 rounded-xl border border-iuh-200 text-center">
-                    <p className="text-[10px] text-[#64748b] font-bold uppercase">Chống Screen Shot</p>
-                    <p className="text-xs font-bold text-[#065f46] mt-1">Đang Bật (Active)</p>
-                  </div>
-                  <div className="bg-[#f0f4fc] p-3 rounded-xl border border-iuh-200 text-center">
                     <p className="text-[10px] text-[#64748b] font-bold uppercase">Ràng Buộc Thiết Bị</p>
                     <p className="text-xs font-bold text-[#0055c9] mt-1">1 Máy / 1 MSSV</p>
                   </div>

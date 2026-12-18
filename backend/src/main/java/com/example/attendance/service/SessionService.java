@@ -52,10 +52,24 @@ public class SessionService {
     private final CourseLessonService courseLessonService;
     // Dịch vụ ký và xác thực mã QR động theo khung thời gian (HMAC-SHA256, cấu hình QR_ROTATION_SECONDS)
     private DynamicQrTokenService dynamicQrTokenService;
+    // Dịch vụ Redis cache phiên QR đang mở và ánh xạ mã PIN 6 số tốc độ cao
+    private RedisQrSessionCacheService redisQrSessionCacheService;
+    // Dịch vụ xóa cache báo cáo chuyên cần & dự báo AI khi trạng thái phiên thay đổi
+    private CacheInvalidationService cacheInvalidationService;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setDynamicQrTokenService(DynamicQrTokenService dynamicQrTokenService) {
         this.dynamicQrTokenService = dynamicQrTokenService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setRedisQrSessionCacheService(RedisQrSessionCacheService redisQrSessionCacheService) {
+        this.redisQrSessionCacheService = redisQrSessionCacheService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCacheInvalidationService(CacheInvalidationService cacheInvalidationService) {
+        this.cacheInvalidationService = cacheInvalidationService;
     }
 
     /**
@@ -178,6 +192,12 @@ public class SessionService {
             session.setMaxRadiusMeters(request.getMaxRadiusMeters() != null ? request.getMaxRadiusMeters() : 100.0);
         }
         session = sessionRepository.save(session);
+        if (redisQrSessionCacheService != null) {
+            redisQrSessionCacheService.cacheActiveSession(session, now);
+        }
+        if (cacheInvalidationService != null) {
+            cacheInvalidationService.evictCourseLessonCaches(course.getId());
+        }
 
         // Gửi push notification đến tất cả sinh viên trong lớp
         try {
@@ -242,6 +262,12 @@ public class SessionService {
                     session.setStatus(SessionStatus.CLOSED);
                 }
                 sessionRepository.save(session);
+                if (redisQrSessionCacheService != null) {
+                    redisQrSessionCacheService.evictActiveSession(session);
+                }
+                if (cacheInvalidationService != null && session.getCourse() != null) {
+                    cacheInvalidationService.evictCourseAttendanceCaches(session.getCourse().getId());
+                }
             }
         }
 
@@ -254,6 +280,12 @@ public class SessionService {
                 session.setStatus(SessionStatus.CLOSED);
                 session.setEndedAt(session.getQrExpiresAt());
                 sessionRepository.save(session);
+                if (redisQrSessionCacheService != null) {
+                    redisQrSessionCacheService.evictActiveSession(session);
+                }
+                if (cacheInvalidationService != null && session.getCourse() != null) {
+                    cacheInvalidationService.evictCourseAttendanceCaches(session.getCourse().getId());
+                }
             }
         }
 
@@ -265,6 +297,12 @@ public class SessionService {
             if (!courseLessonService.canSessionReopenWithinLesson(session, now)) {
                 session.setStatus(SessionStatus.CLOSED);
                 sessionRepository.save(session);
+                if (redisQrSessionCacheService != null) {
+                    redisQrSessionCacheService.evictActiveSession(session);
+                }
+                if (cacheInvalidationService != null && session.getCourse() != null) {
+                    cacheInvalidationService.evictCourseAttendanceCaches(session.getCourse().getId());
+                }
             }
         }
     }
@@ -394,6 +432,7 @@ public class SessionService {
             }
         }
 
+        String oldQrToken = session.getQrToken();
         session.setQrToken(newQrToken);
         session.setQrExpiresAt(newExpiresAt);
         session.setReopenedAt(now);
@@ -412,6 +451,18 @@ public class SessionService {
         }
 
         session = sessionRepository.save(session);
+        if (redisQrSessionCacheService != null) {
+            if (oldQrToken != null && !oldQrToken.equals(newQrToken)) {
+                ClassSession oldRef = new ClassSession();
+                oldRef.setId(session.getId());
+                oldRef.setQrToken(oldQrToken);
+                redisQrSessionCacheService.evictActiveSession(oldRef);
+            }
+            redisQrSessionCacheService.cacheActiveSession(session, now);
+        }
+        if (cacheInvalidationService != null && session.getCourse() != null) {
+            cacheInvalidationService.evictCourseLessonCaches(session.getCourse().getId());
+        }
 
         // Gửi push notification khi mở lại phiên
         try {
@@ -531,6 +582,13 @@ public class SessionService {
             session.setQrExpiresAt(now);
         }
         session = sessionRepository.save(session);
+        if (redisQrSessionCacheService != null) {
+            redisQrSessionCacheService.evictActiveSession(session);
+        }
+        if (cacheInvalidationService != null && session.getCourse() != null) {
+            cacheInvalidationService.evictCourseAttendanceCaches(session.getCourse().getId());
+            cacheInvalidationService.evictCourseLessonCaches(session.getCourse().getId());
+        }
 
         return toResponse(session);
     }
@@ -652,6 +710,16 @@ public class SessionService {
             DynamicQrTokenService.ParsedQrInput parsed = dynamicQrTokenService.parseInput(qrToken);
             if (parsed.pin()) {
                 String targetPin = parsed.token().substring(4).replaceAll("\\s+", "");
+                if (redisQrSessionCacheService != null) {
+                    var cachedTokenOpt = redisQrSessionCacheService.resolveQrTokenByPin(targetPin);
+                    if (cachedTokenOpt.isPresent()) {
+                        var byToken = sessionRepository.findByQrToken(cachedTokenOpt.get());
+                        if (byToken.isPresent()
+                                && (byToken.get().getStatus() == SessionStatus.ACTIVE || byToken.get().getStatus() == SessionStatus.REOPENED)) {
+                            return byToken.get();
+                        }
+                    }
+                }
                 return sessionRepository.findAll().stream()
                         .filter(s -> s.getStatus() == SessionStatus.ACTIVE || s.getStatus() == SessionStatus.REOPENED)
                         .filter(s -> generatePinFromToken(s.getQrToken()).equals(targetPin))
@@ -661,8 +729,21 @@ public class SessionService {
             if (parsed.token().isEmpty()) {
                 throw new ResourceNotFoundException("Mã QR hoặc PIN không hợp lệ");
             }
-            ClassSession session = sessionRepository.findByQrToken(parsed.token())
-                    .orElseThrow(() -> new ResourceNotFoundException("Mã QR hoặc PIN không hợp lệ"));
+            ClassSession session = null;
+            if (redisQrSessionCacheService != null) {
+                var cached = redisQrSessionCacheService.getCachedSessionByToken(parsed.token());
+                if (cached.isPresent()) {
+                    session = sessionRepository.findById(cached.get().sessionId()).orElse(null);
+                }
+            }
+            if (session == null) {
+                session = sessionRepository.findByQrToken(parsed.token())
+                        .orElseThrow(() -> new ResourceNotFoundException("Mã QR hoặc PIN không hợp lệ"));
+                if (redisQrSessionCacheService != null
+                        && (session.getStatus() == SessionStatus.ACTIVE || session.getStatus() == SessionStatus.REOPENED)) {
+                    redisQrSessionCacheService.cacheActiveSession(session, courseLessonService.nowInstant());
+                }
+            }
             // Kiểm tra chữ ký động & độ trễ khung thời gian {0, 1}
             if (parsed.hasDynamicParams() || dynamicQrTokenService.isRequireDynamicSignature()) {
                 dynamicQrTokenService.verifySlotAndSignature(

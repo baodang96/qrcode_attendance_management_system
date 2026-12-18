@@ -3,6 +3,8 @@ package com.example.attendance.service;
 import com.example.attendance.dto.NotificationResponse;
 import com.example.attendance.entity.NotificationLog;
 import com.example.attendance.entity.User;
+import com.example.attendance.messaging.NotificationPushMessage;
+import com.example.attendance.messaging.NotificationQueuePublisher;
 import com.example.attendance.repository.NotificationLogRepository;
 import com.example.attendance.repository.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -17,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -51,6 +54,14 @@ public class NotificationService {
 
     // Template phát bản tin WebSocket STOMP tới hàng đợi thông báo theo thời gian thực (tùy chọn)
     private final SimpMessagingTemplate messagingTemplate;
+
+    // Publisher đẩy FCM/Expo Push Notification hàng loạt qua RabbitMQ (có Retry + DLQ)
+    private NotificationQueuePublisher notificationQueuePublisher;
+
+    @Autowired(required = false)
+    public void setNotificationQueuePublisher(NotificationQueuePublisher notificationQueuePublisher) {
+        this.notificationQueuePublisher = notificationQueuePublisher;
+    }
 
     /**
      * Hàm khởi tạo dịch vụ NotificationService tương thích ngược 5 tham số.
@@ -221,7 +232,7 @@ public class NotificationService {
             for (Map.Entry<Long, NotificationResponse> entry : realtimePayloads) {
                 broadcastRealtimeNotification(entry.getKey(), entry.getValue());
             }
-            dispatchMulticastSafe(tokens, title, body, data, userIds.size() + " users");
+            dispatchBulkPushAsyncOrFallback(tokens, type, title, body, data, userIds.size() + " users");
         });
     }
 
@@ -278,6 +289,28 @@ public class NotificationService {
                 "sentCount", sentCount,
                 "message", summary
         );
+    }
+
+    private void dispatchBulkPushAsyncOrFallback(
+            List<String> tokens, String type, String title, String body, Map<String, String> data, String targetDesc) {
+        if (tokens == null || tokens.isEmpty()) {
+            return;
+        }
+        if (notificationQueuePublisher != null && notificationQueuePublisher.isEnabled()) {
+            NotificationPushMessage msg = new NotificationPushMessage(
+                    List.copyOf(tokens),
+                    type,
+                    title,
+                    body,
+                    data != null ? Map.copyOf(data) : Map.of(),
+                    targetDesc,
+                    Instant.now()
+            );
+            if (notificationQueuePublisher.publishPushNotification(msg)) {
+                return;
+            }
+        }
+        dispatchMulticastSafe(tokens, title, body, data, targetDesc);
     }
 
     private void dispatchMulticastSafe(List<String> tokens, String title, String body, Map<String, String> data, String targetDesc) {

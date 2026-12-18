@@ -1,5 +1,6 @@
 package com.example.attendance.service;
 
+import com.example.attendance.config.CacheNames;
 import com.example.attendance.dto.CourseLessonDto;
 import com.example.attendance.dto.ScheduleConflictCheckDtos.LecturerClassCheckItem;
 import com.example.attendance.dto.ScheduleConflictCheckDtos.LecturerConflictDto;
@@ -12,6 +13,8 @@ import com.example.attendance.entity.StudentEnrollment;
 import com.example.attendance.entity.StudyPeriod;
 import com.example.attendance.entity.User;
 import com.example.attendance.exception.ResourceNotFoundException;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.security.access.AccessDeniedException;
 import com.example.attendance.repository.AttendanceRecordRepository;
 import com.example.attendance.repository.ClassSessionRepository;
@@ -201,6 +204,7 @@ public class CourseLessonService {
      *
      * @author baodang96
      */
+    @Cacheable(value = CacheNames.STUDY_PERIODS, key = "'all'")
     public List<StudyPeriod> getAllStudyPeriods() {
         return new ArrayList<>(getPeriodMap().values());
     }
@@ -495,6 +499,7 @@ public class CourseLessonService {
     }
 
     @Transactional
+    @CacheEvict(value = CacheNames.COURSE_LESSONS, key = "#course.id", condition = "#course != null && #course.id != null")
     public List<CourseLesson> createLessonsForCourse(Course course, List<CourseLessonDto> lessonDtos) {
         List<CourseLessonDto> sorted = validateLessonDtos(
                 course.getTotalSessions(),
@@ -760,6 +765,7 @@ public class CourseLessonService {
      * @author baodang96
      */
     @Transactional
+    @CacheEvict(value = CacheNames.COURSE_LESSONS, key = "#courseId", condition = "#courseId != null")
     public List<CourseLessonDto> updateLessonSchedule(Long courseId, Long lessonId, LocalDate newDate, Integer newStartPeriod) {
         // Thực thể lớp học phần truy vấn theo courseId (ném ngoại lệ nếu không tồn tại)
         Course course = courseRepository.findById(courseId)
@@ -896,6 +902,7 @@ public class CourseLessonService {
      * Tự động đánh lại thứ tự lessonOrder 1..N cho các buổi còn lại và cập nhật lại totalSessions, totalPeriods của lớp học phần.
      */
     @Transactional
+    @CacheEvict(value = CacheNames.COURSE_LESSONS, key = "#courseId", condition = "#courseId != null")
     public List<CourseLessonDto> deleteLesson(Long courseId, Long lessonId) {
         Course course = courseRepository.findById(courseId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học phần: " + courseId));
@@ -971,6 +978,7 @@ public class CourseLessonService {
      * @author baodang96
      */
     @Transactional(readOnly = true)
+    @Cacheable(value = CacheNames.COURSE_LESSONS, key = "#courseId", condition = "#courseId != null")
     public List<CourseLessonDto> getLessonsForCourse(Long courseId) {
         // Danh sách các buổi học của lớp được sắp xếp tăng dần theo thứ tự buổi
         List<CourseLesson> lessons = lessonRepository.findByCourseIdOrderByLessonOrderAsc(courseId);

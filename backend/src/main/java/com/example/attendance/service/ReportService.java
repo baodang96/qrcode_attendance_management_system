@@ -1,11 +1,13 @@
 package com.example.attendance.service;
 
+import com.example.attendance.config.CacheNames;
 import com.example.attendance.dto.ReportResponse;
 import com.example.attendance.entity.Course;
 import com.example.attendance.entity.ClassSession;
 import com.example.attendance.entity.SessionStatus;
 import com.example.attendance.exception.ResourceNotFoundException;
 import com.example.attendance.repository.*;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -58,6 +60,7 @@ public class ReportService {
      * Tác giả: baodang96
      * @author baodang96
      */
+    @Cacheable(value = CacheNames.CLASS_REPORTS, key = "#classGroupId", condition = "#classGroupId != null")
     public ReportResponse getReportForClassGroup(String classGroupId) {
         // Mã định danh lớp học phần dạng số nguyên được phân tích từ tham số chuỗi đầu vào
         Long cid = parseLong(classGroupId);
@@ -168,6 +171,7 @@ public class ReportService {
      * Tác giả: baodang96
      * @author baodang96
      */
+    @Cacheable(value = CacheNames.LECTURER_REPORTS, key = "#lecturerId", condition = "#lecturerId != null")
     public List<ReportResponse> getReportsForLecturer(String lecturerId) {
         // ID giảng viên kiểu số nguyên được chuyển đổi từ tham số chuỗi lecturerId
         Long lid = parseLong(lecturerId);
@@ -185,6 +189,7 @@ public class ReportService {
      * Tác giả: baodang96
      * @author baodang96
      */
+    @Cacheable(value = CacheNames.ALL_REPORTS, key = "'all'")
     public List<ReportResponse> getAllReports() {
         return courseRepository.findAll().stream()
                 .map(course -> getReportForClassGroup(String.valueOf(course.getId())))
