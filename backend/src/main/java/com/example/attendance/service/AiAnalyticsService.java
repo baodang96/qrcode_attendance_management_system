@@ -1,5 +1,6 @@
 package com.example.attendance.service;
 
+import com.example.attendance.config.CacheNames;
 import com.example.attendance.dto.AiAnalyticsDtos.*;
 import com.example.attendance.entity.*;
 import com.example.attendance.exception.ResourceNotFoundException;
@@ -7,6 +8,7 @@ import com.example.attendance.repository.*;
 import com.example.attendance.util.GeoUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -52,6 +54,7 @@ public class AiAnalyticsService {
         return aiClient.isAvailable();
     }
 
+    @Cacheable(value = CacheNames.AI_MODELS_METRICS, key = "'metrics'", unless = "#result == null || !Boolean.TRUE.equals(#result.get('aiServiceAvailable'))")
     public Map<String, Object> getModelsMetrics() {
         Optional<Map<String, Object>> metrics = aiClient.getModelsMetrics();
         if (metrics.isPresent()) {
@@ -69,6 +72,7 @@ public class AiAnalyticsService {
      * Predict early exam-ban risk for all enrolled students in a course.
      */
     @Transactional(readOnly = true)
+    @Cacheable(value = CacheNames.AI_COURSE_RISK, key = "#courseId", condition = "#courseId != null", unless = "#result == null || !#result.isAiServiceAvailable()")
     public CourseRiskReportDto getCourseRiskPredictions(Long courseId) {
         Course course = courseRepository.findById(courseId)
                 .orElseThrow(() -> new ResourceNotFoundException("Course not found: " + courseId));

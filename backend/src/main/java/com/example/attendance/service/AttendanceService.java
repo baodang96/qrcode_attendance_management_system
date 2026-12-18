@@ -4,11 +4,16 @@ import com.example.attendance.dto.AttendanceResponse;
 import com.example.attendance.entity.*;
 import com.example.attendance.exception.DuplicateAttendanceException;
 import com.example.attendance.exception.ResourceNotFoundException;
+import com.example.attendance.messaging.AttendanceEventPublisher;
+import com.example.attendance.messaging.AttendanceRecordedEvent;
 import com.example.attendance.repository.*;
 import com.example.attendance.util.GeoUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -38,10 +43,31 @@ public class AttendanceService {
     private final AttendanceScoreService scoreService;
     // Dịch vụ AI tự huấn luyện chấm điểm gian lận điểm danh (tùy chọn, không làm gián đoạn luồng chính)
     private AiAnalyticsService aiAnalyticsService;
+    // Dịch vụ Redis chống quét trùng sinh viên (Set) và chống trùng Device ID (Hash HSETNX) tốc độ cao
+    private RedisQrSessionCacheService redisQrSessionCacheService;
+    // Publisher đẩy sự kiện attendance.recorded vào RabbitMQ để xử lý AI + tính điểm chuyên cần bất đồng bộ
+    private AttendanceEventPublisher attendanceEventPublisher;
+    // Dịch vụ xóa cache báo cáo & dự báo AI trong Redis khi dữ liệu điểm danh thay đổi
+    private CacheInvalidationService cacheInvalidationService;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setAiAnalyticsService(AiAnalyticsService aiAnalyticsService) {
         this.aiAnalyticsService = aiAnalyticsService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setRedisQrSessionCacheService(RedisQrSessionCacheService redisQrSessionCacheService) {
+        this.redisQrSessionCacheService = redisQrSessionCacheService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setAttendanceEventPublisher(AttendanceEventPublisher attendanceEventPublisher) {
+        this.attendanceEventPublisher = attendanceEventPublisher;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCacheInvalidationService(CacheInvalidationService cacheInvalidationService) {
+        this.cacheInvalidationService = cacheInvalidationService;
     }
 
     /**
@@ -167,14 +193,40 @@ public class AttendanceService {
             }
         }
 
-        // Kiểm tra trùng Device ID trong cùng session (Mỗi session chỉ cho phép 1 Device ID điểm danh duy nhất)
-        if (deviceId != null && !deviceId.trim().isEmpty()) {
-            // Bản ghi điểm danh trước đó (nếu có) đã sử dụng cùng mã thiết bị trong phiên học này
-            Optional<AttendanceRecord> existingDeviceRecord = attendanceRecordRepository.findFirstBySessionIdAndDeviceId(session.getId(), deviceId.trim());
+        // Kiểm tra trùng Device ID trong cùng session (ưu tiên khóa atomic trên Redis Hash HSETNX, fallback DB)
+        boolean acquiredDeviceLock = false;
+        boolean acquiredStudentLock = false;
+        String normalizedDeviceId = (deviceId != null && !deviceId.trim().isEmpty()) ? deviceId.trim() : null;
+
+        if (normalizedDeviceId != null) {
+            if (redisQrSessionCacheService != null && redisQrSessionCacheService.isAvailable()) {
+                var deviceLockOpt = redisQrSessionCacheService.tryAcquireDeviceForSession(
+                        session.getId(),
+                        normalizedDeviceId,
+                        student.getId(),
+                        student.getName(),
+                        student.getStudentCode()
+                );
+                if (deviceLockOpt.isPresent()) {
+                    var lock = deviceLockOpt.get();
+                    if (!lock.acquired()) {
+                        String codeSuffix = (lock.ownerStudentCode() != null && !lock.ownerStudentCode().isEmpty())
+                                ? " - MSSV: " + lock.ownerStudentCode()
+                                : "";
+                        throw new IllegalArgumentException("Thiết bị này đã được sử dụng để điểm danh cho sinh viên khác (" +
+                                lock.ownerName() + codeSuffix +
+                                ") trong buổi học này! Mỗi thiết bị chỉ được phép điểm danh cho 1 tài khoản sinh viên duy nhất.");
+                    }
+                    acquiredDeviceLock = true;
+                }
+            }
+            // Kiểm tra bổ sung dưới DB (bảo vệ khi Redis khởi động lại giữa phiên hoặc bị tắt)
+            Optional<AttendanceRecord> existingDeviceRecord = attendanceRecordRepository.findFirstBySessionIdAndDeviceId(session.getId(), normalizedDeviceId);
             if (existingDeviceRecord.isPresent() && !existingDeviceRecord.get().getStudent().getId().equals(student.getId())) {
-                // Sinh viên khác đã dùng thiết bị này để điểm danh trước đó trong cùng buổi học
+                if (acquiredDeviceLock) {
+                    redisQrSessionCacheService.releaseDeviceForSession(session.getId(), normalizedDeviceId);
+                }
                 User otherStudent = existingDeviceRecord.get().getStudent();
-                // Hậu tố hiển thị mã số sinh viên của tài khoản đã dùng thiết bị này để thông báo lỗi rõ ràng
                 String codeSuffix = (otherStudent.getStudentCode() != null && !otherStudent.getStudentCode().isEmpty())
                         ? " - MSSV: " + otherStudent.getStudentCode()
                         : "";
@@ -184,8 +236,25 @@ public class AttendanceService {
             }
         }
 
-        // Check for duplicate
+        // Chống điểm danh trùng theo (sessionId, studentId): khóa atomic trên Redis Set (SADD), fallback DB
+        if (redisQrSessionCacheService != null && redisQrSessionCacheService.isAvailable()) {
+            var studentLockOpt = redisQrSessionCacheService.tryAcquireStudentCheckIn(session.getId(), student.getId());
+            if (studentLockOpt.isPresent()) {
+                if (!studentLockOpt.get()) {
+                    if (acquiredDeviceLock) {
+                        redisQrSessionCacheService.releaseDeviceForSession(session.getId(), normalizedDeviceId);
+                    }
+                    throw new DuplicateAttendanceException("Attendance already recorded for this session");
+                }
+                acquiredStudentLock = true;
+            }
+        }
+
+        // Check for duplicate in DB
         if (attendanceRecordRepository.existsBySessionIdAndStudentId(session.getId(), student.getId())) {
+            if (acquiredDeviceLock) {
+                redisQrSessionCacheService.releaseDeviceForSession(session.getId(), normalizedDeviceId);
+            }
             throw new DuplicateAttendanceException("Attendance already recorded for this session");
         }
 
@@ -200,22 +269,41 @@ public class AttendanceService {
             record.setLongitude(studentLon);
             record.setDistanceMeters(distanceMeters);
         }
-        if (deviceId != null && !deviceId.trim().isEmpty()) {
-            record.setDeviceId(deviceId.trim());
+        if (normalizedDeviceId != null) {
+            record.setDeviceId(normalizedDeviceId);
         }
-        record = attendanceRecordRepository.save(record);
-
-        // Chấm điểm gian lận AI theo thời gian thực (an toàn, không chặn điểm danh nếu ai-service tắt)
-        if (aiAnalyticsService != null) {
-            boolean usedPin = qrToken != null && qrToken.trim().toUpperCase().startsWith("PIN_");
-            aiAnalyticsService.scoreSingleRecordQuietly(record, usedPin);
-        }
-
-        // Recalculate score if feature enabled
         try {
-            scoreService.calculateScoresForSession(session.getId() != null ? session.getId().toString() : null);
-        } catch (Exception e) {
-            // Ignore if scoring not configured
+            record = attendanceRecordRepository.save(record);
+        } catch (RuntimeException ex) {
+            if (acquiredStudentLock) {
+                redisQrSessionCacheService.releaseStudentCheckIn(session.getId(), student.getId());
+            }
+            if (acquiredDeviceLock) {
+                redisQrSessionCacheService.releaseDeviceForSession(session.getId(), normalizedDeviceId);
+            }
+            throw ex;
+        }
+
+        final boolean usedPin = qrToken != null && qrToken.trim().toUpperCase().startsWith("PIN_");
+        final Long savedRecordId = record.getId();
+        final Long sessionId = session.getId();
+        final Long courseId = session.getCourse() != null ? session.getCourse().getId() : null;
+        final Long studentDbId = student.getId();
+        final AttendanceRecord savedRecord = record;
+
+        if (attendanceEventPublisher != null && attendanceEventPublisher.isEnabled()) {
+            // Đẩy sự kiện attendance.recorded sang RabbitMQ sau khi transaction commit thành công
+            runAfterCommit(() -> {
+                AttendanceRecordedEvent event = new AttendanceRecordedEvent(
+                        savedRecordId, sessionId, courseId, studentDbId, usedPin, Instant.now());
+                boolean published = attendanceEventPublisher.publishAttendanceRecorded(event);
+                if (!published) {
+                    runPostAttendanceFallback(savedRecord, sessionId, courseId, usedPin);
+                }
+            });
+        } else {
+            // Fallback đồng bộ khi RabbitMQ tắt (test profile / môi trường không có broker)
+            runPostAttendanceFallback(savedRecord, sessionId, courseId, usedPin);
         }
 
         // Thông điệp phản hồi kết quả điểm danh trả về cho ứng dụng phía sinh viên
@@ -334,7 +422,38 @@ public class AttendanceService {
             // Ignore if scoring not configured
         }
 
+        if (cacheInvalidationService != null && session.getCourse() != null) {
+            cacheInvalidationService.evictCourseAttendanceCaches(session.getCourse().getId());
+        }
+
         return toResponse(record, "Attendance updated successfully");
+    }
+
+    private void runPostAttendanceFallback(AttendanceRecord record, Long sessionId, Long courseId, boolean usedPin) {
+        if (aiAnalyticsService != null) {
+            aiAnalyticsService.scoreSingleRecordQuietly(record, usedPin);
+        }
+        try {
+            scoreService.calculateScoresForSession(sessionId != null ? sessionId.toString() : null);
+        } catch (Exception e) {
+            // Ignore if scoring not configured
+        }
+        if (cacheInvalidationService != null) {
+            cacheInvalidationService.evictCourseAttendanceCaches(courseId);
+        }
+    }
+
+    private void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
     }
 
     /**

@@ -40,6 +40,14 @@ public class AttendanceScoreService {
     // Repository quản lý truy vấn thông tin tài khoản người dùng (sinh viên, giảng viên)
     private final UserRepository userRepository;
 
+    // Dịch vụ xóa cache báo cáo & dự báo AI trong Redis khi giảng viên điều chỉnh điểm chuyên cần
+    private CacheInvalidationService cacheInvalidationService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCacheInvalidationService(CacheInvalidationService cacheInvalidationService) {
+        this.cacheInvalidationService = cacheInvalidationService;
+    }
+
     /**
      * Hàm khởi tạo dịch vụ AttendanceScoreService với các dependency repository cần thiết
      * thông qua cơ chế Constructor Injection của Spring.
@@ -364,6 +372,9 @@ public class AttendanceScoreService {
         score.setAdjustedBy(lecturer);
 
         score = scoreRepository.save(score);
+        if (cacheInvalidationService != null && session.getCourse() != null) {
+            cacheInvalidationService.evictCourseAttendanceCaches(session.getCourse().getId());
+        }
         return toScoreResponse(score);
     }
 

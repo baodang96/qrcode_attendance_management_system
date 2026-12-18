@@ -142,6 +142,20 @@
       <groupId>software.amazon.awssdk</groupId>
       <artifactId>s3</artifactId>
     </dependency>
+    <!-- Redis & Spring Cache: Lưu bộ nhớ đệm (Cache báo cáo, AI, lịch học, học kỳ) và chống trùng điểm danh QR tốc độ cao -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-data-redis</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-cache</artifactId>
+    </dependency>
+    <!-- RabbitMQ (AMQP): Xử lý bất đồng bộ sự kiện điểm danh (AI fraud + tính điểm) và hàng đợi gửi FCM Push Notification có Retry/DLQ -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-amqp</artifactId>
+    </dependency>
   </dependencies>
   <!-- Quản lý phiên bản đồng bộ cho AWS SDK v2 -->
   <dependencyManagement>

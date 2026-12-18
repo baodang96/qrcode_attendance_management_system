@@ -8,7 +8,9 @@ import com.example.attendance.entity.User;
 import com.example.attendance.repository.CourseRepository;
 import com.example.attendance.repository.SemesterRepository;
 import com.example.attendance.repository.StudentEnrollmentRepository;
+import com.example.attendance.service.SemesterService;
 import com.example.attendance.service.UserService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -36,6 +38,13 @@ public class SemesterController {
     private final StudentEnrollmentRepository studentEnrollmentRepository;
     // Repository truy vấn danh sách lớp học phần của giảng viên để lọc các học kỳ có giảng dạy
     private final CourseRepository courseRepository;
+    // Dịch vụ học kỳ tích hợp Redis Cache (tùy chọn để tương thích ngược với unit test)
+    private SemesterService semesterService;
+
+    @Autowired(required = false)
+    public void setSemesterService(SemesterService semesterService) {
+        this.semesterService = semesterService;
+    }
 
     /**
      * Khởi tạo SemesterController với đầy đủ các repository và service cần thiết qua Constructor Injection.
@@ -81,7 +90,7 @@ public class SemesterController {
                 if (user != null && user.getRole() == Role.ADMIN) {
                     isAdmin = true;
                     // Quản trị viên: load toàn bộ học kì có trong hệ thống (kể cả tương lai)
-                    list = semesterRepository.findAllByOrderByIdAsc();
+                    list = getAllSemestersCached();
                 } else if (user != null && user.getRole() == Role.STUDENT) {
                     // Sinh viên: chỉ load học kì mà bản thân có dữ liệu học phần
                     // Danh sách các bản ghi đăng ký lớp học phần của sinh viên hiện tại
@@ -103,13 +112,13 @@ public class SemesterController {
                             .sorted(java.util.Comparator.comparing(Semester::getId, java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())))
                             .collect(Collectors.toList());
                 } else {
-                    list = semesterRepository.findAllByOrderByIdAsc();
+                    list = getAllSemestersCached();
                 }
             } catch (Exception ex) {
-                list = semesterRepository.findAllByOrderByIdAsc();
+                list = getAllSemestersCached();
             }
         } else {
-            list = semesterRepository.findAllByOrderByIdAsc();
+            list = getAllSemestersCached();
         }
 
         // Đối với sinh viên và giảng viên: chỉ load các học kỳ trong quá khứ và hiện tại, không load các học kỳ chưa tới thời gian diễn ra
@@ -178,6 +187,10 @@ public class SemesterController {
         java.time.LocalDate endDate = (endDateStr != null && !endDateStr.isBlank())
                 ? java.time.LocalDate.parse(endDateStr) : startDate.plusMonths(4);
 
+        if (semesterService != null) {
+            return ResponseEntity.ok(semesterService.createSemester(name, startDate, endDate));
+        }
+
         // Bản ghi học kỳ trùng tên đã tồn tại trong cơ sở dữ liệu (nếu có) để tránh tạo trùng lặp
         Semester existing = semesterRepository.findByName(name).orElse(null);
         if (existing != null) {
@@ -187,5 +200,11 @@ public class SemesterController {
         // Đối tượng thực thể học kỳ mới chuẩn bị lưu xuống cơ sở dữ liệu
         Semester semester = new Semester(name, startDate, endDate);
         return ResponseEntity.ok(semesterRepository.save(semester));
+    }
+
+    private List<Semester> getAllSemestersCached() {
+        return semesterService != null
+                ? semesterService.getAllSemestersOrdered()
+                : semesterRepository.findAllByOrderByIdAsc();
     }
 }
